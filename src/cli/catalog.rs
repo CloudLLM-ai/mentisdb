@@ -28,6 +28,7 @@ const STORAGE_ADAPTERS: &[&str] = &["binary", "jsonl"];
 const AGENT_STATUSES: &[&str] = &["active", "revoked"];
 const SKILL_FORMATS: &[&str] = &["markdown", "json"];
 const SKILL_STATUSES: &[&str] = &["active", "deprecated", "revoked"];
+const SKILL_SCOPES: &[&str] = &["chain", "global"];
 /// `mentisdb agents` is the historical spelling of `agent list`.
 const AGENTS_ALIAS: &[&[&str]] = &[&["agents"]];
 const ACCESS_MODES: &[&str] = &["public", "private", "open", "allowlist", "signed"];
@@ -192,6 +193,17 @@ impl Command {
 }
 
 // ── shared parameters ────────────────────────────────────────────────────────
+
+/// `--all-chains`: an operator's view of every chain's private skills.
+fn all_chains() -> Flag {
+    Flag::opt(
+        "all-chains",
+        "all_chains",
+        Kind::Bool,
+        "BOOL",
+        "Include every chain's private skills (global token only).",
+    )
+}
 
 fn chain() -> Flag {
     Flag::opt(
@@ -1535,6 +1547,7 @@ fn skill_commands() -> Vec<Command> {
     let mut search = vec![
         Flag::pos("query", "text", Kind::Text, "Words to look for in skills."),
         chain(),
+        all_chains(),
     ];
     search.extend([
         Flag::opt("id", "skill_ids", Kind::Text, "ID", "Only this skill id.").many(),
@@ -1665,10 +1678,10 @@ fn skill_commands() -> Vec<Command> {
         rest_get(
             &["skill", "list"],
             "List skills",
-            "Lists the skills in the registry with their status and latest version.",
+            "Lists the skills a chain can see with their status and latest version: the global ones plus the ones private to --chain (a skill's chain_scope). --all-chains (global token) lists every chain's.",
             "/v1/skills",
         )
-        .with(vec![chain().in_query()])
+        .with(vec![chain().in_query(), all_chains().in_query()])
         .example("mentisdb skill list --json"),
         rest_post(
             &["skill", "search"],
@@ -1714,12 +1727,14 @@ fn skill_commands() -> Vec<Command> {
                 Flag::opt("id", "skill_id", Kind::Text, "ID", "Skill id (default: derived from the skill name)."),
                 Flag::opt("format", "format", Kind::Choice(SKILL_FORMATS), "FORMAT", "Format of the uploaded file (default markdown)."),
                 chain(),
+                Flag::opt("scope", "scope", Kind::Choice(SKILL_SCOPES), "SCOPE", "chain: private to --chain; global: every chain sees it (default chain for a token limited to chains, global for a global token)."),
             ];
             p.push(Flag::opt("signing-key-id", "signing_key_id", Kind::Text, "KEY_ID", "Registered key id that signed the skill."));
             p.push(Flag::opt("signature-hex", "skill_signature", Kind::HexBytes, "HEX", "Ed25519 signature over the skill content."));
             p
         })
-        .example("mentisdb skill upload skills/rust-engineer.md --agent builder"),
+        .example("mentisdb skill upload skills/rust-engineer.md --agent builder")
+        .example("mentisdb skill upload skills/family-rules.md --agent norman --chain paulina --scope chain"),
         rest_post(
             &["skill", "deprecate"],
             "Deprecate a skill",

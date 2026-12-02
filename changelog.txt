@@ -1,4 +1,16 @@
 UNRELEASED
+  - feat(skills): a skill can be private to one chain. Skills were one global registry every
+    chain could read, so a chain's operating rules (a family office's, say) were visible to
+    every agent on the server, and a chain-scoped token could not publish skills at all.
+    Upload takes `scope` (`chain` or `global`; `--scope`): private skills are stored as
+    `<chain>/<name>` and only callers acting on that chain see them in `list_skills`,
+    `search_skill`, `read_skill`, `skill_versions` and the `bootstrap` `available_skills`,
+    while another chain gets a 404. A token limited to chains now publishes private skills by
+    default and can deprecate, revoke and delete its own chain's, but not a global skill;
+    a global token still publishes global by default, and `all_chains` / `--all-chains` lists
+    every chain's. Summaries carry `chain_scope`. The on-disk registry format is unchanged.
+    Library: `chain_scoped_skill_id`, `skill_chain_scope`, `SkillView`, `SkillUpload::
+    with_chain_scope`, `SkillRegistry::{list_skills_in, search_skills_in}`.
   - fix(mcp): an MCP `tools/call` that fails because of the request now says why. Every
     service error reached the agent as `Internal server error (request id ...)` and only the
     server log had the reason, so a missing skill ("No skill 'x' found"), an unregistered

@@ -2760,7 +2760,7 @@ impl MentisDbMcpProtocol {
                 .await
             }
             "mentisdb_skill_md" => self.service.skill_markdown_json().await,
-            "mentisdb_list_skills" => self.service.list_skills_json().await,
+            "mentisdb_list_skills" => self.service.list_skills_json(parameters).await,
             "mentisdb_skill_manifest" => self.service.skill_manifest_json().await,
             "mentisdb_upload_skill" => {
                 parse_and_call(parameters, |request| self.service.upload_skill(request)).await
@@ -2816,8 +2816,7 @@ impl MentisDbMcpProtocol {
             _ => {
                 return Err(Box::new(ToolError::NotFound(tool_name.to_string())));
             }
-        }
-        .map_err(tool_error_from_service_error)?;
+        }?;
 
         let output = match lean {
             Some(plan) => plan.shape(tool, output),
@@ -3367,14 +3366,14 @@ pub const OPERATION_AUTH_TABLE: &[OperationAuthRule] = &[
         "",
         "mentisdb_list_skills",
         OperationAuth::AnyToken,
-        OperationAuth::GlobalOnly,
+        OperationAuth::AnyToken,
     ),
     rule(
         "/v1/skills/manifest",
         "",
         "mentisdb_skill_manifest",
         OperationAuth::AnyToken,
-        OperationAuth::GlobalOnly,
+        OperationAuth::AnyToken,
     ),
     rule(
         "/v1/skills/search",
@@ -3397,34 +3396,36 @@ pub const OPERATION_AUTH_TABLE: &[OperationAuthRule] = &[
         OperationAuth::AnyToken,
         OperationAuth::ChainScoped,
     ),
-    // The skill registry is global state: mutations need a global token.
+    // The registry is shared, but a skill can be private to a chain. A token
+    // limited to chains passes here only for the chain it names, and the
+    // handler then lets it change that chain's own skills and nothing global.
     rule(
         "/v1/skills/upload",
         "",
         "mentisdb_upload_skill",
-        OperationAuth::GlobalOnly,
-        OperationAuth::GlobalOnly,
+        OperationAuth::ChainScoped,
+        OperationAuth::ChainScoped,
     ),
     rule(
         "/v1/skills/deprecate",
         "",
         "mentisdb_deprecate_skill",
-        OperationAuth::GlobalOnly,
-        OperationAuth::GlobalOnly,
+        OperationAuth::ChainScoped,
+        OperationAuth::ChainScoped,
     ),
     rule(
         "/v1/skills/revoke",
         "",
         "mentisdb_revoke_skill",
-        OperationAuth::GlobalOnly,
-        OperationAuth::GlobalOnly,
+        OperationAuth::ChainScoped,
+        OperationAuth::ChainScoped,
     ),
     rule(
         "/v1/skills/delete",
         "",
         "mentisdb_delete_skill",
-        OperationAuth::GlobalOnly,
-        OperationAuth::GlobalOnly,
+        OperationAuth::ChainScoped,
+        OperationAuth::ChainScoped,
     ),
     rule(
         "/v1/admin/flush",
@@ -3691,9 +3692,11 @@ fn event_tool_name(name: &str) -> &str {
     }
 }
 
-#[async_trait]
-impl ToolProtocol for MentisDbMcpProtocol {
-    async fn execute(
+impl MentisDbMcpProtocol {
+    /// Runs a tool and returns its error as the service raised it, so a caller
+    /// that classifies by type (the legacy `/tools/execute` route) can.
+    /// [`ToolProtocol::execute`] maps it for the MCP transport.
+    async fn execute_raw(
         &self,
         tool_name: &str,
         parameters: Value,
@@ -3715,6 +3718,19 @@ impl ToolProtocol for MentisDbMcpProtocol {
             ));
         }
         result
+    }
+}
+
+#[async_trait]
+impl ToolProtocol for MentisDbMcpProtocol {
+    async fn execute(
+        &self,
+        tool_name: &str,
+        parameters: Value,
+    ) -> Result<ToolResult, Box<dyn Error + Send + Sync>> {
+        self.execute_raw(tool_name, parameters)
+            .await
+            .map_err(tool_error_from_service_error)
     }
 
     async fn list_tools(&self) -> Result<Vec<ToolMetadata>, Box<dyn Error + Send + Sync>> {
@@ -4388,7 +4404,7 @@ impl MentisDbService {
         let available_skills = {
             let registry = self.skills.read().await;
             registry
-                .list_skills()
+                .list_skills_in(crate::skills::SkillView::Chain(&chain_key))
                 .into_iter()
                 .filter(|s| s.status == crate::skills::SkillStatus::Active)
                 .collect()
@@ -6206,10 +6222,54 @@ impl MentisDbService {
         Ok(serde_json::to_value(self.skill_markdown().await?)?)
     }
 
-    async fn list_skills_json(&self) -> Result<Value, Box<dyn Error + Send + Sync>> {
-        Ok(serde_json::to_value(
-            self.list_skills(ListSkillsRequest::default()).await?,
-        )?)
+    /// What this request may see and change in the shared skill registry.
+    ///
+    /// The registry is global, but a skill can be private to a chain. The chain
+    /// a request acts on is the one it names, else the one its token is limited
+    /// to, else the server default; a token limited to chains cannot act on
+    /// another chain or see every chain's skills.
+    fn skill_access(
+        &self,
+        chain_key: Option<&str>,
+        all_chains: bool,
+    ) -> Result<SkillAccess, Box<dyn Error + Send + Sync>> {
+        let token = crate::server_lens::request_scope();
+        let operator = !matches!(token, Some(BearerTokenScope::Chains(_)));
+        if all_chains && !operator {
+            return Err(permission_denied_error(
+                "listing every chain's skills needs a global token",
+            ));
+        }
+        let named = chain_key.map(str::trim).filter(|key| !key.is_empty());
+        let chain = match (&token, named) {
+            (_, Some(chain)) => chain.to_string(),
+            (Some(BearerTokenScope::Chains(chains)), None) if chains.len() == 1 => {
+                chains[0].clone()
+            }
+            _ => self.resolve_chain_key(None),
+        };
+        if !crate::server_lens::scope_allows_chain(&chain) {
+            return Err(permission_denied_error(format!(
+                "this token is not allowed to use chain '{chain}'"
+            )));
+        }
+        Ok(SkillAccess {
+            chain,
+            operator,
+            all_chains,
+        })
+    }
+
+    async fn list_skills_json(
+        &self,
+        parameters: Value,
+    ) -> Result<Value, Box<dyn Error + Send + Sync>> {
+        let request = if parameters.is_null() {
+            ListSkillsRequest::default()
+        } else {
+            serde_json::from_value(parameters)?
+        };
+        Ok(serde_json::to_value(self.list_skills(request).await?)?)
     }
 
     async fn skill_manifest_json(&self) -> Result<Value, Box<dyn Error + Send + Sync>> {
@@ -6220,9 +6280,10 @@ impl MentisDbService {
         &self,
         request: ListSkillsRequest,
     ) -> Result<SkillListResponse, Box<dyn Error + Send + Sync>> {
+        let access = self.skill_access(request.chain_key.as_deref(), request.all_chains)?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
-        let skills = registry.list_skills();
+        let skills = registry.list_skills_in(access.view());
         let chain_key = request
             .chain_key
             .unwrap_or_else(|| "<skill-registry>".to_string());
@@ -6261,7 +6322,9 @@ impl MentisDbService {
         &self,
         request: UploadSkillRequest,
     ) -> Result<SkillSummaryResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
+        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        let chain_key = self.resolve_chain_key(Some(&access.chain));
+        let chain_private = access.upload_is_chain_private(request.scope.as_deref())?;
         let agent = self
             .resolve_registered_skill_agent(&chain_key, &request.agent_id)
             .await?;
@@ -6316,6 +6379,7 @@ impl MentisDbService {
             request.skill_signature.clone(),
         );
         let upload_skill_id = request.skill_id.clone();
+        let upload_chain = chain_private.then(|| chain_key.clone());
         let skill = tokio::task::spawn_blocking(move || {
             let mut upload = SkillUpload::new(&upload_agent.agent_id, format, &upload_content)
                 .with_agent_identity(
@@ -6325,6 +6389,9 @@ impl MentisDbService {
                 .with_signing(signing_key_id, skill_signature);
             if let Some(skill_id) = upload_skill_id.as_deref() {
                 upload = upload.with_skill_id(skill_id);
+            }
+            if let Some(chain) = upload_chain.as_deref() {
+                upload = upload.with_chain_scope(chain);
             }
             registry.upload_skill(upload)
         })
@@ -6357,9 +6424,10 @@ impl MentisDbService {
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
         let query = build_skill_query(&request)?;
+        let access = self.skill_access(request.chain_key.as_deref(), request.all_chains)?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
-        let skills = registry.search_skills(&query);
+        let skills = registry.search_skills_in(&query, access.view());
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "search_skill",
@@ -6380,6 +6448,8 @@ impl MentisDbService {
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
         let format = parse_skill_format(request.format.as_deref())?;
+        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        access.ensure_visible(&request.skill_id)?;
         let (skill, entry) = {
             self.ensure_skill_registry_fresh().await?;
             let registry = self.skills.read().await;
@@ -6425,6 +6495,8 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
+        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        access.ensure_visible(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
         let versions = registry.skill_versions(&request.skill_id)?;
@@ -6450,6 +6522,8 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
+        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        access.ensure_may_change(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let mut registry = self.skills.write().await;
         let skill = registry.deprecate_skill(&request.skill_id, request.reason.as_deref())?;
@@ -6472,6 +6546,8 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
+        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        access.ensure_may_change(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let mut registry = self.skills.write().await;
         let skill = registry.revoke_skill(&request.skill_id, request.reason.as_deref())?;
@@ -6494,6 +6570,8 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
+        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        access.ensure_may_change(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let mut registry = self.skills.write().await;
         let skill = registry.delete_skill(&request.skill_id)?;
@@ -7755,6 +7833,11 @@ struct TraverseThoughtsRequest {
 #[derive(Debug, Deserialize)]
 struct UploadSkillRequest {
     chain_key: Option<String>,
+    /// `"global"` (every chain sees it) or `"chain"` (private to `chain_key`).
+    /// Defaults to `"chain"` for a token limited to chains and to `"global"`
+    /// for an operator token.
+    #[serde(default)]
+    scope: Option<String>,
     skill_id: Option<String>,
     agent_id: String,
     format: Option<String>,
@@ -7772,14 +7855,88 @@ struct UploadSkillRequest {
     skill_signature: Option<Vec<u8>>,
 }
 
+/// What one request may see and change in the shared skill registry (see
+/// [`MentisDbService::skill_access`]).
+struct SkillAccess {
+    /// The chain the request acts on.
+    chain: String,
+    /// The token is global (or no token is in force): not limited to chains.
+    operator: bool,
+    /// The operator asked to see every chain's private skills.
+    all_chains: bool,
+}
+
+impl SkillAccess {
+    fn view(&self) -> crate::skills::SkillView<'_> {
+        if self.all_chains {
+            crate::skills::SkillView::All
+        } else {
+            crate::skills::SkillView::Chain(&self.chain)
+        }
+    }
+
+    /// A skill outside the caller's view does not exist as far as it can tell.
+    /// Reads go by the chain the request acts on, whatever the token: an
+    /// operator reads another chain's private skill by naming that chain.
+    fn ensure_visible(&self, skill_id: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
+        if self.view().allows(skill_id) {
+            return Ok(());
+        }
+        Err(Box::new(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("No skill '{skill_id}' found"),
+        )))
+    }
+
+    /// Who may deprecate, revoke or delete a skill: an operator any skill, a
+    /// token limited to chains only skills private to its own chain.
+    fn ensure_may_change(&self, skill_id: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
+        if self.operator {
+            return Ok(());
+        }
+        self.ensure_visible(skill_id)?;
+        if crate::skills::skill_chain_scope(skill_id).is_none() {
+            return Err(permission_denied_error(
+                "a global skill can be changed only with a global token",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether an upload is private to the request's chain, from the requested
+    /// `scope`. A token limited to chains may not publish a global skill.
+    fn upload_is_chain_private(
+        &self,
+        scope: Option<&str>,
+    ) -> Result<bool, Box<dyn Error + Send + Sync>> {
+        match scope.map(str::trim).filter(|scope| !scope.is_empty()) {
+            Some("chain") => Ok(true),
+            Some("global") if !self.operator => Err(permission_denied_error(
+                "publishing a global skill needs a global token; upload with scope \"chain\"",
+            )),
+            Some("global") => Ok(false),
+            None => Ok(!self.operator),
+            Some(other) => Err(client_input_error(format!(
+                "scope must be \"global\" or \"chain\", not \"{other}\""
+            ))),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Default)]
 struct ListSkillsRequest {
     chain_key: Option<String>,
+    /// Operator only: list every chain's private skills too.
+    #[serde(default)]
+    all_chains: bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
 struct SearchSkillRequest {
     chain_key: Option<String>,
+    /// Operator only: search every chain's private skills too.
+    #[serde(default)]
+    all_chains: bool,
     text: Option<String>,
     skill_ids: Option<Vec<String>>,
     names: Option<Vec<String>>,
@@ -8854,7 +9011,10 @@ async fn mcp_execute_handler(
 
     let protocol = MentisDbMcpProtocol::new(service);
 
-    match protocol.execute(&request.tool, request.parameters).await {
+    match protocol
+        .execute_raw(&request.tool, request.parameters)
+        .await
+    {
         Ok(result) => (StatusCode::OK, Json(json!({ "result": result }))),
         Err(error) => {
             let (status, message) = classify_service_error(error.as_ref());
@@ -10441,18 +10601,20 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         ),
         ToolMetadata::new(
             "mentisdb_list_skills",
-            "List uploaded skill summaries from the versioned MentisDB skill registry.",
+            "List the skills visible to a chain from the versioned MentisDB skill registry: the global skills plus the ones private to that chain (a skill's `chain_scope`).",
         )
-        .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key for registry-scoped logging context. Defaults to the server default chain.")),
+        .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("The chain whose private skills to include next to the global ones. Defaults to the token's chain, else the server default chain."))
+        .with_parameter(ToolParameter::new("all_chains", ToolParameterType::Boolean).with_description("Operator (global token) only: include every chain's private skills.")),
         ToolMetadata::new(
             "mentisdb_skill_manifest",
             "Return the versioned skill-registry manifest describing searchable fields and supported formats.",
         ),
         ToolMetadata::new(
             "mentisdb_upload_skill",
-            "Upload a new immutable skill version from Markdown or JSON. The agent_id must already exist in the MentisDB agent registry for the provided chain.",
+            "Upload a new immutable skill version from Markdown or JSON, either global (every chain sees it) or private to one chain. The agent_id must already exist in the MentisDB agent registry for the provided chain.",
         )
-        .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key used to validate the uploading agent. Defaults to the server default chain."))
+        .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("The chain that validates the uploading agent and, with scope \"chain\", owns the skill. Defaults to the token's chain, else the server default chain."))
+        .with_parameter(ToolParameter::new("scope", ToolParameterType::String).with_description("\"chain\" makes the skill private to chain_key; \"global\" makes it visible to every chain. Defaults to \"chain\" for a token limited to chains and to \"global\" for a global token. Only a global token may upload a global skill."))
         .with_parameter(ToolParameter::new("skill_id", ToolParameterType::String).with_description("Optional stable skill id. When omitted, MentisDB derives one from the uploaded skill name."))
         .with_parameter(ToolParameter::new("agent_id", ToolParameterType::String).with_description("Stable agent id responsible for the upload. Query the agent registry first if needed.").required())
         .with_parameter(ToolParameter::new("format", ToolParameterType::String).with_description("Optional import format. Supported values: markdown, md, json. Defaults to markdown."))
@@ -10461,9 +10623,10 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         .with_parameter(ToolParameter::new("skill_signature", ToolParameterType::Array).with_description("Raw Ed25519 signature bytes (exactly 64 bytes) over the skill content. Required if the agent has registered public keys.").with_items(ToolParameterType::Integer)),
         ToolMetadata::new(
             "mentisdb_search_skill",
-            "Search the versioned skill registry by indexed fields such as skill id, name, tag, trigger, uploader, status, format, schema version, and time window.",
+            "Search the skills visible to a chain (global plus its private ones) by indexed fields such as skill id, name, tag, trigger, uploader, status, format, schema version, and time window.",
         )
-        .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key for registry-scoped logging context. Defaults to the server default chain."))
+        .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("The chain whose private skills to include. Defaults to the token's chain, else the server default chain."))
+        .with_parameter(ToolParameter::new("all_chains", ToolParameterType::Boolean).with_description("Operator (global token) only: include every chain's private skills."))
         .with_parameter(ToolParameter::new("text", ToolParameterType::String).with_description("Optional text filter applied to latest skill name, description, warnings, headings, and bodies."))
         .with_parameter(ToolParameter::new("skill_ids", ToolParameterType::Array).with_description("Optional skill ids to match.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("names", ToolParameterType::Array).with_description("Optional exact skill names to match.").with_items(ToolParameterType::String))

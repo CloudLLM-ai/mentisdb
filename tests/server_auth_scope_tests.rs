@@ -97,14 +97,6 @@ async fn test_scoped_token_denied_server_wide_rest_operations() {
             None,
         ),
         ("POST", "/v1/agents", Some(json!({"chain_key":"beta"}))),
-        ("POST", "/v1/skills/delete", Some(json!({"skill_id":"x"}))),
-        ("POST", "/v1/skills/revoke", Some(json!({"skill_id":"x"}))),
-        (
-            "POST",
-            "/v1/skills/deprecate",
-            Some(json!({"skill_id":"x"})),
-        ),
-        ("POST", "/v1/skills/upload", Some(json!({"content":"x"}))),
         ("POST", "/v1/admin/flush", None),
         ("GET", "/v1/chains", None),
     ];
@@ -193,7 +185,7 @@ async fn test_global_token_allowed_server_wide_operations() {
     let _ = std::fs::remove_dir_all(&fx.dir);
 }
 
-/// MCP applies the same classes: skill mutations and webhook listing are global-only.
+/// MCP applies the same classes: webhook tools are global-only.
 #[tokio::test]
 async fn test_scoped_token_denied_global_mcp_tools() {
     let fx = fixture();
@@ -201,14 +193,7 @@ async fn test_scoped_token_denied_global_mcp_tools() {
         fx.config.clone(),
         std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
     );
-    for tool in [
-        "mentisdb_delete_skill",
-        "mentisdb_revoke_skill",
-        "mentisdb_deprecate_skill",
-        "mentisdb_upload_skill",
-        "mentisdb_list_webhooks",
-        "mentisdb_register_webhook",
-    ] {
+    for tool in ["mentisdb_list_webhooks", "mentisdb_register_webhook"] {
         let status = call(
             &router,
             "POST",
@@ -227,10 +212,6 @@ async fn test_scoped_token_denied_global_mcp_tools() {
 #[test]
 fn test_shared_table_has_rest_mcp_parity_for_global_operations() {
     for (route, method, tool) in [
-        ("/v1/skills/upload", "post", "mentisdb_upload_skill"),
-        ("/v1/skills/delete", "post", "mentisdb_delete_skill"),
-        ("/v1/skills/revoke", "post", "mentisdb_revoke_skill"),
-        ("/v1/skills/deprecate", "post", "mentisdb_deprecate_skill"),
         ("/v1/webhooks", "get", "mentisdb_list_webhooks"),
         ("/v1/chains", "get", "mentisdb_list_chains"),
     ] {

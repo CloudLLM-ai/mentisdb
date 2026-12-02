@@ -259,6 +259,14 @@ pub(crate) async fn with_request_scope<F: std::future::Future>(
     REQUEST_SCOPE.scope(scope, future).await
 }
 
+/// The bearer-token scope the current request authenticated with, or `None`
+/// when no scope is in effect (bearer enforcement off, or the caller is not
+/// behind the HTTP middleware). Handlers use it where a route's chain key is
+/// not enough to decide what a caller may see.
+pub(crate) fn request_scope() -> Option<BearerTokenScope> {
+    REQUEST_SCOPE.try_with(Clone::clone).ok().flatten()
+}
+
 /// Whether the token the current request authenticated with may touch
 /// `chain_key`. Always `true` when no scope is in effect (bearer enforcement
 /// off, or the caller is not behind the HTTP middleware).

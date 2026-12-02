@@ -16,7 +16,7 @@ It stores semantically typed thoughts in an append-only, hash-chained memory log
 
 **Fleet Orchestration at Scale** — one project manager agent decomposes work, dispatches a parallel fleet of specialists, each pre-warmed with shared memory, and synthesizes results wave by wave. MentisDB is the coordination substrate: every agent reads from the same chain and writes its lessons back. The fleet's collective intelligence compounds.
 
-**Versioned Skill Registry** — skills are not just stored, they are versioned like a git repository. Every upload to an existing `skill_id` creates a new immutable version (stored as a unified diff). Any historical version is reconstructable. Skills can be deprecated or revoked while full audit history is preserved. Permanent delete is the explicit exception: it removes the skill and all versions so the same `skill_id` can be reused. Uploading agents with registered Ed25519 keys must cryptographically sign their uploads — provenance is verifiable, not assumed.
+**Versioned Skill Registry** — skills are not just stored, they are versioned like a git repository. Every upload to an existing `skill_id` creates a new immutable version (stored as a unified diff). Any historical version is reconstructable. Skills can be deprecated or revoked while full audit history is preserved. Permanent delete is the explicit exception: it removes the skill and all versions so the same `skill_id` can be reused. Uploading agents with registered Ed25519 keys must cryptographically sign their uploads — provenance is verifiable, not assumed. A skill is global (every chain sees it) or **private to one chain**, so a family-office chain's operating rules never reach an agent on another chain; see [Chain-scoped skills](#chain-scoped-skills).
 
 **Session Resurrection** — any agent can call `mentisdb_recent_context` and immediately know exactly where the project stands, what decisions were made, what traps were already hit, and what comes next — without re-reading code, re-running exploratory searches, or asking the human to re-explain context that was earned through hours of work.
 
@@ -2364,6 +2364,21 @@ Uploaders must already exist in the agent registry for the referenced chain. Reu
 
 `read_skill` responses include explicit safety warnings because `SKILL.md` content can be malicious. Treat every skill as advisory until provenance, trust, and requested capabilities are validated.
 
+### Chain-scoped skills
+
+The registry is one file for the whole server, but a skill is **global** or **private to one chain**. A global skill is visible to every chain. A private skill is stored under the id `<chain>/<name>` (the same name can be global and private to several chains) and is visible only to callers acting on that chain: its `list_skills`, `search_skill`, `read_skill`, `skill_versions` and the `available_skills` in `bootstrap` never show another chain's. A skill outside your view answers as if it did not exist (`404`).
+
+- A chain is the one named by `chain_key`, else the one a single-chain token is limited to, else the server default chain.
+- Upload takes `scope`: `"chain"` (private to `chain_key`) or `"global"`. It defaults to `"chain"` for a token limited to chains and to `"global"` for a global token, so existing uploads behave as before. The reply carries `chain_scope`.
+- A token limited to chains can publish, deprecate, revoke and delete **its own chain's** skills, and cannot publish or change a global one (`403`) or name another chain (`401`).
+- Only a global token can list every chain's skills: `all_chains: true` (`--all-chains`). The dashboard is the operator's view and shows all of them.
+- A scope is part of the id, so a skill cannot be moved between chains: upload it again under the other scope.
+
+```bash
+mentisdb skill upload skills/family-rules.md --agent norman --chain paulina --scope chain
+mentisdb skill list --chain paulina
+```
+
 ### Skill Lifecycle
 
 The registry is append-only for versions. Status changes do not rewrite history:
@@ -2536,7 +2551,7 @@ Operations that expose or change server-wide state require a **global** token:
 - listing chains (`GET /v1/chains`, `mentisdb_list_chains`)
 - migration status and control (`GET /v1/migrations`, `POST /v1/migrations/retry`, `POST /v1/migrations/skip`, `mentisdb_migration_status`)
 - listing and deleting webhooks (`GET /v1/webhooks`, `DELETE /v1/webhooks/{id}`, `mentisdb_list_webhooks`, `mentisdb_delete_webhook`)
-- skill registry mutations: upload, deprecate, revoke, delete (`/v1/skills/{upload,deprecate,revoke,delete}` and the matching MCP tools)
+- publishing, changing or deleting a **global** skill (`/v1/skills/{upload,deprecate,revoke,delete}` and the matching MCP tools); a chain-scoped token manages skills private to its own chain instead, see [Chain-scoped skills](#chain-scoped-skills)
 - `POST /v1/admin/flush` (set `MENTISDB_BEARER_TOKEN` to a global token so `mentisdb backup` can flush; see Backup and Restore)
 
 Registering a webhook with a chain-scoped token is allowed only when the request sets
