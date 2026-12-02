@@ -458,6 +458,10 @@ impl SkillEntry {
 pub struct SkillSummary {
     /// Stable skill identifier.
     pub skill_id: String,
+    /// The chain this skill is private to, or `None` for a global skill every
+    /// chain can see. See [`chain_scoped_skill_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_scope: Option<String>,
     /// Latest skill name.
     pub name: String,
     /// Latest skill description.
@@ -606,6 +610,7 @@ pub struct SkillVersionSummary {
 #[derive(Debug, Clone)]
 pub struct SkillUpload<'a> {
     skill_id: Option<&'a str>,
+    chain_scope: Option<&'a str>,
     uploaded_by_agent_id: &'a str,
     uploaded_by_agent_name: Option<&'a str>,
     uploaded_by_agent_owner: Option<&'a str>,
@@ -635,6 +640,7 @@ impl<'a> SkillUpload<'a> {
     pub fn new(uploaded_by_agent_id: &'a str, format: SkillFormat, content: &'a str) -> Self {
         Self {
             skill_id: None,
+            chain_scope: None,
             uploaded_by_agent_id,
             uploaded_by_agent_name: None,
             uploaded_by_agent_owner: None,
@@ -643,6 +649,25 @@ impl<'a> SkillUpload<'a> {
             signing_key_id: None,
             skill_signature: None,
         }
+    }
+
+    /// Make the skill private to one chain instead of global.
+    ///
+    /// The stored id becomes `<chain_key>/<skill id>` (see
+    /// [`chain_scoped_skill_id`]), so the same name can exist once as a global
+    /// skill and once per chain, and only callers acting on that chain see it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use mentisdb::{SkillUpload, SkillFormat};
+    ///
+    /// let upload = SkillUpload::new("norman", SkillFormat::Markdown, "# File naming\n\nUse kebab-case.")
+    ///     .with_chain_scope("paulina");
+    /// ```
+    pub fn with_chain_scope(mut self, chain_key: &'a str) -> Self {
+        self.chain_scope = Some(chain_key);
+        self
     }
 
     /// Attach an explicit skill id instead of deriving one from the skill name.
@@ -1406,6 +1431,7 @@ impl SkillRegistry {
     pub fn upload_skill(&mut self, request: SkillUpload<'_>) -> io::Result<SkillSummary> {
         let SkillUpload {
             skill_id,
+            chain_scope,
             uploaded_by_agent_id,
             uploaded_by_agent_name,
             uploaded_by_agent_owner,
@@ -1421,6 +1447,10 @@ impl SkillRegistry {
             .map(normalize_skill_id)
             .transpose()?
             .unwrap_or_else(|| derive_skill_id(&document.name));
+        let normalized_skill_id = match chain_scope {
+            Some(chain_key) => chain_scoped_skill_id(chain_key, &normalized_skill_id)?,
+            None => normalized_skill_id,
+        };
         let now = Utc::now();
 
         // Resolve prev_raw before taking a mutable borrow on self.skills.
@@ -1532,6 +1562,29 @@ impl SkillRegistry {
     pub fn list_skills(&self) -> Vec<SkillSummary> {
         let mut summaries: Vec<_> = self.latest_summaries.values().cloned().collect();
         summaries.sort_by_key(|right| std::cmp::Reverse(right.updated_at));
+        summaries
+    }
+
+    /// List the skills a caller with `view` may see, most recently updated
+    /// first: every skill for [`SkillView::All`], the global skills plus one
+    /// chain's own for [`SkillView::Chain`].
+    pub fn list_skills_in(&self, view: SkillView<'_>) -> Vec<SkillSummary> {
+        let mut summaries = self.list_skills();
+        summaries.retain(|summary| view.allows(&summary.skill_id));
+        summaries
+    }
+
+    /// [`search_skills`](SkillRegistry::search_skills) restricted to what `view`
+    /// may see. The filter runs before `query.limit` truncates, so a limit
+    /// counts visible skills only.
+    pub fn search_skills_in(&self, query: &SkillQuery, view: SkillView<'_>) -> Vec<SkillSummary> {
+        let mut unlimited = query.clone();
+        unlimited.limit = None;
+        let mut summaries = self.search_skills(&unlimited);
+        summaries.retain(|summary| view.allows(&summary.skill_id));
+        if let Some(limit) = query.limit {
+            summaries.truncate(limit);
+        }
         summaries
     }
 
@@ -2958,6 +3011,92 @@ fn normalize_optional(value: Option<&str>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+/// Separates a chain key from a skill name in a chain-scoped skill id.
+///
+/// Global ids are slugs (lowercase letters, digits and hyphens), so a `/` can
+/// only come from a scope.
+pub const SKILL_CHAIN_SCOPE_SEPARATOR: char = '/';
+
+/// The id of a skill private to `chain_key`: `<chain_key>/<skill_id>`.
+///
+/// `skill_id` is normalised like any other id. Chain scope is part of the id,
+/// not a field of the entry, so the on-disk registry keeps its format and a
+/// chain's skill never collides with a global or another chain's skill of the
+/// same name.
+///
+/// # Errors
+///
+/// `InvalidInput` when `chain_key` is blank or contains a `/` or whitespace.
+///
+/// # Examples
+///
+/// ```rust
+/// use mentisdb::{chain_scoped_skill_id, skill_chain_scope};
+///
+/// let id = chain_scoped_skill_id("paulina", "File Naming").unwrap();
+/// assert_eq!(id, "paulina/file-naming");
+/// assert_eq!(skill_chain_scope(&id), Some("paulina"));
+/// assert_eq!(skill_chain_scope("file-naming"), None);
+/// ```
+pub fn chain_scoped_skill_id(chain_key: &str, skill_id: &str) -> io::Result<String> {
+    let chain_key = chain_key.trim();
+    if chain_key.is_empty()
+        || chain_key.contains(SKILL_CHAIN_SCOPE_SEPARATOR)
+        || chain_key.chars().any(char::is_whitespace)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a skill's chain scope must be a chain key without spaces or '/'",
+        ));
+    }
+    Ok(format!(
+        "{chain_key}{SKILL_CHAIN_SCOPE_SEPARATOR}{}",
+        normalize_skill_id(skill_id)?
+    ))
+}
+
+/// The chain a skill id is private to, or `None` for a global skill.
+pub fn skill_chain_scope(skill_id: &str) -> Option<&str> {
+    skill_id
+        .split_once(SKILL_CHAIN_SCOPE_SEPARATOR)
+        .map(|(chain_key, _)| chain_key)
+}
+
+/// Which skills a caller may see.
+///
+/// A skill private to a chain is invisible to every other chain, whatever the
+/// caller's token, so a family-office chain's operating rules never reach an
+/// agent on an unrelated chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillView<'a> {
+    /// Every skill: the operator's view.
+    All,
+    /// The global skills plus the ones private to this chain.
+    Chain(&'a str),
+}
+
+impl SkillView<'_> {
+    /// Whether the skill with this id is visible in this view.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use mentisdb::SkillView;
+    ///
+    /// let view = SkillView::Chain("paulina");
+    /// assert!(view.allows("file-naming"));
+    /// assert!(view.allows("paulina/file-naming"));
+    /// assert!(!view.allows("other/file-naming"));
+    /// assert!(SkillView::All.allows("other/file-naming"));
+    /// ```
+    pub fn allows(&self, skill_id: &str) -> bool {
+        match (self, skill_chain_scope(skill_id)) {
+            (SkillView::All, _) | (_, None) => true,
+            (SkillView::Chain(chain), Some(scope)) => *chain == scope,
+        }
+    }
+}
+
 fn derive_skill_id(name: &str) -> String {
     let slug = name
         .chars()
@@ -3004,6 +3143,7 @@ fn summarize_entry(entry: &SkillEntry) -> io::Result<SkillSummary> {
     let doc = import_skill(&raw, latest.source_format)?;
     Ok(SkillSummary {
         skill_id: entry.skill_id.clone(),
+        chain_scope: skill_chain_scope(&entry.skill_id).map(str::to_string),
         name: doc.name,
         description: doc.description,
         status: entry.status,

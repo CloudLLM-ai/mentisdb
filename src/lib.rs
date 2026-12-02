@@ -370,6 +370,9 @@ use uuid::Uuid;
 use crate::search::vector::VectorSearchBackend;
 
 pub use skills::{
+    chain_scoped_skill_id, skill_chain_scope, SkillView, SKILL_CHAIN_SCOPE_SEPARATOR,
+};
+pub use skills::{
     export_skill, import_skill, migrate_skill_registry, SkillDocument, SkillEntry, SkillFormat,
     SkillQuery, SkillReadOutput, SkillRegistry, SkillRegistryCounts, SkillRegistryManifest,
     SkillRegistryMigrationReport, SkillSection, SkillStatus, SkillSummary, SkillUpload,
