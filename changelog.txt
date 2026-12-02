@@ -1,4 +1,11 @@
 UNRELEASED
+  - fix(mcp): an MCP `tools/call` that fails because of the request now says why. Every
+    service error reached the agent as `Internal server error (request id ...)` and only the
+    server log had the reason, so a missing skill ("No skill 'x' found"), an unregistered
+    uploader or a malformed argument all looked alike. A bad or missing thing is now a
+    `-32602` with its message, a denied, conflicting or unavailable one keeps its message,
+    and a real server fault is still hidden. REST, `/tools/execute` and MCP share one error
+    classification.
   - feat(search): multi-hop recall with `mentisdb_probe` (REST `POST /v1/probe`, CLI
     `mentisdb search probe -p CLUE -p CLUE`, library `MentisDb::query_probes`). A question
     that no single memory answers ("what did the agent who fixed the WAL bug recommend for

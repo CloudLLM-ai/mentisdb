@@ -2816,7 +2816,8 @@ impl MentisDbMcpProtocol {
             _ => {
                 return Err(Box::new(ToolError::NotFound(tool_name.to_string())));
             }
-        }?;
+        }
+        .map_err(tool_error_from_service_error)?;
 
         let output = match lean {
             Some(plan) => plan.shape(tool, output),
@@ -9898,10 +9899,19 @@ pub fn validate_chain_key_shape(chain_key: &str) -> Result<(), Box<dyn Error + S
 /// generic 500 message and the detail (which may contain absolute paths) is
 /// logged server-side only.
 pub fn classify_service_error(error: &(dyn Error + 'static)) -> (StatusCode, String) {
+    client_visible_error(error).unwrap_or_else(|| internal_error_response(error))
+}
+
+/// The status and message for an error the caller is meant to read, or `None`
+/// when it is a server fault whose detail must stay in the server log.
+///
+/// This is the one classification behind REST, the legacy `/tools/execute`
+/// route and MCP `tools/call`, so a failure reads the same on every surface.
+fn client_visible_error(error: &(dyn Error + 'static)) -> Option<(StatusCode, String)> {
     // A chain that is migrating or quarantined is temporarily unavailable, not
     // a client or server fault: 503 with an actionable message.
     if let Some(block) = error.downcast_ref::<MigrationBlock>() {
-        return (StatusCode::SERVICE_UNAVAILABLE, block.to_string());
+        return Some((StatusCode::SERVICE_UNAVAILABLE, block.to_string()));
     }
     if let Some(io_error) = error.downcast_ref::<io::Error>() {
         // An error carrying an OS errno came straight from a filesystem call
@@ -9911,25 +9921,47 @@ pub fn classify_service_error(error: &(dyn Error + 'static)) -> (StatusCode, Str
         // so it is a server fault too; client validation uses `InvalidInput`
         // or `ClientInputError`.
         if io_error.raw_os_error().is_some() || io_error.kind() == io::ErrorKind::InvalidData {
-            return internal_error_response(error);
+            return None;
         }
-        return match io_error.kind() {
-            io::ErrorKind::InvalidInput => (StatusCode::BAD_REQUEST, error.to_string()),
-            io::ErrorKind::NotFound => (StatusCode::NOT_FOUND, error.to_string()),
-            io::ErrorKind::PermissionDenied => (StatusCode::FORBIDDEN, error.to_string()),
-            io::ErrorKind::AlreadyExists => (StatusCode::CONFLICT, error.to_string()),
-            io::ErrorKind::Unsupported => (StatusCode::NOT_IMPLEMENTED, error.to_string()),
-            _ => internal_error_response(error),
+        let status = match io_error.kind() {
+            io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
+            io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+            io::ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
+            io::ErrorKind::AlreadyExists => StatusCode::CONFLICT,
+            io::ErrorKind::Unsupported => StatusCode::NOT_IMPLEMENTED,
+            _ => return None,
         };
+        return Some((status, error.to_string()));
     }
     let client_error = error.is::<serde_json::Error>()
         || error.is::<uuid::Error>()
         || error.is::<crate::ParseThoughtTypeError>()
         || error.is::<ClientInputError>();
-    if client_error {
-        return (StatusCode::BAD_REQUEST, error.to_string());
+    client_error.then(|| (StatusCode::BAD_REQUEST, error.to_string()))
+}
+
+/// Turns a service error into the [`ToolError`] an MCP `tools/call` reports.
+///
+/// The MCP layer replaces any error that is not a [`ToolError`] with
+/// `Internal server error (request id ...)`, so before this every failure,
+/// "No skill 'x' found" and "agent not registered" included, reached the agent
+/// as the same opaque message. A bad request or a missing thing now keeps its
+/// message (invalid parameters and not found are JSON-RPC `-32602`); a denied,
+/// conflicting or unavailable one keeps it as a failed execution; a server
+/// fault is left as it is, so its detail stays in the log, not on the wire.
+fn tool_error_from_service_error(
+    error: Box<dyn Error + Send + Sync>,
+) -> Box<dyn Error + Send + Sync> {
+    if error.is::<ToolError>() {
+        return error;
     }
-    internal_error_response(error)
+    let Some((status, message)) = client_visible_error(error.as_ref()) else {
+        return error;
+    };
+    Box::new(match status {
+        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND => ToolError::InvalidParameters(message),
+        _ => ToolError::ExecutionFailed(message),
+    })
 }
 
 fn internal_error_response(error: &(dyn Error + 'static)) -> (StatusCode, String) {
