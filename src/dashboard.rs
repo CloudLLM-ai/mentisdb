@@ -4061,7 +4061,7 @@ pub(crate) const DAEMON_SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         aliases: &["MENTISDB_DEFAULT_KEY"],
-        ..SettingSpec::new("MENTISDB_DEFAULT_CHAIN_KEY", "default", Text, false,
+        ..SettingSpec::new("MENTISDB_DEFAULT_CHAIN_KEY", "borganism-brain", Text, false,
             "Default chain key when none is specified. The older name MENTISDB_DEFAULT_KEY is still read when this is unset.")
     },
     SettingSpec {
