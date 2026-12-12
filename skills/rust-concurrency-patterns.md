@@ -38,6 +38,12 @@ this one when concurrency or write throughput is the problem.
 
 # Rust Concurrency Patterns for High-Throughput Services
 
+## mentisdb review checklist
+
+Race append, index refresh and bounded reads against a fixed snapshot. Track the indexed head and the durable head independently. Verify shutdown joins indexing work, and a delayed embedding cannot restore a superseded hit. Keep model inference outside chain locks.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## The Core Principle
 
 Lock granularity determines throughput ceiling. Every shared lock is a

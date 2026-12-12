@@ -24,6 +24,12 @@ triggers:
 Load this skill before writing or reviewing Rust in this repository.
 It encodes the house style observed in `src/` and the bar in `AGENTS.md`.
 
+## mentisdb review checklist
+
+Compare direct queries, ranked search, probes and transport responses on a temporary chain. Include two entities sharing a display name, a repeated clue and a private correction. Preserve source UUIDs. A public reader must see the original when only a private segment supersedes it. Reopen the chain and compare results.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## Companion skills (load when relevant)
 
 | Skill | When |

@@ -829,3 +829,72 @@ fn federated_hits_and_export_do_not_name_private_successors_or_contesters() {
     assert!(full_md.contains("PRIVATE-CONTESTER"), "{full_md}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn typed_claims_keep_evidence_and_respect_private_corrections() {
+    use mentisdb::search::ontology::{Claim, Entity};
+    let dir = tempfile::tempdir().unwrap();
+    let open = || {
+        MentisDb::open_with_key_and_storage_kind(dir.path(), "claims", StorageAdapterKind::Binary)
+            .unwrap()
+    };
+    let mut chain = open();
+    let entity = |kind: &str, key: &str| Entity {
+        kind: kind.into(),
+        key: key.into(),
+    };
+    let mut claim = Claim {
+        subject: entity("service", "alpha"),
+        predicate: "depends_on".into(),
+        object: entity("crate", "beta"),
+        denied: false,
+    };
+    let original = chain
+        .append_thought("a", claim.to_input().unwrap())
+        .unwrap()
+        .id;
+    chain
+        .append_thought(
+            "a",
+            ThoughtInput::new(ThoughtType::Finding, "bad").with_tags(["ontology:v1"]),
+        )
+        .unwrap();
+    assert!(chain
+        .claims_for(ALL, &entity("user", "alpha"), None)
+        .is_empty());
+    assert!(chain.claims_for(ALL, &claim.object, None).is_empty());
+    assert!(chain
+        .claims_for(ALL, &claim.subject, Some("owns"))
+        .is_empty());
+    claim.denied = true;
+    let denial = chain
+        .append_thought("a", claim.to_input().unwrap())
+        .unwrap()
+        .id;
+    assert_eq!(chain.claims_for(PUB, &claim.subject, None).len(), 2);
+    set_mode(&mut chain, AccessMode::Allowlist);
+    signed(
+        &mut chain,
+        claim
+            .to_input()
+            .unwrap()
+            .with_relations(vec![ThoughtRelation::new(
+                ThoughtRelationKind::Corrects,
+                original,
+            )]),
+    );
+    drop(chain);
+    let chain = open();
+    let public = chain.claims_for(PUB, &claim.subject, Some("depends_on"));
+    assert_eq!(
+        public.iter().map(|e| e.thought_id).collect::<Vec<_>>(),
+        [original, denial]
+    );
+    let all = chain.claims_for(ALL, &claim.subject, None);
+    assert_eq!(all.len(), 2);
+    assert!(all
+        .iter()
+        .all(|e| e.claim.denied && e.thought_id != original));
+    claim.predicate.clear();
+    assert!(claim.to_input().is_none());
+}

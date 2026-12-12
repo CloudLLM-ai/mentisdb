@@ -439,6 +439,15 @@ pub struct ProbeSearchResult<'a> {
     pub convergence: ProbeConvergence,
 }
 
+// Preserve the first spelling and order. Case can distinguish identifiers.
+pub(crate) fn unique_probes(probes: &[String]) -> impl Iterator<Item = &str> {
+    let mut seen = BTreeSet::new();
+    probes
+        .iter()
+        .map(|s| s.trim())
+        .filter(move |s| !s.is_empty() && seen.insert(*s))
+}
+
 impl MentisDb {
     /// Run each of `probes` as a ranked search and fuse the results.
     ///
@@ -446,7 +455,7 @@ impl MentisDb {
     /// text. Use this for a multi-hop question: split it into short
     /// clue-probing sub-questions, run them together, then follow up on the
     /// best [`EntityCandidate`] with a ranked search filtered to it (its
-    /// concept, tag or name). Empty probes are skipped.
+    /// concept, tag or name). Blank and repeated probes are skipped after trimming. Indices refer to the returned runs.
     ///
     /// # Example
     ///
@@ -473,10 +482,7 @@ impl MentisDb {
         probes: &[String],
         options: ProbeConvergenceOptions,
     ) -> ProbeSearchResult<'_> {
-        let runs: Vec<ProbeRun<'_>> = probes
-            .iter()
-            .map(|text| text.trim())
-            .filter(|text| !text.is_empty())
+        let runs: Vec<ProbeRun<'_>> = unique_probes(probes)
             .map(|text| ProbeRun {
                 text: text.to_string(),
                 intent: QueryIntent::classify(text, &[]),

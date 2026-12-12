@@ -4963,7 +4963,9 @@ impl MentisDbService {
         let mut summaries = Vec::with_capacity(probes.len());
         let mut inputs = Vec::with_capacity(probes.len());
         let mut found: BTreeMap<String, (String, Value)> = BTreeMap::new();
-        for text in probes {
+        // Enforce request caps before removing repeated evidence.
+        for text in crate::search::probe::unique_probes(&probes) {
+            let text = text.to_owned();
             let mut probe_request = base.clone();
             probe_request.text = Some(text.clone());
             probe_request.limit = Some(per_probe);
@@ -10355,7 +10357,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
             "Multi-hop recall. Split a question no single memory answers into 1-8 short clue-probing sub-questions (usually 2 or more) (one fact each) and pass them as `probes`. Each runs as a ranked search with the shared filters. Returns `results` (distinct thoughts, the ones several probes reached first, each listing its `probes`), `entities` (labels such as concepts, tags or names carried by hits of different probes: candidates for what the question is about) and `probes` (each probe's intent signals and hit ids). Next: if one entity stands out, ask about it with mentisdb_ranked_search (concepts_any/tags_any, or its name in text); if none converges, rephrase the clues and probe again.",
         )
         .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key."))
-        .with_parameter(ToolParameter::new("probes", ToolParameterType::Array).with_description("1-8 sub-questions, each one clue (at most 1000 bytes). Example for 'what retry library did the agent who fixed the WAL bug recommend': ['who fixed the WAL bug', 'retry library recommendation'].").with_items(ToolParameterType::String).required())
+        .with_parameter(ToolParameter::new("probes", ToolParameterType::Array).with_description("1-8 sub-questions, each one clue (at most 1000 bytes). Exact repeats after trimming count once. Indices refer to returned probes. Example for 'what retry library did the agent who fixed the WAL bug recommend': ['who fixed the WAL bug', 'retry library recommendation'].").with_items(ToolParameterType::String).required())
         .with_parameter(ToolParameter::new("limit", ToolParameterType::Integer).with_description("Hits kept per probe, 1-25. Default 5."))
         .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth, max_visited, include_seeds, mode."))
         .with_parameter(ToolParameter::new("thought_types", ToolParameterType::Array).with_description("Optional list of ThoughtType names to include.").with_items(ToolParameterType::String))

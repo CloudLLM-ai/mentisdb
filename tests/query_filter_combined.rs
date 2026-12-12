@@ -142,3 +142,25 @@ fn traversal_applies_source_episode_with_an_index_filter() {
     assert_eq!(got, ["two"]);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn latest_limit_matches_the_tail_after_filtering() {
+    let (chain, dir) = seeded("latest");
+    for query in [
+        ThoughtQuery::new(),
+        ThoughtQuery::new().with_tags_any(["t"]),
+        ThoughtQuery::new()
+            .with_tags_any(["t"])
+            .with_source_episode("E1"),
+    ] {
+        let all = contents(&chain, &query);
+        for n in 0..=4 {
+            assert_eq!(
+                contents(&chain, &query.clone().with_limit(n)),
+                all[all.len().saturating_sub(n)..]
+            );
+        }
+    }
+    drop(chain);
+    std::fs::remove_dir_all(dir).unwrap();
+}

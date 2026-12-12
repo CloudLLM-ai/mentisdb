@@ -32,6 +32,12 @@ prefix, the state machine that loses a message after
 exposes an API that outside callers drive in arbitrary order, gets fuzz
 targets. Every finding becomes an ordinary regression test.
 
+## mentisdb review checklist
+
+Generate append, correct, invalidate, switch audience, persist and reopen sequences. Compare indexed queries against a scan oracle over the same visible history. Duplicate a clue and verify it contributes evidence only once. Preserve the operation order, audience and chain seed in a regression.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## Non-negotiables
 
 1. **Fuzz every trust boundary.** A function that takes bytes, strings, or

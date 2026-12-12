@@ -9861,11 +9861,14 @@ impl MentisDb {
     /// # }
     /// ```
     pub fn query(&self, query: &ThoughtQuery) -> Vec<&Thought> {
+        if query.limit == Some(0) {
+            return Vec::new();
+        }
         let (start, end) = query.candidate_position_bounds(&self.thoughts);
         let empty: &[Thought] = &[];
         let candidate_positions = self.indexed_candidate_positions(query);
         let indexed_filters_applied = candidate_positions.is_some();
-        let candidate_thoughts: Box<dyn Iterator<Item = &Thought> + '_> =
+        let candidate_thoughts: Box<dyn DoubleEndedIterator<Item = &Thought> + '_> =
             if let Some(positions) = candidate_positions {
                 Box::new(
                     positions
@@ -9882,31 +9885,29 @@ impl MentisDb {
                 Box::new(slice.iter())
             };
 
-        let mut results: Vec<&Thought> = candidate_thoughts
-            .filter(|thought| {
-                if !self.is_visible(thought, query.audience) {
-                    return false;
-                }
-                if !query.include_invalidated && self.is_invalidated_for(thought.id, query.audience)
-                {
-                    return false;
-                }
-                let thought_matches = if indexed_filters_applied {
-                    query.matches_post_index_filters(thought)
-                } else {
-                    query.matches(thought)
-                };
-                thought_matches && self.query_matches_registry(thought, query)
-            })
-            .collect();
-
-        if let Some(limit) = query.limit {
-            if results.len() > limit {
-                results = results[results.len() - limit..].to_vec();
+        let matches = candidate_thoughts.filter(|thought| {
+            if !self.is_visible(thought, query.audience) {
+                return false;
             }
+            if !query.include_invalidated && self.is_invalidated_for(thought.id, query.audience) {
+                return false;
+            }
+            let thought_matches = if indexed_filters_applied {
+                query.matches_post_index_filters(thought)
+            } else {
+                query.matches(thought)
+            };
+            thought_matches && self.query_matches_registry(thought, query)
+        });
+        // Both candidate sources are chronological. Stop at the newest N
+        // visible matches, then restore the public oldest-first ordering.
+        if let Some(limit) = query.limit {
+            let mut latest: Vec<_> = matches.rev().take(limit).collect();
+            latest.reverse();
+            latest
+        } else {
+            matches.collect()
         }
-
-        results
     }
 
     /// Query the chain with ranked ordering over the filtered candidates.

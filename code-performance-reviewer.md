@@ -36,6 +36,12 @@ Companion skills:
 
 ---
 
+## mentisdb review checklist
+
+Track candidates visited, intermediate allocations and returned hits separately. Compare latest-1, latest-20 and unlimited reads with indexed and scan filters. Use exact ranked results as a reference for approximate retrieval and measure recall at k after audience filtering.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## When to engage this skill
 
 - User asks for performance review, micro-optimizations, or "make it faster"

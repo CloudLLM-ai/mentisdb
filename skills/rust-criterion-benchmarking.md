@@ -35,13 +35,19 @@ and tees output — see `Makefile`.
 Use Criterion to measure real performance of Rust code with statistical rigor.
 Never rely on intuition — let the numbers decide.
 
+## mentisdb review checklist
+
+Use cargo bench --locked --bench audience_search and --bench exact_search. Vary visible fraction, selectivity and requested limit. Measure cold reopen independently of warm queries. Compare exact IDs and order before measuring ANN recall or latency.
+
+Record the smallest failing fixture, the command run, the observed result and any platform or feature left untested.
+
 ## Project Setup
 
 ```toml
 # Cargo.toml
 
 [dev-dependencies]
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.8", features = ["html_reports"] }
 tempfile = "3"   # for isolated filesystem fixtures
 
 [[bench]]

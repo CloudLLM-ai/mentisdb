@@ -264,13 +264,18 @@ fn query_probes_bridges_two_facts_through_their_shared_entity() {
             .unwrap();
     let mut with_blank = probes();
     with_blank.push("   ".to_string());
+    with_blank.insert(1, format!(" {} ", with_blank[0]));
     let found = chain.query_probes(
         &RankedSearchQuery::new().with_limit(5),
         &with_blank,
         ProbeConvergenceOptions::default(),
     );
 
-    assert_eq!(found.probes.len(), 2, "blank probes are skipped");
+    assert_eq!(
+        found.probes.len(),
+        2,
+        "blank and duplicate probes are skipped"
+    );
     assert_eq!(found.probes[0].result.hits[0].thought.id, wal);
     assert_eq!(found.probes[1].result.hits[0].thought.id, retry);
     let orion = &found.convergence.entities[0];
@@ -391,6 +396,17 @@ mod server {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(body["results"][0]["thought"].get("hash").is_none());
         assert!(body["results"][0]["thought"]["content"].is_string());
+    }
+
+    #[tokio::test]
+    async fn repeated_clue_does_not_vote_twice() {
+        let (dir, _, _) = seed();
+        let clue = probes()[0].clone();
+        let (status, body) = rest(&dir, json!({"probes":[clue,format!(" {clue} ")]})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["probes"].as_array().unwrap().len(), 1);
+        let (status, _) = rest(&dir, json!({"probes":vec![clue;9]})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

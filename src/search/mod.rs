@@ -124,3 +124,6 @@ pub use vector::{
     DEFAULT_EXACT_TO_HNSW_THRESHOLD, LOCAL_TEXT_EMBEDDING_DIMENSION, LOCAL_TEXT_EMBEDDING_MODEL_ID,
     LOCAL_TEXT_EMBEDDING_VERSION,
 };
+
+/// Explicit typed claims backed by visible thoughts.
+pub mod ontology;
