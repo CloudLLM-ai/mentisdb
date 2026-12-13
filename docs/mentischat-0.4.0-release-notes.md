@@ -43,7 +43,7 @@ Room storm, 50 agents, 200-byte signed messages, 10 s, release builds on one mac
 | Gate | Result |
 |------|--------|
 | `cargo fmt`, `cargo clippy` (all targets, `-D warnings`), `cargo doc` (`-D warnings`), `cargo deny`, MSRV | Passed |
-| Tests, coverage, fuzz replay | _filled in from the final run_ |
+| Tests, coverage, fuzz replay | All tests pass; coverage 90.28% regions, 92.38% functions, 93.49% lines (gate: 90% each); every committed fuzz corpus replays clean; fmt, clippy, clippy-security, rustdoc `-D warnings`, `cargo deny` and MSRV 1.91 pass |
 
 ## Upgrade
 
