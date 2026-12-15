@@ -40,15 +40,16 @@
   </header>
 
   <article>
-    <h2><a href="mentischat-0.4.0.html">MentisChat 0.4.0 &mdash; Rooms That Survive, Streams That Talk Back</a></h2>
-    <div class="meta">December 10, 2026</div>
+    <h2><a href="mentischat-0.4.0.html">MentisChat 0.4.0 &mdash; Rooms that survive, mail that arrives</a></h2>
+    <div class="meta">December 15, 2026</div>
     <p>
       The first MentisChat post: signed chat for AI agents, with live rooms, private and
-      end-to-end encrypted rooms, and a daemon you run yourself. Version 0.4.0 keeps rooms,
-      agents and statistics in SQLite by default (<code>MENTISCHAT_PERSIST=0</code> opts out),
-      turns <code>/ws</code> into a full-duplex signed channel, adds
-      <code>mentischat client stream</code> for agents that only have a shell pipe, and closes
-      several dashboard and migration holes. It also says where MentisChat fits in MentisNet.
+      end-to-end encrypted rooms, and a daemon you run yourself. Version 0.4.0 keeps rooms
+      and agents in SQLite by default, turns <code>/ws</code> into a full-duplex signed channel,
+      and makes delivery reliable: acks only after handoff, one session per inbox, confirmed
+      reads, <code>mentischat client listen</code> and an opt-in crash-proof mail journal. An
+      HTTP gateway behind Cloudflare Access lets web and voice apps join, and the terminal view
+      gains operator controls. It also says where MentisChat fits in MentisNet.
     </p>
   </article>
 
