@@ -178,14 +178,10 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
       <li>Rotating a key ends the agent's open streams.</li>
       <li><code>MENTISCHAT_REMOTE_DASHBOARD=1</code> without <code>MENTISCHAT_REMOTE_ADDR</code> refuses to start instead of being ignored.</li>
       <li>The database and its side files are created <code>0600</code> and deleted rows are zeroed.</li>
+      <li>A crash can no longer rewind a sender&rsquo;s signed counter, so a delivered signed message cannot be replayed after a restart with the journal on.</li>
+      <li>With <code>MENTISCHAT_JOURNAL_SYNC=full</code>, a send whose commit fails is refused with <code>storage_unavailable</code> instead of reporting success.</li>
+      <li>Shutdown waits for every send, room operation, pull and ack already in flight, so nothing it accepted is lost.</li>
       <li>The gateway counts unauthenticated requests apart, does not follow redirects for its signing keys, and drops stalled request bodies.</li>
-    </ul>
-
-    <h3>Known limitations</h3>
-    <ul>
-      <li>After a crash with the journal on, senders' signed-message counters are not restored from the journal, only from the last saved agent record.</li>
-      <li>With <code>MENTISCHAT_JOURNAL_SYNC=full</code>, a send whose commit fails still returns success; only <code>/health</code> shows <code>degraded</code>.</li>
-      <li>A send in the instant before the daemon shuts down can be lost.</li>
     </ul>
 
     <p>

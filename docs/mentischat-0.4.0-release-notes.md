@@ -16,6 +16,9 @@ MentisChat 0.4.0 keeps your rooms across restarts, makes sure mail sent to an ag
 - **Mail is not lost when the journal rewrite at start fails.** The clean-stop snapshot was deleted before the journal was rewritten from it, so a failure or a crash in between left the unread mail nowhere. The snapshot now stays until the rewrite commits and is deleted in that same transaction (`Bus::with_journaled_store`).
 - **Old journal rows cannot bring read mail back.** A crash during a run with the journal off, followed by a start with it on, replayed stale `mail_journal` rows as unread. The daemon now empties that table at start when the journal is off (`Bus::with_journal_off`), and warns when `MENTISCHAT_JOURNAL=1` is set with `MENTISCHAT_PERSIST=0`, where the journal is ignored.
 - **The mail journal no longer grows without bound.** Read mail dropped from memory by the size or count cap left its row behind, so two agents trading large messages could fill the disk. A dropped message now deletes its row with the next journal write. A journal an earlier build left oversized is loaded whole at the next start and shrinks at its rewrite.
+- **A crash cannot rewind a sender's signed counter.** Journal replay restored the mail but not each sender's signed direct-message counter, so a delivered signed envelope could be resubmitted after a crash and accepted again. The highest counter per sender is now stored with each journal commit and applied at start; it survives the mail being read, pruned or compacted.
+- **`full` sync means on disk.** With `MENTISCHAT_JOURNAL_SYNC=full`, a send whose commit failed still returned success. It now fails with `storage_unavailable` (503), the message is taken back out of the recipient's queue and the signed counter is released. `normal` and `off` are unchanged.
+- **Shutdown waits for what it accepted.** A send that passed its closed check in the instant before shutdown could land after the clean-stop snapshot and be lost. Direct and room sends (plain and signed, over REST, MCP and `/ws`), signed room operations, pulls and stream acks now hold a shared gate that shutdown takes before its final flush and snapshot.
 - **The journal queue is capped in bytes.** It was capped only at 65,536 operations, and each can hold a message of up to 64 KiB, so a run of failing commits could hold about 4 GiB. It is now also capped at 64 MiB (`JournalConfig::max_pending_bytes`); on overflow the queue is dropped, counted in `dropped_ops`, and the next good flush rewrites the journal from memory.
 - **The legacy snapshot is deleted only once the database holds it.** A `snapshot.json` was deleted before the SQLite store opened, so a store that failed to open lost the whole saved state. `MENTISCHAT_PERSIST=0` is now truly ephemeral: no `mentischat.db` is written (statistics use an in-memory database) and one an earlier run left is deleted at startup. Room and agent writes land in order, and a signed room dropped for its journal cap is logged.
 - **The SQLite store is locked down.** `mentischat.db` is created `0600` in a `0700` folder, its `-wal` and `-shm` files are `0600`, `secure_delete` zeroes deleted rows, statistics tables are pruned (30 days, 10,000 rows), the WAL is truncated on a clean stop, and the message id watermark is saved so ids are not reused after a crash.
@@ -121,12 +124,6 @@ MentisChat 0.4.0 keeps your rooms across restarts, makes sure mail sent to an ag
 - The `/notify` `unread` count, the README and the rustdoc say it includes mail an open stream holds. The `MENTISCHAT_PERSIST` rustdoc describes the default.
 - The proxy's request handling moved into a transport-independent module so the gateway can share it; stdio behaviour is unchanged.
 - New dependencies: `rusqlite` (bundled SQLite), `jsonwebtoken` 12 (under `e2e`) and `jiff` 0.2; `sha2` 0.11 and other updates.
-
-## Known limitations
-
-- After a crash with the journal on, the journal restores the mail but not each sender's signed-message counter, which is saved only with the agent's record and the clean-stop snapshot. Until the sender's record is next written, replay protection for its direct messages falls back to the last saved counter.
-- With `MENTISCHAT_JOURNAL_SYNC=full`, a send whose journal commit fails still returns success; only `/health` (`persistence.status` `degraded`) shows it, until the next good flush writes it.
-- A send accepted in the instant the daemon is shutting down can miss the shutdown snapshot and be lost.
 
 ## Credits
 
