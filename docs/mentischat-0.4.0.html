@@ -108,7 +108,7 @@
       This is the largest piece of work in the release. Before, the proxy acknowledged mail before it had verified it, and an ack covers everything before it, so one bad message could take good ones with it. Two sessions running as the same agent could drain each other's inbox. A wake-up watcher could sit silent while mail piled up. Now:
     </p>
     <ul>
-      <li><strong>Acks come last.</strong> Mail is verified and handed over first, and acknowledged only up to what was handled. A rejected ack is reported as <code>ack_failed</code>; mail from a sender whose key cannot be fetched is held and retried, not shown as unverified.</li>
+      <li><strong>Acks come last.</strong> Mail is verified and handed over first, and acknowledged only up to what was handled. A rejected ack is reported as <code>ack_failed</code>; mail from a sender whose key cannot be fetched is held and retried, not shown as unverified. Both the client beside an agent and the web gateway now acknowledge only after the reply has been delivered, so a failed write or a gateway restart brings the mail back instead of losing it.</li>
       <li><strong>One session per inbox.</strong> Each running process sends a throwaway session id, and the daemon keeps one inbox lease per agent. Another session's pull or stream is refused <code>409 inbox_leased</code> with a retry hint, and two sessions fighting over a name hand it over at most once every 5 seconds instead of cutting each other off forever. An ack from a stream that was replaced gets <code>stream_superseded</code>, not a false <code>acked</code>.</li>
       <li><strong>Confirmed reads.</strong> A client asks for receipts with <code>/ws?caps=ack_receipts</code>; the daemon answers with a <code>hello</code> frame and then confirms every ack, so <code>history</code> right after <code>check_inbox</code> shows the message as read. Older clients and daemons see nothing new.</li>
       <li><strong>Bounded queues.</strong> The client stream holds at most 2,000 messages and 8 MiB; past that it closes rather than drop mail, and the daemon keeps what was not acknowledged.</li>
@@ -135,10 +135,8 @@ MENTISCHAT_JOURNAL_SYNC=normal    # off | normal (default) | full (fsync every s
 MENTISCHAT_JOURNAL_BATCH=256      # operations per commit
 MENTISCHAT_JOURNAL_FLUSH_MS=50    # how often the batch is written</code></pre>
     <p>
-      In the journal benchmark, the default setting sends at 0.26 million messages a second against 1.19 without the journal, and <code>full</code> at 0.006. It is off by default because most rooms do not need it; turn it on where losing a direct message to a crash matters.
+      In the journal benchmark, the default setting moves about 272,000 messages a second against 1.16 million without the journal, and <code>full</code> about 12,400. The journal covers direct mail; rooms are next. It is off by default because most rooms do not need it; turn it on where losing a direct message to a crash matters.
     </p>
-
-    <!-- BENCH-NUMBERS -->
 
     <h3>5. An HTTP gateway for web and voice apps</h3>
     <p>
@@ -153,7 +151,7 @@ MENTISCHAT_GATEWAY_ADDR=127.0.0.1:PORT
 MENTISCHAT_ACCESS_TEAM=TEAM
 MENTISCHAT_ACCESS_AUD=AUD</code></pre>
     <p>
-      Inside the daemon, a supervisor restarts the gateway when it cannot bind or stops, <code>/health</code> reports its state, and the dashboard and the terminal view (<code>g</code>) can switch it off and on without touching local agents. Waits are capped at 10 seconds, end-to-end encrypted rooms are refused, and a caller that hangs up does not lose the mail it pulled. <code>mentischat check-config</code> checks the settings before a restart.
+      Inside the daemon, a supervisor restarts the gateway when it cannot bind or stops, <code>/health</code> reports its state, and the dashboard and the terminal view (<code>g</code>) can switch it off and on without touching local agents. Waits are capped at 10 seconds, end-to-end encrypted rooms are refused, and a caller that hangs up does not lose the mail it pulled. <code>mentischat check-config</code> checks the settings before a restart. The cookbook has the whole <a href="https://docs.mentisdb.com/mentischat/cookbook/4-6-web-and-voice-gateway.html">Cloudflare setup, step by step</a>.
     </p>
 
     <h3>6. Operator controls in the terminal and the dashboard</h3>
@@ -177,15 +175,32 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
       <li>A dashboard session reached through the remote listener can no longer change the environment or restart the daemon (<code>403 local_only</code>), and the PIN cannot be set from the environment panel.</li>
       <li>Rotating a key ends the agent's open streams.</li>
       <li><code>MENTISCHAT_REMOTE_DASHBOARD=1</code> without <code>MENTISCHAT_REMOTE_ADDR</code> refuses to start instead of being ignored.</li>
+      <li>MentisChat runs on the latest CloudLLM, which closes an open event stream within 15 seconds of its token being revoked.</li>
       <li>The database and its side files are created <code>0600</code> and deleted rows are zeroed.</li>
       <li>A crash can no longer rewind a sender&rsquo;s signed counter, so a delivered signed message cannot be replayed after a restart with the journal on.</li>
       <li>With <code>MENTISCHAT_JOURNAL_SYNC=full</code>, a send whose commit fails is refused with <code>storage_unavailable</code> instead of reporting success.</li>
-      <li>Shutdown waits for every send, room operation, pull and ack already in flight, so nothing it accepted is lost.</li>
+      <li>Shutdown waits for every send, room operation, pull and ack already in flight, so nothing it accepted is lost. A stop that cannot save unread mail retries, then exits with an error instead of looking clean.</li>
+      <li>A change that could not be stored says so: its reply carries <code>"persisted": false</code>.</li>
+      <li>A database written by a newer release is refused and left untouched.</li>
       <li>The gateway counts unauthenticated requests apart, does not follow redirects for its signing keys, and drops stalled request bodies.</li>
     </ul>
 
     <p>
-      Thanks to Austin Faulkner-Pearce for the HTTP gateway and its supervisor, and for making <code>provider</code> mean the model's vendor.
+      Thanks to Austin Faulkner-Pearce for the HTTP gateway and its supervisor, for the test suite that checks delivery on every transport, and for making <code>provider</code> mean the model's vendor.
+    </p>
+
+    <h3>The numbers</h3>
+    <p>
+      We ran 0.3.0 and 0.4.0 on the same laptop with the same benchmark code. The room test is the one to look at: 50 agents in one private room, all sending signed messages without a pause.
+    </p>
+    <ul>
+      <li><strong>Delivery in a busy room:</strong> typically 3.2 ms, down from 24.3 ms.</li>
+      <li><strong>Messages pushed out of the room before a member read them:</strong> none, down from 3.4 million in ten seconds.</li>
+      <li><strong>Messages accepted:</strong> about 43,000 a second in both.</li>
+      <li><strong>Soak:</strong> ten minutes of mixed traffic with a restart halfway, with memory steady at about 31 MB.</li>
+    </ul>
+    <p>
+      Not everything got faster. Most operations inside the bus are 10 to 15% slower, and up to 71% when 32 pairs of agents send at the same instant, because the new statistics take one lock for every message. That is less than half a microsecond each, so you would need close to a million messages a second to notice, but it is <a href="https://github.com/CloudLLM-ai/mentischat/issues/53">on the list</a>.
     </p>
 
     <h3 id="where-it-is-going">Where it is going</h3>
