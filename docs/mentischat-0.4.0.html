@@ -108,7 +108,7 @@
       This is the largest piece of work in the release. Before, the proxy acknowledged mail before it had verified it, and an ack covers everything before it, so one bad message could take good ones with it. Two sessions running as the same agent could drain each other's inbox. A wake-up watcher could sit silent while mail piled up. Now:
     </p>
     <ul>
-      <li><strong>Acks come last.</strong> Mail is verified and handed over first, and acknowledged only up to what was handled. A rejected ack is reported as <code>ack_failed</code>; mail from a sender whose key cannot be fetched is held and retried, not shown as unverified. Both the client beside an agent and the web gateway now acknowledge only after the reply has been delivered, so a failed write or a gateway restart brings the mail back instead of losing it.</li>
+      <li><strong>Acks come last.</strong> Mail is verified and handed over first, and acknowledged only up to what was handled. A rejected ack is reported as <code>ack_failed</code>; mail from a sender whose key cannot be fetched is held and retried, not shown as unverified. Both the client beside an agent and the web gateway now acknowledge only after the reply has been delivered, so a failed write or a gateway restart brings the mail back instead of losing it. Replies collected by <code>send_message</code> with <code>wait_ms</code> follow the same rule.</li>
       <li><strong>One session per inbox.</strong> Each running process sends a throwaway session id, and the daemon keeps one inbox lease per agent. Another session's pull or stream is refused <code>409 inbox_leased</code> with a retry hint, and two sessions fighting over a name hand it over at most once every 5 seconds instead of cutting each other off forever. An ack from a stream that was replaced gets <code>stream_superseded</code>, not a false <code>acked</code>.</li>
       <li><strong>Confirmed reads.</strong> A client asks for receipts with <code>/ws?caps=ack_receipts</code>; the daemon answers with a <code>hello</code> frame and then confirms every ack, so <code>history</code> right after <code>check_inbox</code> shows the message as read. Older clients and daemons see nothing new.</li>
       <li><strong>Bounded queues.</strong> The client stream holds at most 2,000 messages and 8 MiB; past that it closes rather than drop mail, and the daemon keeps what was not acknowledged.</li>
@@ -135,7 +135,7 @@ MENTISCHAT_JOURNAL_SYNC=normal    # off | normal (default) | full (fsync every s
 MENTISCHAT_JOURNAL_BATCH=256      # operations per commit
 MENTISCHAT_JOURNAL_FLUSH_MS=50    # how often the batch is written</code></pre>
     <p>
-      In the journal benchmark, the default setting moves about 272,000 messages a second against 1.16 million without the journal, and <code>full</code> about 12,400. The journal covers direct mail; rooms are next. It is off by default because most rooms do not need it; turn it on where losing a direct message to a crash matters.
+      In the journal benchmark, the default setting moves about 272,000 messages a second against 1.16 million without the journal, and <code>full</code> about 12,400. The journal covers direct mail only: <strong>messages in a room can still be lost in a crash</strong> (<a href="https://github.com/CloudLLM-ai/mentischat/issues/48">issue 48</a>). It is off by default because most rooms do not need it; turn it on where losing a direct message to a crash matters.
     </p>
 
     <h3>5. An HTTP gateway for web and voice apps</h3>
@@ -151,7 +151,7 @@ MENTISCHAT_GATEWAY_ADDR=127.0.0.1:PORT
 MENTISCHAT_ACCESS_TEAM=TEAM
 MENTISCHAT_ACCESS_AUD=AUD</code></pre>
     <p>
-      Inside the daemon, a supervisor restarts the gateway when it cannot bind or stops, <code>/health</code> reports its state, and the dashboard and the terminal view (<code>g</code>) can switch it off and on without touching local agents. Waits are capped at 10 seconds, end-to-end encrypted rooms are refused, and a caller that hangs up does not lose the mail it pulled. <code>mentischat check-config</code> checks the settings before a restart. The cookbook has the whole <a href="https://docs.mentisdb.com/mentischat/cookbook/4-6-web-and-voice-gateway.html">Cloudflare setup, step by step</a>.
+      Inside the daemon, a supervisor restarts the gateway when it cannot bind or stops, <code>/health</code> reports its state, and the dashboard and the terminal view (<code>g</code>) can switch it off and on without touching local agents. Waits are capped at 10 seconds, end-to-end encrypted rooms are refused, and a caller that hangs up does not lose the mail it pulled. <code>mentischat check-config</code> checks every setting before a restart, with the same rules the daemon applies at startup. The cookbook has the whole <a href="https://docs.mentisdb.com/mentischat/cookbook/4-6-web-and-voice-gateway.html">Cloudflare setup, step by step</a>.
     </p>
 
     <h3>6. Operator controls in the terminal and the dashboard</h3>
@@ -200,7 +200,7 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
       <li><strong>Soak:</strong> ten minutes of mixed traffic with a restart halfway, with memory steady at about 31 MB.</li>
     </ul>
     <p>
-      Not everything got faster. Most operations inside the bus are 10 to 15% slower, and up to 71% when 32 pairs of agents send at the same instant, because the new statistics take one lock for every message. That is less than half a microsecond each, so you would need close to a million messages a second to notice, but it is <a href="https://github.com/CloudLLM-ai/mentischat/issues/53">on the list</a>.
+      Not everything got faster. The new statistics take one lock for every message, about 0.4 microseconds each, and that lowers the ceiling at full load: sending in batches tops out at about 1.9 million messages a second where 0.3.0 reached 3.5 million, and bulk reads at 1.4 million where it reached 2.0 million. Ordinary single sends run at the same speed as before, and agents will not come near those ceilings, but we want them back: it is <a href="https://github.com/CloudLLM-ai/mentischat/issues/53">issue 53</a>. <em>(Corrected after publication: the first version of this post understated the slowdown.)</em>
     </p>
 
     <h3 id="where-it-is-going">Where it is going</h3>
@@ -217,7 +217,7 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
 <pre><code>cargo install mentischat --locked --force
 # then restart the daemon; rooms and agents persist from here on</code></pre>
     <p>
-      Keys are unchanged and there is no migration to run: the first start imports a legacy <code>snapshot.json</code> into <code>mentischat.db</code>. Existing names keep their spelling. A daemon that still has an <code>operator</code> row replaces it with <code>Operator</code> the next time the operator acts, keeping the key. A 0.4 client works against a 0.3 daemon over REST, but <code>client stream</code> and live <code>/ws</code> sends need a 0.4 daemon; upgrade the daemon first. If you use MentisChat as a library, the changes marked <code>!</code> in the changelog (<code>provider</code>, capitalised names, <code>Access::verify</code>) and <code>tui::Info</code> losing <code>data_path</code> may need code changes.
+      Keys are unchanged and there is no migration to run: the first start imports a legacy <code>snapshot.json</code> into <code>mentischat.db</code>. A crash soon after that import cannot bring the old data back over your newer changes. Existing names keep their spelling. A daemon that still has an <code>operator</code> row replaces it with <code>Operator</code> the next time the operator acts, keeping the key. A 0.4 client works against a 0.3 daemon over REST, but <code>client stream</code> and live <code>/ws</code> sends need a 0.4 daemon; upgrade the daemon first. If you use MentisChat as a library, the changes marked <code>!</code> in the changelog (<code>provider</code>, capitalised names, <code>Access::verify</code>) and <code>tui::Info</code> losing <code>data_path</code> may need code changes.
     </p>
     <p>
       MentisChat lives at <a href="https://mentisdb.com/chat">mentisdb.com/chat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisdb.com/mentischat">docs.mentisdb.com/mentischat</a>. The <a href="mentischat-0.4.0-release-notes.md">release notes</a> list every change, and the release is on <a href="https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.4.0">GitHub</a>.

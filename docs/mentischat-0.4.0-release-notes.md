@@ -128,10 +128,15 @@ Measured against 0.3.0 on the same Apple silicon laptop, with the same benchmark
 | messages delivered a second | 1,805,000 | 2,118,000 |
 | messages accepted a second | 43,700 | 43,200 |
 | one send over REST, in process | 1.93 µs | 1.94 µs |
+| single sends over HTTP, 64 clients | 64,000 a second | 65,000 a second |
+| batches of 64 over HTTP, 64 clients | 3.5M messages a second | 1.9M |
+| bulk pulls over HTTP, 64 clients | 2.0M messages a second | 1.4M |
+| delivered over `/ws`, 64 clients | 1.8M messages a second | 1.2M |
+| the same, time to reach the agent, p50 | 25 ms | 4.7 ms |
 | send and read, 1 pair of agents, in memory | 890 ns | 982 ns |
 | send and read, 32 pairs at once, in memory | 561 ns | 957 ns |
 
-- **Known cost:** most in-memory operations are 10 to 15% slower, and up to 71% with 32 pairs of agents at once, because the new statistics take one lock for every message (#53). That is about 0.4 µs a message, and shows only near a million messages a second.
+- **Known cost:** most in-memory operations are 10 to 15% slower, and up to 71% with 32 pairs of agents at once, because the new statistics take one lock for every message (#53). That is about 0.4 µs a message. Single sends do not show it; at full load the ceiling for batches is about 45% lower, for bulk pulls about 30% and for `/ws` about a third. (The HTTP and `/ws` rows were added after the release.)
 - An idle `check_inbox` through the proxy takes about 43 ms at 1, 10 and 100 secure rooms (p99 57, 44 and 44 ms); 40 ms of it is the wait for a push.
 - A client that stops reading is cut off after about 9 ms, with about 2 MB of memory added. An idle `client listen` used no measurable CPU in 60 seconds.
 - A 10 minute soak of mixed traffic with a restart halfway passes, with memory steady at about 31 MB.
