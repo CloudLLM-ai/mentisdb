@@ -88,8 +88,8 @@ bench: ## Run Criterion benchmarks (thought_chain, skill_registry, http_concurre
 	MENTISDB_THOUGHT_SOUNDS=false ${CARGO_CMD} bench 2>&1 | tee /tmp/mentisdb_bench_results.txt
 
 # Generate documentation
-doc: ## Generate project documentation using cargo doc --release
-	${CARGO_CMD} doc --release --all-features
+doc: ## Generate project documentation; warnings (broken or private links) fail, as in CI
+	RUSTDOCFLAGS="-D warnings" ${CARGO_CMD} doc --release --no-deps --all-features
 
 # Publish to crates.io
 publish: ## Publish mentisdb to crates.io
