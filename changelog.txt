@@ -1,4 +1,8 @@
 UNRELEASED
+  - test(tui,cli,search): add behavioral coverage for `mentisdb::tui` public state, logger,
+    scroll, selection and dialog handoff (`tests/tui_render_tests.rs`), CLI subcommand
+    dispatch (`tests/cli_dispatch_tests.rs`), interactive wizard flows (`tests/wizard_tests.rs`),
+    and irregular-verb/regular-verb lemmatization (`tests/search_lemmas_tests.rs`).
   - fix(security): a per-peer connection cap. Nothing limited how many connections one
     address could open, and idle or half-open ones send no bytes for the body budgets to
     count. `MENTISDB_MAX_CONNECTIONS_PER_PEER` (default 256, `0` off, a bad value stops the
