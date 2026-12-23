@@ -1,34 +1,4 @@
-UNRELEASED
-  - fix(security): a new version of a chain-private skill stays private. Uploading under its
-    full id (`<chain>/<name>`), which is what the dashboard's Edit button does, turned the `/`
-    into `-` and published the text as a new global skill. An id with a `/` that names another
-    chain is refused on upload.
-  - fix(security): the private skills of a private chain need more than the chain's name.
-    With bearer tokens off, any caller could list and read them by naming the chain; they now
-    take the same read proof as the chain's private thoughts, and answer `404` without it. So
-    do the private skills of a chain that was deleted.
-  - fix(auth): a token limited to several chains that names none sees the global skills when
-    the server's default chain is not one of them. It got a `403`.
-  - fix(security): `MENTISDB_MAX_CONNECTIONS_PER_PEER` is a security setting: a dashboard
-    without a PIN can no longer change it.
-  - fix(security): changing the dashboard PIN forgets the browsers remembered under the old
-    one and the guesses made at it, so who knew the old PIN gets no extra guesses at the new
-    one. A damaged `dashboard-pin-guard.json` counts as a spent budget instead of a new one.
-  - fix(security): a probe's work is bounded whatever the size of the thoughts it finds. Label
-    extraction reads the first 16 KiB of a thought and at most 64 labels of each kind; ten
-    megabyte thoughts made of distinct names could have used up the daemon's memory.
-  - fix(search): a memory scope also holds for replacements found on another chain. Ranked
-    search on a branch, probe and federated search returned the newer thought that supersedes
-    a hit even when it was outside the asked scope.
-  - feat(dashboard): "Above" button (key V) in the 3D memory view looks straight down on the
-    chain with every lane on screen. Dragging then moves the view like a map and the wheel
-    zooms at the pointer; press it again, or orbit with a right or Shift drag, to leave.
-  - feat(security): a short dashboard PIN can no longer be guessed by patience. Browsers that
-    signed in before are remembered (`mentisdb_device` cookie) and keep their own allowance;
-    with a PIN under 12 characters everybody else gets 100 wrong guesses in total, across
-    restarts, and then only known browsers may try. A 12+ character PIN, or deleting
-    `dashboard-pin-guard.json`, and a restart lifts that. New PINs saved from the dashboard
-    need 6 characters; an existing shorter PIN keeps working. Wrong PINs are now logged.
+0.13.0.61 DEC/23/2026
   - feat(dashboard): 3D memory view. "3D view" on a chain's page (or the address
     `/dashboard#graph/<chain>[/<thought id>]`) draws the chain as blocks from left to right,
     one lane in depth per thought type, height by importance, joined by the hash chain, with
@@ -38,96 +8,6 @@ UNRELEASED
     and load other ranges on request. It needs WebGL 2 and says so when it is missing.
     three.js r185 is embedded in the binary; nothing is fetched from elsewhere and the
     dashboard's CSP is unchanged.
-  - feat(dashboard): `GET /dashboard/api/chains/{chain}/graph?from=&limit=` lists a window of
-    a chain for the coming 3D memory view: compact columns (id, type, agent, importance,
-    time, flags, one-line label) and one row per ref or relation, at most 10,000 thoughts per
-    page. Same PIN and private-chain rule as the other chain routes; targets in other chains
-    are named as the thought route names them and never looked up.
-  - fix(security): plain search and traverse cap their filter arrays too. `/v1/search`,
-    `/v1/thoughts/traverse` and their MCP tools now refuse more than 100 entries, like the
-    other search routes (REST `422`, MCP invalid params).
-  - fix(cli): `mentisdb setup grok` was refused as an unsupported agent although `setup all`
-    and the wizard offered Grok. `grok` (also `grok-cli`) is accepted and listed in the
-    help.
-  - fix(search): two verb forms were stemmed to the wrong word for synonym lookup:
-    "hoped" became "hoe" (now "hope") and "seeking" became "see" (now "seek").
-  - fix(security): a chain made private is flagged in the chain registry at once. The flag
-    was written only when the chain's writer was released, so a daemon killed or restarted
-    from the dashboard after `set mode private` listed the chain with its thought and agent
-    counts and storage path, and a dashboard without a PIN allowed daemon administration,
-    until someone opened it.
-  - fix(security): a search for a word such as "éed" or "caféing" panicked the request. The
-    verb-suffix rules took byte lengths for character positions, and ranked search runs
-    every query word through them (thesaurus expansion), so any caller allowed to search
-    could trigger it. They now work on characters.
-  - test(dashboard): HTTP tests for explorer search filters and graph context, private-chain
-    masking without a PIN, and the login form (`tests/dashboard_cov_search_tests.rs`).
-  - fix(security): a dashboard without a PIN showed, revoked and deleted skills private to a
-    chain (`<chain>/<name>`). It now leaves them out of the list and answers `404` for them,
-    as for a missing skill. With a PIN nothing changes, and global skills are unaffected.
-  - fix(dashboard): client mistakes are no longer reported as server errors, and no longer
-    create data. Revoking, activating or patching an unknown agent id created a new agent
-    record (a typo left a phantom revoked agent); it is now `404`. Unknown skills (versions,
-    revoke, deprecate) and unknown agent keys are `404` instead of `500`; a blank agent id
-    and unparsable skill content are `400`. New HTTP tests cover the dashboard handlers.
-  - fix(security): a quarantined chain no longer shows clients why it failed to migrate. The
-    503 body (`error` and `migration.error`) and the MCP error carried the recorded cause,
-    which can name files on the server. Clients now get the chain, the state and what the
-    operator should run; the cause is in the log, `mentisdb migrate status`,
-    `GET /v1/migrations` and the dashboard.
-  - fix(security): search filter arrays are capped on every surface. Only REST checked, and
-    only some fields: `roles`, `agent_names` and `agent_owners` were unbounded on search, and
-    MCP had no cap at all. Every filter array of lexical, ranked, federated, context-bundle,
-    probe and summary-candidate requests now takes at most 100 entries (REST `422`, MCP
-    invalid params), and the message names the field.
-  - fix(security): graph search budgets are bounded. `graph.max_depth` and
-    `graph.max_visited` took any number, and every hit copies its path, so one request over
-    a long chain of relations cost quadratic time and memory. Over `32` / `4096` (defaults 2
-    and 128) REST and MCP now refuse with a `400` / invalid params. The library is unchanged.
-    Library: `server::{MAX_GRAPH_DEPTH, MAX_GRAPH_VISITED}`.
-  - fix(search): a memory scope now narrows every other filter. `with_scope` added
-    `scope:x` to `tags_any`, so asking for `scope=user` with `tags_any=[ops]` also returned
-    session thoughts tagged `ops` (ranked, federated, bundles, probe, library). The scope is
-    now required on top of them; `with_scope` no longer edits `filter.tags_any`. An unknown
-    scope name, on search or append, is a `400` / invalid params naming
-    `user, session, agent` instead of being ignored.
-  - test(tui,cli,search): add behavioral coverage for `mentisdb::tui` public state, logger,
-    scroll, selection and dialog handoff (`tests/tui_render_tests.rs`), CLI subcommand
-    dispatch (`tests/cli_dispatch_tests.rs`), interactive wizard flows (`tests/wizard_tests.rs`),
-    and irregular-verb/regular-verb lemmatization (`tests/search_lemmas_tests.rs`).
-  - fix(security): a per-peer connection cap. Nothing limited how many connections one
-    address could open, and idle or half-open ones send no bytes for the body budgets to
-    count. `MENTISDB_MAX_CONNECTIONS_PER_PEER` (default 256, `0` off, a bad value stops the
-    daemon) is shared by all listeners, dashboard included, and applied at accept, before
-    TLS: plain HTTP gets `503` + `Retry-After`, TLS is closed. An IPv6 peer is its /64.
-    Loopback is exempt, so a reverse proxy on the same host is not capped here; a proxy or
-    container NAT on another address counts as one peer. Library: `ConnectionCap`,
-    `MentisDbServiceConfig::with_connection_cap`.
-  - fix(security): dependencies with published advisories updated: serde_json 1.0.157
-    (RUSTSEC-2026-0650, parsing an untrusted JSON `Value` could overflow the stack, and
-    0649, 0659), url 2.5.9 (0592), curve25519-dalek 5.1.0 (0620, AVX-512 arithmetic),
-    cookie 0.18.4 (0594) and rustix 1.1.7 (0486). The first two are also the new minimum
-    versions, so crates that depend on mentisdb get the fixes too.
-  - ci: `cargo audit` runs on every push, pull request and daily (`make audit`).
-  - feat(skills): a skill can be private to one chain. Skills were one global registry every
-    chain could read, so a chain's operating rules (a family office's, say) were visible to
-    every agent on the server, and a chain-scoped token could not publish skills at all.
-    Upload takes `scope` (`chain` or `global`; `--scope`): private skills are stored as
-    `<chain>/<name>` and only callers acting on that chain see them in `list_skills`,
-    `search_skill`, `read_skill`, `skill_versions` and the `bootstrap` `available_skills`,
-    while another chain gets a 404. A token limited to chains now publishes private skills by
-    default and can deprecate, revoke and delete its own chain's, but not a global skill;
-    a global token still publishes global by default, and `all_chains` / `--all-chains` lists
-    every chain's. Summaries carry `chain_scope`. The on-disk registry format is unchanged.
-    Library: `chain_scoped_skill_id`, `skill_chain_scope`, `SkillView`, `SkillUpload::
-    with_chain_scope`, `SkillRegistry::{list_skills_in, search_skills_in}`.
-  - fix(mcp): an MCP `tools/call` that fails because of the request now says why. Every
-    service error reached the agent as `Internal server error (request id ...)` and only the
-    server log had the reason, so a missing skill ("No skill 'x' found"), an unregistered
-    uploader or a malformed argument all looked alike. A bad or missing thing is now a
-    `-32602` with its message, a denied, conflicting or unavailable one keeps its message,
-    and a real server fault is still hidden. REST, `/tools/execute` and MCP share one error
-    classification.
   - feat(search): multi-hop recall with `mentisdb_probe` (REST `POST /v1/probe`, CLI
     `mentisdb search probe -p CLUE -p CLUE`, library `MentisDb::query_probes`). A question
     that no single memory answers ("what did the agent who fixed the WAL bug recommend for
@@ -143,10 +23,131 @@ UNRELEASED
     recall protocol in "MeMo: Memory as a Model" (arXiv 2605.15156), where a structured
     protocol beat single-query recall by 21.7 points on BrowseComp-Plus and beat 50
     unstructured turns.
+  - feat(skills): a skill can be private to one chain. Skills were one global registry every
+    chain could read, so a chain's operating rules (a family office's, say) were visible to
+    every agent on the server, and a chain-scoped token could not publish skills at all.
+    Upload takes `scope` (`chain` or `global`; `--scope`): private skills are stored as
+    `<chain>/<name>` and only callers acting on that chain see them in `list_skills`,
+    `search_skill`, `read_skill`, `skill_versions` and the `bootstrap` `available_skills`,
+    while another chain gets a 404. A token limited to chains now publishes private skills by
+    default and can deprecate, revoke and delete its own chain's, but not a global skill;
+    a global token still publishes global by default, and `all_chains` / `--all-chains` lists
+    every chain's. Summaries carry `chain_scope`. The on-disk registry format is unchanged.
+    Library: `chain_scoped_skill_id`, `skill_chain_scope`, `SkillView`, `SkillUpload::
+    with_chain_scope`, `SkillRegistry::{list_skills_in, search_skills_in}`.
+  - feat(security): a short dashboard PIN can no longer be guessed by patience. Browsers that
+    signed in before are remembered (`mentisdb_device` cookie) and keep their own allowance;
+    with a PIN under 12 characters everybody else gets 100 wrong guesses in total, across
+    restarts, and then only known browsers may try. A 12+ character PIN, or deleting
+    `dashboard-pin-guard.json`, and a restart lifts that. New PINs saved from the dashboard
+    need 6 characters; an existing shorter PIN keeps working. Wrong PINs are now logged.
+  - fix(security): a new version of a chain-private skill stays private. Uploading under its
+    full id (`<chain>/<name>`), which is what the dashboard's Edit button does, turned the `/`
+    into `-` and published the text as a new global skill. An id with a `/` that names another
+    chain is refused on upload.
+  - fix(security): the private skills of a private chain need more than the chain's name.
+    With bearer tokens off, any caller could list and read them by naming the chain; they now
+    take the same read proof as the chain's private thoughts, and answer `404` without it. So
+    do the private skills of a chain that was deleted.
+  - fix(security): a search for a word such as "éed" or "caféing" panicked the request. The
+    verb-suffix rules took byte lengths for character positions, and ranked search runs
+    every query word through them (thesaurus expansion), so any caller allowed to search
+    could trigger it. They now work on characters.
+  - fix(security): a dashboard without a PIN showed, revoked and deleted skills private to a
+    chain (`<chain>/<name>`). It now leaves them out of the list and answers `404` for them,
+    as for a missing skill. With a PIN nothing changes, and global skills are unaffected.
+  - fix(security): a chain made private is flagged in the chain registry at once. The flag
+    was written only when the chain's writer was released, so a daemon killed or restarted
+    from the dashboard after `set mode private` listed the chain with its thought and agent
+    counts and storage path, and a dashboard without a PIN allowed daemon administration,
+    until someone opened it.
+  - fix(security): a per-peer connection cap. Nothing limited how many connections one
+    address could open, and idle or half-open ones send no bytes for the body budgets to
+    count. `MENTISDB_MAX_CONNECTIONS_PER_PEER` (default 256, `0` off, a bad value stops the
+    daemon) is shared by all listeners, dashboard included, and applied at accept, before
+    TLS: plain HTTP gets `503` + `Retry-After`, TLS is closed. An IPv6 peer is its /64.
+    Loopback is exempt, so a reverse proxy on the same host is not capped here; a proxy or
+    container NAT on another address counts as one peer. Library: `ConnectionCap`,
+    `MentisDbServiceConfig::with_connection_cap`.
+  - fix(security): search filter arrays are capped on every surface. Only REST checked, and
+    only some fields: `roles`, `agent_names` and `agent_owners` were unbounded on search, and
+    MCP had no cap at all. Every filter array of lexical, ranked, federated, context-bundle,
+    probe and summary-candidate requests now takes at most 100 entries (REST `422`, MCP
+    invalid params), and the message names the field.
+  - fix(security): graph search budgets are bounded. `graph.max_depth` and
+    `graph.max_visited` took any number, and every hit copies its path, so one request over
+    a long chain of relations cost quadratic time and memory. Over `32` / `4096` (defaults 2
+    and 128) REST and MCP now refuse with a `400` / invalid params. The library is unchanged.
+    Library: `server::{MAX_GRAPH_DEPTH, MAX_GRAPH_VISITED}`.
+  - fix(security): plain search and traverse cap their filter arrays too. `/v1/search`,
+    `/v1/thoughts/traverse` and their MCP tools now refuse more than 100 entries, like the
+    other search routes (REST `422`, MCP invalid params).
+  - fix(security): a probe's work is bounded whatever the size of the thoughts it finds. Label
+    extraction reads the first 16 KiB of a thought and at most 64 labels of each kind; ten
+    megabyte thoughts made of distinct names could have used up the daemon's memory.
+  - fix(security): a quarantined chain no longer shows clients why it failed to migrate. The
+    503 body (`error` and `migration.error`) and the MCP error carried the recorded cause,
+    which can name files on the server. Clients now get the chain, the state and what the
+    operator should run; the cause is in the log, `mentisdb migrate status`,
+    `GET /v1/migrations` and the dashboard.
+  - fix(security): changing the dashboard PIN forgets the browsers remembered under the old
+    one and the guesses made at it, so who knew the old PIN gets no extra guesses at the new
+    one. A damaged `dashboard-pin-guard.json` counts as a spent budget instead of a new one.
+  - fix(security): `MENTISDB_MAX_CONNECTIONS_PER_PEER` is a security setting: a dashboard
+    without a PIN can no longer change it.
+  - fix(security): dependencies with published advisories updated: serde_json 1.0.157
+    (RUSTSEC-2026-0650, parsing an untrusted JSON `Value` could overflow the stack, and
+    0649, 0659), url 2.5.9 (0592), curve25519-dalek 5.1.0 (0620, AVX-512 arithmetic),
+    cookie 0.18.4 (0594) and rustix 1.1.7 (0486). The first two are also the new minimum
+    versions, so crates that depend on mentisdb get the fixes too.
+  - fix(search): a memory scope now narrows every other filter. `with_scope` added
+    `scope:x` to `tags_any`, so asking for `scope=user` with `tags_any=[ops]` also returned
+    session thoughts tagged `ops` (ranked, federated, bundles, probe, library). The scope is
+    now required on top of them; `with_scope` no longer edits `filter.tags_any`. An unknown
+    scope name, on search or append, is a `400` / invalid params naming
+    `user, session, agent` instead of being ignored.
+  - fix(search): a memory scope also holds for replacements found on another chain. Ranked
+    search on a branch, probe and federated search returned the newer thought that supersedes
+    a hit even when it was outside the asked scope.
+  - fix(mcp): an MCP `tools/call` that fails because of the request now says why. Every
+    service error reached the agent as `Internal server error (request id ...)` and only the
+    server log had the reason, so a missing skill ("No skill 'x' found"), an unregistered
+    uploader or a malformed argument all looked alike. A bad or missing thing is now a
+    `-32602` with its message, a denied, conflicting or unavailable one keeps its message,
+    and a real server fault is still hidden. REST, `/tools/execute` and MCP share one error
+    classification.
+  - fix(auth): a token limited to several chains that names none sees the global skills when
+    the server's default chain is not one of them. It got a `403`.
+  - feat(dashboard): "Above" button (key V) in the 3D memory view looks straight down on the
+    chain with every lane on screen. Dragging then moves the view like a map and the wheel
+    zooms at the pointer; press it again, or orbit with a right or Shift drag, to leave.
+  - fix(cli): `mentisdb setup grok` was refused as an unsupported agent although `setup all`
+    and the wizard offered Grok. `grok` (also `grok-cli`) is accepted and listed in the
+    help.
+  - fix(dashboard): client mistakes are no longer reported as server errors, and no longer
+    create data. Revoking, activating or patching an unknown agent id created a new agent
+    record (a typo left a phantom revoked agent); it is now `404`. Unknown skills (versions,
+    revoke, deprecate) and unknown agent keys are `404` instead of `500`; a blank agent id
+    and unparsable skill content are `400`. New HTTP tests cover the dashboard handlers.
+  - fix(search): two verb forms were stemmed to the wrong word for synonym lookup:
+    "hoped" became "hoe" (now "hope") and "seeking" became "see" (now "seek").
+  - feat(dashboard): `GET /dashboard/api/chains/{chain}/graph?from=&limit=` lists a window of
+    a chain for the 3D memory view: compact columns (id, type, agent, importance,
+    time, flags, one-line label) and one row per ref or relation, at most 10,000 thoughts per
+    page. Same PIN and private-chain rule as the other chain routes; targets in other chains
+    are named as the thought route names them and never looked up.
   - feat(search): `QueryIntent::signals()` names the intent signals a query sets; probe
     responses report them per probe.
   - Library: `MentisDbServiceConfig::connection_cap` and `SkillSummary::chain_scope` are new
     public fields, so code that builds those structs field by field has to set them.
+  - ci: `cargo audit` runs on every push, pull request and daily (`make audit`).
+  - test(dashboard): HTTP tests for explorer search filters and graph context, private-chain
+    masking without a PIN, and the login form (`tests/dashboard_cov_search_tests.rs`).
+  - test(tui,cli,search): add behavioral coverage for `mentisdb::tui` public state, logger,
+    scroll, selection and dialog handoff (`tests/tui_render_tests.rs`), CLI subcommand
+    dispatch (`tests/cli_dispatch_tests.rs`), interactive wizard flows (`tests/wizard_tests.rs`),
+    and irregular-verb/regular-verb lemmatization (`tests/search_lemmas_tests.rs`).
+  - 0.12.3.60 (below) was written up but never published on its own: this release carries it.
 
 0.12.3.60 NOV/17/2026
   - fix(security): the MCP event stream (`GET /`) checked its bearer token only when it
