@@ -1,4 +1,10 @@
 UNRELEASED
+  - fix(search): a memory scope now narrows every other filter. `with_scope` added
+    `scope:x` to `tags_any`, so asking for `scope=user` with `tags_any=[ops]` also returned
+    session thoughts tagged `ops` (ranked, federated, bundles, probe, library). The scope is
+    now required on top of them; `with_scope` no longer edits `filter.tags_any`. An unknown
+    scope name, on search or append, is a `400` / invalid params naming
+    `user, session, agent` instead of being ignored.
   - test(tui,cli,search): add behavioral coverage for `mentisdb::tui` public state, logger,
     scroll, selection and dialog handoff (`tests/tui_render_tests.rs`), CLI subcommand
     dispatch (`tests/cli_dispatch_tests.rs`), interactive wizard flows (`tests/wizard_tests.rs`),

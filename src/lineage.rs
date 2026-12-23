@@ -933,7 +933,9 @@ impl MentisDb {
     fn successor_allowed(&self, thought: &Thought, request: &RankedSearchQuery) -> bool {
         // `query_matches_registry` repeats the audience check, so a successor in
         // a segment the reader may not see is never offered.
-        request.filter.matches(thought) && self.query_matches_registry(thought, &request.filter)
+        request.scope_allows(thought)
+            && request.filter.matches(thought)
+            && self.query_matches_registry(thought, &request.filter)
     }
 
     /// Inspect a freshly appended thought and return guidance when it looks
@@ -1940,7 +1942,7 @@ impl MentisDb {
         }
         let audience = request.filter.audience;
         let as_of = request.as_of;
-        let wide = self.retrieval_candidates(&request.filter, as_of, true);
+        let wide = self.ranked_candidates(request, true);
         let scan = self.rank_candidates_lexically(&wide, text, request);
         let mut out: Vec<crate::search::ContextBundleSeed> = Vec::new();
         let mut placed: HashSet<Uuid> = HashSet::new();

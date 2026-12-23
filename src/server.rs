@@ -4556,10 +4556,8 @@ impl MentisDbService {
         if let Some(confidence) = request.confidence {
             input = input.with_confidence(confidence);
         }
-        if let Some(scope_str) = &request.scope {
-            if let Some(scope) = parse_memory_scope(scope_str) {
-                input = input.with_scope(scope);
-            }
+        if let Some(scope) = requested_scope(request.scope.as_deref())? {
+            input = input.with_scope(scope);
         }
         if let Some(entity_type) = &request.entity_type {
             input = input.with_entity_type(entity_type);
@@ -4835,10 +4833,8 @@ impl MentisDbService {
                 if let Some(as_of) = request.as_of {
                     ranked_query = ranked_query.with_as_of(as_of);
                 }
-                if let Some(scope_str) = &request.scope {
-                    if let Some(scope) = parse_memory_scope(scope_str) {
-                        ranked_query = ranked_query.with_scope(scope);
-                    }
+                if let Some(scope) = requested_scope(request.scope.as_deref())? {
+                    ranked_query = ranked_query.with_scope(scope);
                 }
                 if let Some(true) = request.enable_reranking {
                     let k = request.rerank_k.unwrap_or(50).max(1);
@@ -5212,10 +5208,8 @@ impl MentisDbService {
         if let Some(as_of) = request.as_of {
             ranked_query = ranked_query.with_as_of(as_of);
         }
-        if let Some(scope_str) = &request.scope {
-            if let Some(scope) = parse_memory_scope(scope_str) {
-                ranked_query = ranked_query.with_scope(scope);
-            }
+        if let Some(scope) = requested_scope(request.scope.as_deref())? {
+            ranked_query = ranked_query.with_scope(scope);
         }
         let query_enable_reranking = request.enable_reranking.unwrap_or(false);
         let query_rerank_k = request.rerank_k.unwrap_or(50);
@@ -5530,10 +5524,8 @@ impl MentisDbService {
         if let Some(as_of) = request.as_of {
             ranked_query = ranked_query.with_as_of(as_of);
         }
-        if let Some(scope_str) = &request.scope {
-            if let Some(scope) = parse_memory_scope(scope_str) {
-                ranked_query = ranked_query.with_scope(scope);
-            }
+        if let Some(scope) = requested_scope(request.scope.as_deref())? {
+            ranked_query = ranked_query.with_scope(scope);
         }
         if let Some(true) = request.enable_reranking {
             let k = request.rerank_k.unwrap_or(50).max(1);
@@ -11778,12 +11770,22 @@ fn parse_storage_adapter_kind(
         .map_err(client_input_error)
 }
 
-fn parse_memory_scope(input: &str) -> Option<MemoryScope> {
-    match input.to_lowercase().as_str() {
-        "user" => Some(MemoryScope::User),
-        "session" => Some(MemoryScope::Session),
-        "agent" => Some(MemoryScope::Agent),
-        _ => None,
+/// The memory scope a request names; `None` when it names none (absent or
+/// blank). An unknown name is the caller's error: ignoring it would answer a
+/// narrower question with everything.
+fn requested_scope(
+    input: Option<&str>,
+) -> Result<Option<MemoryScope>, Box<dyn Error + Send + Sync>> {
+    let Some(name) = input.map(str::trim).filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    match name.to_lowercase().as_str() {
+        "user" => Ok(Some(MemoryScope::User)),
+        "session" => Ok(Some(MemoryScope::Session)),
+        "agent" => Ok(Some(MemoryScope::Agent)),
+        _ => Err(client_input_error(format!(
+            "unknown scope {name:?}: use one of user, session, agent"
+        ))),
     }
 }
 

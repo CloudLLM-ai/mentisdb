@@ -4075,16 +4075,32 @@ impl RankedSearchQuery {
 
     /// Filter results to a specific memory scope.
     ///
-    /// This adds a `scope:{variant}` tag to the underlying filter's
-    /// `tags_any` list so that only thoughts tagged with the matching
-    /// scope are returned.
+    /// Only thoughts tagged with the matching `scope:{variant}` tag are
+    /// returned. The scope is required **in addition to** every condition of
+    /// [`RankedSearchQuery::filter`]: with `tags_any`, a thought needs one of
+    /// those tags and the scope tag.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::{MemoryScope, RankedSearchQuery, ThoughtQuery};
+    ///
+    /// let query = RankedSearchQuery::new()
+    ///     .with_filter(ThoughtQuery::new().with_tags_any(["ops"]))
+    ///     .with_scope(MemoryScope::User);
+    /// assert_eq!(query.scope, Some(MemoryScope::User));
+    /// assert_eq!(query.filter.tags_any, ["ops"]);
+    /// ```
     pub fn with_scope(mut self, scope: MemoryScope) -> Self {
         self.scope = Some(scope);
-        let tag = scope.as_tag().to_string();
-        if !self.filter.tags_any.iter().any(|t| t == &tag) {
-            self.filter.tags_any.push(tag);
-        }
         self
+    }
+
+    /// Whether `thought` is in the asked scope; every thought is when no scope
+    /// was asked for.
+    pub(crate) fn scope_allows(&self, thought: &Thought) -> bool {
+        self.scope
+            .is_none_or(|scope| contains_case_insensitive(&thought.tags, scope.as_tag()))
     }
 
     /// Enable Reciprocal Rank Fusion reranking on this query.
@@ -10001,9 +10017,8 @@ impl MentisDb {
         request: &RankedSearchQuery,
         count_invalidated: bool,
     ) -> ScoredPass<'_> {
-        let candidates = self.retrieval_candidates(
-            &request.filter,
-            request.as_of,
+        let candidates = self.ranked_candidates(
+            request,
             request.include_invalidated || request.filter.include_invalidated,
         );
         let ranked_text = request
@@ -10138,9 +10153,8 @@ impl MentisDb {
         &self,
         request: &RankedSearchQuery,
     ) -> crate::search::ContextBundleResult {
-        let candidates = self.retrieval_candidates(
-            &request.filter,
-            request.as_of,
+        let candidates = self.ranked_candidates(
+            request,
             request.include_invalidated || request.filter.include_invalidated,
         );
         let ranked_text = request
@@ -10433,6 +10447,7 @@ impl MentisDb {
             for hit in &mut all_hits {
                 if let Some(found) =
                     lineage::cross_chain_successor(&view, hit.0, hit.1.id, &hit.1.agent_id)
+                        .filter(|found| self_query.scope_allows(found.thought))
                 {
                     hit.0 = view
                         .iter()
@@ -13805,6 +13820,19 @@ impl MentisDb {
                         && self.strong_link_is_authorized(edge.source_index, thought_id)
                 })
             })
+    }
+
+    /// The thoughts a ranked query may score: those matching its filter and,
+    /// on top of that, its scope.
+    fn ranked_candidates<'a>(
+        &'a self,
+        request: &RankedSearchQuery,
+        include_invalidated: bool,
+    ) -> Vec<&'a Thought> {
+        let mut candidates =
+            self.retrieval_candidates(&request.filter, request.as_of, include_invalidated);
+        candidates.retain(|thought| request.scope_allows(thought));
+        candidates
     }
 
     /// Select retrieval candidates with shared invalidation and optional
