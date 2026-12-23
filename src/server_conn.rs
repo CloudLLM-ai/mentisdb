@@ -61,8 +61,13 @@ const WARNING_INTERVAL: Duration = Duration::from_secs(10);
 const REFUSAL_BODY: &str =
     "{\"error\":\"too many connections from this address (MENTISDB_MAX_CONNECTIONS_PER_PEER)\"}";
 
-/// How many connections one peer may hold open, see the
-/// [module documentation](self).
+/// How many connections one peer may hold open across every listener of a service.
+///
+/// A peer is an IPv4 address or the `/64` of an IPv6 address. A connection holds
+/// its slot until it closes, whatever it carries. Loopback is exempt unless
+/// [`ConnectionCap::including_loopback`] is used, so a reverse proxy on the same
+/// host is not capped here: limit connections in the proxy. The cap is per peer,
+/// not a limit on all connections together.
 ///
 /// # Examples
 ///
