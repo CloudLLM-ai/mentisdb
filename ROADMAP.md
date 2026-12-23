@@ -10,11 +10,11 @@
 - **Do not blame the client for a slow server.** The minimum body rate
   (`MENTISDB_MIN_BODY_BYTES_PER_SEC`) is measured from when the server reads the body, so a server
   that polls a body late (under heavy load) can answer `408` to a client that sent its bytes in time.
-  Count the rate only while the body was pollable, or measure arrival at the transport. Until then,
-  lower the floor or set it to `0` on a busy server.
-- **Per-peer connection cap.** There is no limit on how many connections one peer may open; only the
-  per-peer and pool byte budgets brake a many-connection flood. Add a per-peer connection (or
-  in-flight request) cap.
+  Count only the time the body waits on the client: stop the clock from a received frame to the next
+  poll, and from a wake (recorded by a wrapping waker) to the poll it caused. A late IO driver stays
+  unmeasured. Until then, lower the floor or set it to `0` on a busy server.
+- **Total connection limit and idle timeout.** `MENTISDB_MAX_CONNECTIONS_PER_PEER` is per peer: many
+  addresses together can still use up file descriptors, and an idle connection is never timed out.
 - **Test coverage to 90%.** CI reports functions, branches, regions and lines in every job summary
   (about 74/64/72/74% on 2026-11-08) and gates on floors that only ratchet up. The biggest gaps
   (uncovered regions, README Coverage section): `src/dashboard.rs` (2,524, 9.5% covered),

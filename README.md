@@ -637,6 +637,12 @@ and `cert` work on the data directory directly and do not need the daemon.
   period (twice the idle timeout) is over; a slower body fails with `408`. Default: `65536` (64 KiB/s);
   `0` switches the rule off (the idle timeout and deadlines still apply). Lower it for imports over a
   slow link, or on a busy server that reads bodies late; `0` to `1073741824`.
+- `MENTISDB_MAX_CONNECTIONS_PER_PEER`
+  Connections one remote IPv4 address or IPv6 `/64` may hold open across all listeners. Default: `256`;
+  `0` switches the cap off; at most `1000000`. Beyond it plain HTTP gets `503` with `Retry-After`, and TLS
+  is closed before the handshake. Loopback is exempt, so a reverse proxy on the same host is not capped by
+  the daemon (limit connections in the proxy). A proxy or container NAT on another address counts as one
+  peer: raise the cap or set `0`.
 - `MENTISDB_BEARER_TOKEN_ACCESS`
   Require bearer tokens for MCP requests. Default: `false`. Set `true` for remote
   or multi-user MCP servers. This can also be toggled live from the dashboard Settings screen.
