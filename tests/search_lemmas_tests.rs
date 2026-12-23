@@ -482,6 +482,16 @@ fn lemmatize_handles_regular_ing_ed_es_and_s_heuristics() {
     }
 }
 
+/// The silent-e rules give back the whole stem: they once dropped its last
+/// consonant.
+#[test]
+fn silent_e_rules_keep_the_consonant() {
+    assert_eq!(lemmatize("hoped").as_deref(), Some("hope"));
+    assert_eq!(lemmatize("coped").as_deref(), Some("cope"));
+    assert_eq!(lemmatize("seeking").as_deref(), Some("seek"));
+    assert_eq!(lemmatize("peeking").as_deref(), Some("peek"));
+}
+
 /// Words whose suffix rules once indexed by bytes where they meant characters:
 /// each of these panicked.
 const NON_ASCII_INFLECTIONS: [&str; 6] =

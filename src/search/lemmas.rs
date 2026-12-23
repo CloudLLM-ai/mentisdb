@@ -428,13 +428,6 @@ pub fn lemmatize(token: &str) -> Option<String> {
         if let Some(single) = undoubled(base) {
             return Some(single.to_string());
         }
-        // Silent e: making -> make
-        if base.ends_with('k') && base.len() > 1 {
-            let without_k = &base[..base.len() - 1];
-            if without_k.ends_with('e') {
-                return Some(without_k.to_string());
-            }
-        }
         return Some(base.to_string());
     }
 
@@ -446,11 +439,8 @@ pub fn lemmatize(token: &str) -> Option<String> {
             return Some(single.to_string());
         }
         // Silent e: hoped -> hope
-        if base.ends_with('p') && base.len() > 1 {
-            let without_p = &base[..base.len() - 1];
-            if without_p.ends_with('o') {
-                return Some(format!("{without_p}e"));
-            }
+        if base.ends_with("op") {
+            return Some(format!("{base}e"));
         }
         // -ied: carried -> carry
         if base.ends_with('i') && base.len() > 1 {
