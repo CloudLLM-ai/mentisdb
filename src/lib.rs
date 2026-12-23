@@ -9217,6 +9217,10 @@ impl MentisDb {
         self.access_policy
             .check_record(record, agent_id, &key_id, &signature, &payload)
             .map_err(access::AccessError::into_io)?;
+        // Readers of a chain they have not opened trust the registry's
+        // `has_private`, and a kill or `exec` never runs `Drop`: flag the chain
+        // before the record exists, failing the change if that cannot be done.
+        self.persist_chain_registration_as(true)?;
         let hash = self
             .append_thought_inner(agent_id, input, true)?
             .hash
@@ -9224,6 +9228,12 @@ impl MentisDb {
         let index = self.thoughts.last().map_or(0, |t| t.index);
         self.access_policy
             .commit_record(record.clone(), &hash, index);
+        // Again with the public count of the policy now in force. The record is
+        // durable and the chain already flagged, so a failure is only logged.
+        self.mark_chain_registration_dirty();
+        if let Err(error) = self.maybe_flush_chain_registration(true) {
+            log_derived_failure("chain registration persist", &error);
+        }
         Ok(self.thoughts.last().expect("just appended"))
     }
 
@@ -14137,6 +14147,16 @@ impl MentisDb {
     }
 
     fn persist_chain_registration(&self) -> io::Result<()> {
+        // A governance record flags the chain even before its policy is
+        // committed in memory.
+        let governed = self
+            .thoughts
+            .last()
+            .is_some_and(|thought| thought.thought_type == ThoughtType::AccessPolicy);
+        self.persist_chain_registration_as(governed || self.segments().has_private())
+    }
+
+    fn persist_chain_registration_as(&self, has_private: bool) -> io::Result<()> {
         let Some(metadata) = &self.persistence else {
             return Ok(());
         };
@@ -14161,7 +14181,7 @@ impl MentisDb {
                 thought_count: self.thoughts.len() as u64,
                 agent_count: self.agent_registry.agents.len(),
                 entity_type_count: self.entity_type_registry.entity_types.len(),
-                has_private: self.segments().has_private(),
+                has_private,
                 public_thought_count: self.visible_thought_count(audience::Audience::Public) as u64,
                 created_at,
                 updated_at: now,
