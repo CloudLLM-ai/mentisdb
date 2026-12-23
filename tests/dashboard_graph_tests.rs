@@ -691,7 +691,10 @@ fn camera_looks_from_above_until_it_is_turned() {
     };
     let down = &out["down"];
     let pitch = down["pitch"].as_f64().unwrap();
-    assert!((1.55..1.5708).contains(&pitch), "{pitch}");
+    assert!(
+        (1.55..std::f64::consts::FRAC_PI_2).contains(&pitch),
+        "{pitch}"
+    );
     assert_eq!((&down["yaw"], &down["x"]), (&json!(0), &json!(1000)));
     assert_eq!(down["zoom"], out["reach"]);
     for key in ["lanes", "restored", "kept", "right", "front", "tilted"] {
