@@ -1,4 +1,7 @@
 UNRELEASED
+  - fix(security): plain search and traverse cap their filter arrays too. `/v1/search`,
+    `/v1/thoughts/traverse` and their MCP tools now refuse more than 100 entries, like the
+    other search routes (REST `422`, MCP invalid params).
   - fix(cli): `mentisdb setup grok` was refused as an unsupported agent although `setup all`
     and the wizard offered Grok. `grok` (also `grok-cli`) is accepted and listed in the
     help.

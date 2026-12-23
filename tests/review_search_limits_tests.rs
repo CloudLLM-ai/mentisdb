@@ -335,6 +335,18 @@ fn filtering_routes() -> Vec<(&'static str, &'static str, Vec<&'static str>, Val
     ];
     vec![
         (
+            "/v1/search",
+            "mentisdb_search",
+            all.clone(),
+            json!({"chain_key": CHAIN}),
+        ),
+        (
+            "/v1/thoughts/traverse",
+            "mentisdb_traverse_thoughts",
+            all.clone(),
+            json!({"chain_key": CHAIN}),
+        ),
+        (
             "/v1/lexical-search",
             "mentisdb_lexical_search",
             vec!["agent_ids", "thought_types"],

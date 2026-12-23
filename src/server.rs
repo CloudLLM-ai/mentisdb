@@ -4737,6 +4737,7 @@ impl MentisDbService {
         &self,
         request: SearchRequest,
     ) -> Result<SearchResponse, Box<dyn Error + Send + Sync>> {
+        ensure_thought_filter_arrays!(request)?;
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
         let chain = self.get_chain(Some(&chain_key), None).await?;
         let chain = chain.read().await;
@@ -6287,6 +6288,7 @@ impl MentisDbService {
         &self,
         request: TraverseThoughtsRequest,
     ) -> Result<TraverseThoughtsResponse, Box<dyn Error + Send + Sync>> {
+        ensure_thought_filter_arrays!(request)?;
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
         let chain = self.get_chain(Some(&chain_key), None).await?;
         let chain = chain.read().await;
