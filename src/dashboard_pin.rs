@@ -12,7 +12,7 @@
 //! - **A budget for strangers.** With a PIN shorter than [`STRONG_PIN_CHARS`],
 //!   clients without that cookie get [`STRANGER_BUDGET`] wrong guesses in
 //!   total, across restarts. Then only known devices may try, until the
-//!   operator sets a longer PIN, or deletes the file, and restarts. Longer PINs
+//!   operator sets another PIN, or deletes the file, and restarts. Longer PINs
 //!   need no such budget, and strangers cannot use it to shut new devices out.
 //!
 //! The check and its bookkeeping happen under one lock, so requests sent
@@ -67,6 +67,28 @@ struct GuardState {
     stranger_failures: u32,
     #[serde(default)]
     devices: Vec<Device>,
+    /// Salted hash of the PIN all of this is about.
+    #[serde(default)]
+    pin: Option<PinPrint>,
+}
+
+/// Tells whether the PIN is still the one the state was kept for.
+#[derive(Debug, Serialize, Deserialize)]
+struct PinPrint {
+    salt: String,
+    sha256: String,
+}
+
+impl PinPrint {
+    fn new(pin: &str) -> Self {
+        let salt = Uuid::new_v4().simple().to_string();
+        let sha256 = token_hash(&format!("{salt}{pin}"));
+        Self { salt, sha256 }
+    }
+
+    fn matches(&self, pin: &str) -> bool {
+        self.sha256 == token_hash(&format!("{}{pin}", self.salt))
+    }
 }
 
 /// The answer to one PIN attempt.
@@ -104,6 +126,7 @@ pub(crate) fn check_pin(
     required: &str,
 ) -> PinCheck {
     with_guard(dir, |state| {
+        state.follow_pin(dir, required);
         let mut limiter = PIN_LIMITER.lock().unwrap_or_else(|e| e.into_inner());
         let attempt = Attempt {
             ip_key,
@@ -156,17 +179,37 @@ impl GuardState {
     fn load(dir: &Path) -> Self {
         let path = dir.join(GUARD_FILE);
         match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                log::warn!(target: "mentisdb::dashboard", "ignoring unreadable {}: {error}", path.display());
-                Self::default()
-            }),
-            Err(error) => {
-                if error.kind() != io::ErrorKind::NotFound {
-                    log::warn!(target: "mentisdb::dashboard", "cannot read {}: {error}", path.display());
-                }
-                Self::default()
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes).unwrap_or_else(|error| Self::unknown(&path, &error))
             }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Self::default(),
+            Err(error) => Self::unknown(&path, &error),
         }
+    }
+
+    /// Without the count, assume the worst: a damaged file must not hand
+    /// strangers a new budget.
+    fn unknown(path: &Path, error: &dyn std::fmt::Display) -> Self {
+        log::warn!(target: "mentisdb::dashboard", "cannot read {}: {error}. A PIN under {STRONG_PIN_CHARS} characters is refused until the file is deleted and the daemon restarted", path.display());
+        Self {
+            stranger_failures: STRANGER_BUDGET,
+            ..Self::default()
+        }
+    }
+
+    /// Starts over when the PIN has changed: who knew the old one is a
+    /// stranger again, and guesses at the old one say nothing about the new.
+    fn follow_pin(&mut self, dir: &Path, required: &str) {
+        match &self.pin {
+            Some(print) if print.matches(required) => return,
+            Some(_) => {
+                self.devices.clear();
+                self.stranger_failures = 0;
+            }
+            None => {}
+        }
+        self.pin = Some(PinPrint::new(required));
+        self.save(dir);
     }
 
     /// Writes the state. A failure is logged: the limits still hold in memory.
@@ -185,6 +228,8 @@ impl GuardState {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&temporary)?;
         file.write_all(&serde_json::to_vec(self)?)?;
+        // Else a crash can leave an empty file behind the rename.
+        file.sync_all()?;
         drop(file);
         std::fs::rename(&temporary, dir.join(GUARD_FILE))
     }

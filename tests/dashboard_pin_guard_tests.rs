@@ -277,3 +277,36 @@ fn the_settings_screen_refuses_a_new_short_pin() {
     assert!(check("4711").unwrap_err().contains("at least 6"));
     assert!(check("471147").is_ok());
 }
+
+/// A new PIN starts over: who knew the old one is a stranger again, with none
+/// of a known device's extra guesses.
+#[tokio::test]
+async fn changing_the_pin_forgets_devices_and_guesses() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let dir = new_dir();
+    let before = router(&dir, "4711");
+    let old = login(&before, [10, 6, 0, 1], "", "4711").await.device();
+    login(&before, [10, 6, 0, 2], "", "0000").await;
+    assert_eq!(guard(&dir)["stranger_failures"], 1);
+
+    let after = router(&dir, "8152");
+    login(&after, [10, 6, 0, 3], &old, "4711").await;
+    let state = guard(&dir);
+    assert_eq!(state["devices"].as_array().unwrap().len(), 0);
+    assert_eq!(state["stranger_failures"], 1, "that guess, not the old one");
+    assert!(!state.to_string().contains("8152"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A damaged file must not hand out a new budget.
+#[tokio::test]
+async fn a_damaged_guard_file_keeps_strangers_out() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let dir = new_dir();
+    std::fs::write(dir.join(GUARD_FILE), "").unwrap();
+    let app = router(&dir, "4711");
+    let refused = login(&app, [10, 7, 0, 1], "", "4711").await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(refused.body.contains(GUARD_FILE), "{}", refused.body);
+    let _ = std::fs::remove_dir_all(dir);
+}
