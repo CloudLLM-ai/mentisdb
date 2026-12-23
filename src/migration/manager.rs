@@ -253,7 +253,11 @@ pub enum MigrationBlock {
     Quarantined {
         /// Chain key.
         chain_key: String,
-        /// The recorded error.
+        /// The recorded error. It can name files on the server, so it is left
+        /// out of the `Display` text and the serialized block that clients are
+        /// answered with; operators read it in the log, `mentisdb migrate
+        /// status` and [`ChainMigrationStatus::error`].
+        #[serde(skip_serializing)]
         error: String,
     },
     /// The operator skipped the chain.
@@ -292,10 +296,11 @@ impl std::fmt::Display for MigrationBlock {
                 "chain '{chain_key}' is being migrated to the new storage format ({percent}% done); \
                  retry after {retry_after_secs} seconds"
             ),
-            Self::Quarantined { chain_key, error } => write!(
+            Self::Quarantined { chain_key, .. } => write!(
                 f,
-                "chain '{chain_key}' failed to migrate and is quarantined (its data is untouched): \
-                 {error}. Run `mentisdb migrate status` and `mentisdb migrate retry --chain {chain_key}`"
+                "chain '{chain_key}' failed to migrate and is quarantined (its data is untouched). \
+                 The operator can see why with `mentisdb migrate status`, then run \
+                 `mentisdb migrate retry --chain {chain_key}`"
             ),
             Self::Skipped { chain_key } => write!(
                 f,
@@ -810,26 +815,37 @@ impl MigrationManager {
                 status.thoughts_done = 0;
                 status.started_at = None;
             }),
-            Ok(Ok(MigrationOutcome::Quarantined { state, error })) => self.update(key, |status| {
-                status.phase = match state {
+            Ok(Ok(MigrationOutcome::Quarantined { state, error })) => {
+                let phase = match state {
                     JournalState::Skipped => MigrationPhase::Skipped,
                     JournalState::RolledBack => MigrationPhase::RolledBack,
                     _ => MigrationPhase::Failed,
                 };
-                status.error = error;
-                status.finished_at = Some(finished);
-            }),
+                // Clients are not told the cause, so the log must have it.
+                if phase == MigrationPhase::Failed {
+                    let cause = error.as_deref().unwrap_or("no cause recorded");
+                    mig_log!(error, "chain '{key}' is quarantined: {cause}");
+                }
+                self.update(key, |status| {
+                    status.phase = phase;
+                    status.error = error;
+                    status.finished_at = Some(finished);
+                });
+            }
             Ok(Err(MigrationError::Busy { .. })) => {
                 // Another process (a CLI run) holds the chain; try again soon.
                 std::thread::sleep(Duration::from_secs(2));
                 self.enqueue_again(key);
             }
-            Ok(Err(error)) => self.update(key, |status| {
-                status.phase = MigrationPhase::Failed;
-                status.attempts = attempts;
-                status.error = Some(error.to_string());
-                status.finished_at = Some(finished);
-            }),
+            Ok(Err(error)) => {
+                mig_log!(error, "chain '{key}' is quarantined: {error}");
+                self.update(key, |status| {
+                    status.phase = MigrationPhase::Failed;
+                    status.attempts = attempts;
+                    status.error = Some(error.to_string());
+                    status.finished_at = Some(finished);
+                });
+            }
             Err(panic) => {
                 let message = panic
                     .downcast_ref::<&str>()

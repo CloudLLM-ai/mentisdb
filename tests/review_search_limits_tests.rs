@@ -3,16 +3,21 @@
 #![cfg(feature = "server")]
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use mentisdb::migration::fixtures::{semantic_chain, write_fixture, FixtureFormat};
+use mentisdb::migration::{MigrationBlock, MigrationConfig, MigrationManager};
 use mentisdb::search::probe::ProbeConvergenceOptions;
 use mentisdb::server::{
-    mcp_router, rest_router, MentisDbServiceConfig, MAX_GRAPH_DEPTH, MAX_GRAPH_VISITED,
+    mcp_router, rest_router, start_servers_with_migrations, MentisDbServerConfig,
+    MentisDbServiceConfig, MAX_GRAPH_DEPTH, MAX_GRAPH_VISITED,
 };
 use mentisdb::{
-    MemoryScope, MentisDb, RankedSearchQuery, StorageAdapterKind, ThoughtInput, ThoughtQuery,
-    ThoughtType,
+    chain_storage_filename, MemoryScope, MentisDb, RankedSearchQuery, StorageAdapterKind,
+    ThoughtInput, ThoughtQuery, ThoughtType,
 };
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -406,4 +411,90 @@ async fn filter_arrays_are_capped_on_rest_and_mcp() {
             );
         }
     }
+}
+
+/// The cause of a quarantine names files on the server, so it is for operators:
+/// the block a client is answered with carries neither its text nor the field.
+#[test]
+fn a_quarantine_block_shown_to_clients_omits_the_cause() {
+    let block = MigrationBlock::Quarantined {
+        chain_key: "bad".into(),
+        error: "cannot read /srv/secret/mentisdb/bad.tcbin".into(),
+    };
+    let json = serde_json::to_value(&block).unwrap();
+    for text in [block.to_string(), json.to_string()] {
+        assert!(!text.contains("/srv/secret"), "{text}");
+    }
+    assert_eq!(json, json!({"state": "quarantined", "chain_key": "bad"}));
+    assert!(block.to_string().contains("mentisdb migrate status"));
+}
+
+#[tokio::test]
+async fn quarantine_cause_reaches_operators_but_not_clients() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join(chain_storage_filename("bad", StorageAdapterKind::Binary));
+    write_fixture(&path, FixtureFormat::Schema3Base, &semantic_chain(12)).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0x01;
+    std::fs::write(&path, &bytes).unwrap();
+
+    let mut migration = MigrationConfig::new(dir.path());
+    migration.backup_retention = None;
+    let manager = MigrationManager::start(migration).unwrap();
+    let waiting = manager.clone();
+    assert!(
+        tokio::task::spawn_blocking(move || waiting.wait_idle(Duration::from_secs(60)))
+            .await
+            .unwrap()
+    );
+    let cause = manager.status("bad").unwrap().error.unwrap();
+
+    let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+    let config = MentisDbServerConfig {
+        service: service_config(&dir),
+        mcp_addr: any_port,
+        rest_addr: any_port,
+        https_mcp_addr: None,
+        https_rest_addr: None,
+        tls_cert_path: dir.path().join("cert.pem"),
+        tls_key_path: dir.path().join("key.pem"),
+        dashboard_addr: None,
+        dashboard_pin: None,
+    };
+    let handles = start_servers_with_migrations(config, None, Some(manager))
+        .await
+        .unwrap();
+    let rest = format!("http://{}", handles.rest.local_addr());
+    let mcp = format!("http://{}", handles.mcp.local_addr());
+    let client = reqwest::Client::new();
+    let send = |url: String, body: Value| {
+        let request = client
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        async move { request.send().await.unwrap().text().await.unwrap() }
+    };
+
+    let head = json!({"chain_key": "bad"});
+    let tool = json!({"tool": "mentisdb_head", "parameters": head});
+    for reply in [
+        send(format!("{rest}/v1/head"), head.clone()).await,
+        send(format!("{mcp}/tools/execute"), tool).await,
+    ] {
+        assert!(reply.contains("quarantined"), "{reply}");
+        assert!(!reply.contains(&cause), "{reply}");
+    }
+    let status = client
+        .get(format!("{rest}/v1/migrations"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let status: Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["chains"][0]["error"], Value::String(cause));
 }

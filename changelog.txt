@@ -4,6 +4,11 @@ UNRELEASED
     record (a typo left a phantom revoked agent); it is now `404`. Unknown skills (versions,
     revoke, deprecate) and unknown agent keys are `404` instead of `500`; a blank agent id
     and unparsable skill content are `400`. New HTTP tests cover the dashboard handlers.
+  - fix(security): a quarantined chain no longer shows clients why it failed to migrate. The
+    503 body (`error` and `migration.error`) and the MCP error carried the recorded cause,
+    which can name files on the server. Clients now get the chain, the state and what the
+    operator should run; the cause is in the log, `mentisdb migrate status`,
+    `GET /v1/migrations` and the dashboard.
   - fix(security): search filter arrays are capped on every surface. Only REST checked, and
     only some fields: `roles`, `agent_names` and `agent_owners` were unbounded on search, and
     MCP had no cap at all. Every filter array of lexical, ranked, federated, context-bundle,
