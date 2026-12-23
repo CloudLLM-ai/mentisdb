@@ -1,8 +1,8 @@
 # MentisDB: Durable, Verifiable Memory for Software Agents
 
 **Author:** Angel Leon
-**Version:** 0.12.3.60
-**Date:** 2026-11-13
+**Version:** 0.13.0.61
+**Date:** 2026-12-23
 
 ---
 
@@ -215,6 +215,9 @@ scope is stored as a tag (`scope:user`, `scope:session`, `scope:agent`), so it i
 by signatures and filters like any tag. User scope holds facts about the person and the
 project. Session and agent scopes hold material private to one session or one agent, and
 standing context skips them.
+
+A scope named in a query narrows it: the thought must carry that scope on top of every other
+filter, and so must a newer version found on another chain that would replace a hit.
 
 `session_id` groups the thoughts of one working session. `entity_type` lets a chain
 declare domain types such as `bug_report` or `customer`; the per-chain entity-type
@@ -528,7 +531,11 @@ While tokens are off, requests that come from a browser (they carry `Origin` or
 `Sec-Fetch-Site`) must name an allowed host, which blocks DNS-rebinding and cross-site
 requests to the loopback listeners. On a loopback bind the MCP listener also refuses every
 client whose `Host` is not on the same allowlist, whether or not tokens are on. The dashboard sits behind an optional PIN with a
-per-IP limit of five failures per five minutes, sends a strict Content-Security-Policy and
+per-IP limit of five failures per five minutes and a lockout after 50 failures from all
+addresses together. Rate limits only slow a patient attacker down, so a PIN shorter than 12
+characters also has a lifetime budget: browsers that never signed in share 100 wrong guesses,
+kept across restarts, after which only browsers that signed in before may try
+(`src/dashboard_pin.rs`). The dashboard sends a strict Content-Security-Policy and
 frame-denial headers, and guards state-changing calls against cross-site requests. Settings
 that loosen security (allow-lists, TLS, bind address, token enforcement, data directory)
 can be changed from the dashboard only behind its PIN.
@@ -989,7 +996,19 @@ CLI as well as in the library: successor redirection, duplicate collapse, vector
 synonym weight, document-frequency scope and the per-field cutoffs. Environment variables
 set the process-wide defaults.
 
-### 6.12 What Is Not in the Default Path
+### 6.12 Probes for Multi-Hop Questions
+
+Some questions need two memories that share no words: "what did the agent who fixed the WAL
+bug recommend for retries?" needs who fixed the bug, then what that agent said. A probe
+search (`src/search/probe.rs`; `mentisdb_probe`, `POST /v1/probe`, `mentisdb search probe`)
+takes one to eight short sub-questions, runs each as an ordinary ranked search, and reports
+where they converge: the hits that several of them reached, and the entities, concepts, tags
+and identifier-like words that the hits of several of them share. Those shared names are what
+the agent asks about next. No LLM is called; splitting the question is the agent's part.
+Extraction is bounded per thought (the first 16 KiB of content and 64 labels of each kind).
+Section 9 does not measure it.
+
+### 6.13 What Is Not in the Default Path
 
 The crate contains components that ranked search does not use, and this paper makes no
 claim based on them: pseudo-relevance feedback (`query_expansion.rs`), a query-intent
@@ -1043,7 +1062,7 @@ themselves.
 
 **MCP.** The daemon serves the Model Context Protocol over streamable HTTP. A stdio mode
 lets clients that only speak stdio connect through a local proxy that starts the daemon if
-needed. The server exposes 45 tools covering bootstrap, append and retrospectives, filter
+needed. The server exposes 46 tools covering bootstrap, append and retrospectives, filter
 and ranked search, standing and recent context, context bundles, traversal, federated
 search across chains, branches and merges, agent registry reads and descriptions, access
 policy reads and signature verification, entity types, import and export, vectors,
@@ -1077,14 +1096,17 @@ mentisdb chain access verify --chain myproj
 ```
 
 **Dashboard.** A local HTTPS web interface browses chains, thoughts, agents, skills and
-access policies, manages settings, and is one of the two operator surfaces for access
+access policies, draws a chain in 3D (append order from left to right, one lane in depth per
+thought type, arcs for typed relations, up to 50,000 thoughts at once), manages settings, and is one of the two operator surfaces for access
 administration. Without a PIN it neither administers access nor shows chains with
 private segments.
 
 **Skill registry.** Agent instruction bundles are versioned in `mentisdb-skills.bin`. The
 first version is stored whole and later versions as diffs. A skill can be deprecated or
 revoked with its history kept, or deleted permanently. An agent with registered keys must
-sign its uploads. The registry is integrity-checked as a file; it is not a hash chain.
+sign its uploads. A skill is global or private to one chain; a private one answers every
+other chain as if it did not exist, and when its chain has private segments, reading it takes
+the same proof as reading them. The registry is integrity-checked as a file; it is not a hash chain.
 
 **Webhooks and setup.** Webhooks notify external services of appends. `mentisdb setup`
 configures MCP clients: Claude Code, Claude Desktop, Codex, Copilot CLI, VS Code Copilot,
@@ -1332,7 +1354,11 @@ default backend at 50,000 vectors, where an exact scan grows linearly. With
   commands, but a process that embeds the library can still append to a chain the daemon
   owns, and network filesystems may ignore the lock.
 - **No general rate limiting.** Only dashboard logins and invalid read proofs are rate
-  limited. A client that can reach the API can issue expensive queries freely.
+  limited. One address can hold 256 connections, and filter arrays, graph depth and visited
+  nodes are capped, but there is no limit on all clients together, so a client that can reach
+  the API can still issue many expensive queries.
+- **A dashboard without a PIN is open.** Whoever can reach it can change global skills and set
+  the first PIN.
 - **Deep pages can come back short.** The duplicate-collapse refill and the cross-chain
   fetch stop at capped windows (Section 3.6), so a page whose live matches rank deeper
   returns fewer than `limit` hits.
