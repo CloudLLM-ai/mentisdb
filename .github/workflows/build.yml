@@ -129,12 +129,13 @@ jobs:
             target: aarch64-unknown-linux-gnu
             binary: mentisdb
             artifact: mentisdb-linux-arm64
-          - os: macos-latest
+          # Both macOS binaries are built on Intel runners (arm64 is
+          # cross-compiled): `macos-latest` is the arm64 pool, which left these
+          # jobs without a runner whenever it was short of capacity.
+          - os: macos-26-intel
             target: aarch64-apple-darwin
             binary: mentisdb
             artifact: mentisdb-macos-arm64
-          # An Intel runner: `macos-latest` is the arm64 pool, which left this
-          # job without a runner whenever it was short of capacity.
           - os: macos-26-intel
             target: x86_64-apple-darwin
             binary: mentisdb
@@ -184,6 +185,15 @@ jobs:
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/${{ matrix.artifact }}"
           test -s "dist/${{ matrix.artifact }}"
+
+      - name: Check the macOS binary's architecture
+        if: runner.os == 'macOS'
+        run: |
+          case "${{ matrix.target }}" in
+            aarch64-*) want=arm64 ;;
+            *) want=x86_64 ;;
+          esac
+          test "$(lipo -archs "dist/${{ matrix.artifact }}")" = "$want"
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
