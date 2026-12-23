@@ -1354,7 +1354,8 @@
   }
 
   function updateNav() {
-    const section = (window.location.hash.slice(1) || 'chains').split('/')[0];
+    let section = (window.location.hash.slice(1) || 'chains').split('/')[0];
+    if (section === 'graph') section = 'chains';
     document.querySelectorAll('.nav-links a').forEach(a => {
       a.classList.toggle('active', a.getAttribute('href') === '#' + section);
     });
@@ -2166,6 +2167,8 @@
     updateNav();
     const hash  = window.location.hash.slice(1) || 'chains';
     const parts = hash.split('/');
+    if (parts[0] === 'graph' && parts[1]) { renderGraph(decodeURIComponent(parts[1]), parts[2] ? decodeURIComponent(parts[2]) : null); return; }
+    closeGraph();
     if      (parts[0] === 'chains' && parts[1])              renderExplorer(decodeURIComponent(parts[1]));
     else if (parts[0] === 'chains')                          renderChainList();
     else if (parts[0] === 'agent-thoughts' && parts[1] && parts[2]) renderAgentThoughts(decodeURIComponent(parts[1]), decodeURIComponent(parts[2]));
@@ -2194,6 +2197,60 @@
       .catch(() => {});
     route();
   });
+
+  // =====================================================================
+  // 3D MEMORY VIEW (#graph/<chain>[/<thought id>])
+  // =====================================================================
+  const GRAPH_ASSETS = '/dashboard/assets/graph3d/';
+  let _graph = null; // { chainKey, handle } while the view is open
+
+  // The scripts are embedded in the daemon and loaded on first use.
+  async function renderGraph(chainKey, thoughtId) {
+    if (_graph && _graph.chainKey === chainKey) {
+      if (_graph.handle) _graph.handle.select(thoughtId);
+      return;
+    }
+    closeGraph();
+    const mine = _graph = { chainKey, handle: null };
+    const app = document.getElementById('app');
+    if (!document.getElementById('graph3d-css')) {
+      const link = document.createElement('link');
+      link.id = 'graph3d-css';
+      link.rel = 'stylesheet';
+      link.href = GRAPH_ASSETS + 'graph3d.css';
+      const ready = new Promise(resolve => { link.onload = link.onerror = resolve; });
+      document.head.appendChild(link);
+      await ready;
+    }
+    if (_graph !== mine) return;
+    document.body.classList.add('g3d-open');
+    spinner(app);
+    try {
+      const { mount } = await import(GRAPH_ASSETS + 'view.js');
+      if (_graph !== mine) return;
+      const base = '#graph/' + encodeURIComponent(chainKey);
+      mine.handle = mount(app, {
+        chainKey,
+        thoughtId,
+        api,
+        openThought: thought => openModal(thought, chainKey),
+        isBlocked: () => !!document.querySelector('.modal-overlay:not(.hidden)'),
+        onSelect: id => history.replaceState(null, '', id ? base + '/' + encodeURIComponent(id) : base),
+      });
+    } catch (err) {
+      if (_graph !== mine) return;
+      closeGraph();
+      errBox(app, 'The 3D view could not be loaded: ' + err.message + '. Reload the page to sign in again if your session ended.');
+    }
+  }
+
+  function closeGraph() {
+    if (!_graph) return;
+    const { handle } = _graph;
+    _graph = null;
+    if (handle) handle.dispose();
+    document.body.classList.remove('g3d-open');
+  }
 
   // =====================================================================
   // CHAIN LIST
@@ -2554,7 +2611,10 @@
       <a href="#chains" class="back-link" title="Return to the chains list">← Back to Chains</a>
       <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <h1 title="Currently viewing this chain's thoughts and search indices">Chain: <span class="mono" style="color:#58a6ff;font-size:1.4rem">${esc(chainKey)}</span></h1>
-        <button class="btn btn-secondary btn-sm" id="ex-import-md-btn" title="Import thoughts from a MEMORY.md file into this chain">📥 Import MEMORY.md</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn btn-primary btn-sm" id="ex-graph-btn" href="#graph/${encodeURIComponent(chainKey)}" style="color:#fff;text-decoration:none" title="See this chain in 3D: thoughts in order, lanes per type, and how they link back">3D view</a>
+          <button class="btn btn-secondary btn-sm" id="ex-import-md-btn" title="Import thoughts from a MEMORY.md file into this chain">📥 Import MEMORY.md</button>
+        </div>
       </div>
       <div class="card" id="ex-access-card" style="margin-bottom:16px"></div>
       <div class="card" id="ex-vector-card" style="margin-bottom:16px"></div>

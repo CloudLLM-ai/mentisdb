@@ -1,22 +1,26 @@
-//! Data endpoint of the dashboard's 3D memory view.
+//! The dashboard's 3D memory view: its data endpoint and its embedded files.
 //!
-//! Mounted from `dashboard.rs`, so it sits behind the same PIN, Host and
+//! Mounted from `dashboard.rs`, so both sit behind the same PIN, Host and
 //! security-header middleware as the rest of the dashboard.
 //!
-//! `GET /dashboard/api/chains/{chain_key}/graph` lists a window of a chain as
-//! compact columns plus link rows ([`GraphPage`]).
+//! - `GET /dashboard/api/chains/{chain_key}/graph` lists a window of a chain as
+//!   compact columns plus link rows ([`GraphPage`]).
+//! - `GET /dashboard/assets/graph3d/{*path}` serves the scripts, the style
+//!   sheet and the vendored three.js build ([`GRAPH_ASSETS`]).
 
 use super::{get_or_open_chain, relation_kind_label, DashboardState};
 use crate::{MentisDb, Thought, ThoughtRelationKind, ThoughtType};
 
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -314,4 +318,82 @@ fn push_links(
         };
         links.push(GraphLink(position, RELATION_KINDS.len(), target, true));
     }
+}
+
+/// One embedded file of the view.
+pub(crate) struct GraphAsset {
+    /// Path below `/dashboard/assets/graph3d/`.
+    pub(crate) path: &'static str,
+    /// `Content-Type` of the uncompressed file.
+    content_type: &'static str,
+    /// Whether `body` is stored, and served, gzip-compressed.
+    pub(crate) gzip: bool,
+    /// The bytes sent.
+    pub(crate) body: &'static [u8],
+}
+
+const JAVASCRIPT: &str = "text/javascript; charset=utf-8";
+
+macro_rules! graph_asset {
+    ($path:literal, $file:literal, $content_type:expr, $gzip:literal) => {
+        GraphAsset {
+            path: $path,
+            content_type: $content_type,
+            gzip: $gzip,
+            body: include_bytes!(concat!("dashboard_static/graph3d/", $file)),
+        }
+    };
+}
+
+/// Every file of the 3D view, compiled into the binary: nothing is fetched from
+/// the network or read from disk. three.js is the unmodified release build,
+/// stored compressed (`src/dashboard_static/graph3d/vendor/README.md`).
+#[rustfmt::skip]
+pub(crate) const GRAPH_ASSETS: [GraphAsset; 9] = [
+    graph_asset!("view.js", "view.js", JAVASCRIPT, false),
+    graph_asset!("scene.js", "scene.js", JAVASCRIPT, false),
+    graph_asset!("camera.js", "camera.js", JAVASCRIPT, false),
+    graph_asset!("shaders.js", "shaders.js", JAVASCRIPT, false),
+    graph_asset!("model.js", "model.js", JAVASCRIPT, false),
+    graph_asset!("graph3d.css", "graph3d.css", "text/css; charset=utf-8", false),
+    graph_asset!("vendor/three.module.min.js", "vendor/three.module.min.js.gz", JAVASCRIPT, true),
+    graph_asset!("vendor/three.core.min.js", "vendor/three.core.min.js.gz", JAVASCRIPT, true),
+    graph_asset!("vendor/LICENSE", "vendor/LICENSE", "text/plain; charset=utf-8", false),
+];
+
+/// `GET /dashboard/assets/graph3d/{*path}`
+///
+/// Browsers keep the files but ask again on each use (`no-cache` plus an
+/// `ETag` of the bytes), so an upgraded daemon is never shown with old scripts.
+pub(crate) async fn serve_graph_asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
+    let Some(asset) = GRAPH_ASSETS.iter().find(|asset| asset.path == path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let digest = Sha256::digest(asset.body);
+    let tag: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    let tag = format!("\"{tag}\"");
+    let caching = [
+        (header::CACHE_CONTROL, "private, no-cache".to_string()),
+        (header::ETAG, tag.clone()),
+    ];
+    let unchanged = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|known| known.split(',').any(|known| known.trim() == tag));
+    if unchanged {
+        return (StatusCode::NOT_MODIFIED, caching).into_response();
+    }
+    let mut response = (
+        caching,
+        [(header::CONTENT_TYPE, asset.content_type)],
+        asset.body,
+    )
+        .into_response();
+    if asset.gzip {
+        response.headers_mut().insert(
+            header::CONTENT_ENCODING,
+            header::HeaderValue::from_static("gzip"),
+        );
+    }
+    response
 }

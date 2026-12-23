@@ -47,7 +47,7 @@ use std::time::Instant;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-/// Data endpoint of the 3D memory view. Declared here, with a path, so the test
+/// Data endpoint and embedded files of the 3D memory view. Declared here, with a path, so the test
 /// binaries that mount this file get it too.
 #[path = "dashboard_graph.rs"]
 pub(crate) mod graph;
@@ -283,6 +283,10 @@ pub(crate) fn dashboard_router(state: DashboardState) -> Router {
     let protected = Router::new()
         .route("/dashboard", get(serve_dashboard))
         .route("/dashboard/", get(serve_dashboard))
+        .route(
+            "/dashboard/assets/graph3d/{*path}",
+            get(graph::serve_graph_asset),
+        )
         .nest("/dashboard/api", api)
         .layer(middleware::from_fn_with_state(
             state.clone(),

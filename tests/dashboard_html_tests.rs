@@ -33,3 +33,18 @@ fn dashboard_api_helper_always_sends_csrf_header() {
         "all requests must go through the api() helper"
     );
 }
+
+#[test]
+fn dashboard_opens_and_closes_the_3d_view() {
+    assert!(INDEX_HTML.contains(r##"href="#graph/${encodeURIComponent(chainKey)}""##));
+    let route = INDEX_HTML.find("function route()").unwrap();
+    let route = &INDEX_HTML[route..route + 1200];
+    let opens = route.find("renderGraph(").expect("the graph route");
+    let closes = route.find("closeGraph();").expect("leaving the view");
+    let first_page = route.find("renderExplorer(").unwrap();
+    assert!(opens < closes && closes < first_page);
+    // Loaded on demand, from the daemon only.
+    assert!(INDEX_HTML.contains("const GRAPH_ASSETS = '/dashboard/assets/graph3d/';"));
+    assert!(INDEX_HTML.contains("import(GRAPH_ASSETS + 'view.js')"));
+    assert!(!INDEX_HTML.contains("<script src"));
+}
