@@ -34,9 +34,10 @@ mod dashboard_impl;
 
 /// Every security-sensitive setting, as the catalog must flag them. Changing
 /// this list is a security decision: keep it in step with the catalog.
-const SECURITY_KEYS: [(&str, &str); 9] = [
+const SECURITY_KEYS: [(&str, &str); 10] = [
     ("MENTISDB_DIR", "/tmp/elsewhere"),
     ("MENTISDB_LOG_FILE", "/tmp/mentisdb-test.log"),
+    ("MENTISDB_MAX_CONNECTIONS_PER_PEER", "512"),
     ("MENTISDB_BIND_HOST", "127.0.0.1"),
     ("MENTISDB_TLS_CERT", "/tmp/cert.pem"),
     ("MENTISDB_TLS_KEY", "/tmp/key.pem"),
