@@ -1,4 +1,8 @@
 UNRELEASED
+  - fix(security): a search for a word such as "éed" or "caféing" panicked the request. The
+    verb-suffix rules took byte lengths for character positions, and ranked search runs
+    every query word through them (thesaurus expansion), so any caller allowed to search
+    could trigger it. They now work on characters.
   - test(dashboard): HTTP tests for explorer search filters and graph context, private-chain
     masking without a PIN, and the login form (`tests/dashboard_cov_search_tests.rs`).
   - fix(security): a dashboard without a PIN showed, revoked and deleted skills private to a

@@ -2,6 +2,9 @@
 //! (`expand_lemma` and `lemmatize`).
 
 use mentisdb::search::lemmas::{expand_lemma, lemmatize};
+use mentisdb::search::thesaurus::lookup_lemmatized;
+#[cfg(feature = "server")]
+use mentisdb::server::{start_rest_server, MentisDbServiceConfig};
 
 /// Every irregular verb form in `expand_lemma` maps to its documented base lemma.
 #[test]
@@ -476,5 +479,62 @@ fn lemmatize_handles_regular_ing_ed_es_and_s_heuristics() {
     // Non-matching tokens return None.
     for token in ["", "a", "cat", "rust", "memory", "12345"] {
         assert_eq!(lemmatize(token), None, "token={token:?}");
+    }
+}
+
+/// Words whose suffix rules once indexed by bytes where they meant characters:
+/// each of these panicked.
+const NON_ASCII_INFLECTIONS: [&str; 6] =
+    ["caféing", "ééing", "éed", "ééed", "naïveed", "日本語語ing"];
+
+#[test]
+fn non_ascii_words_are_stemmed_without_panicking() {
+    for word in NON_ASCII_INFLECTIONS {
+        let _ = lemmatize(word);
+        let _ = lookup_lemmatized(word);
+    }
+    assert_eq!(lemmatize("caféing").as_deref(), Some("café"));
+    // A doubled non-vowel is undoubled whole, however many bytes it takes.
+    assert_eq!(lemmatize("ééing").as_deref(), Some("é"));
+    assert_eq!(lemmatize("éed").as_deref(), Some("é"));
+}
+
+/// Query text reaches the suffix rules through thesaurus expansion, so a search
+/// is all it takes to run them.
+#[cfg(feature = "server")]
+#[tokio::test]
+async fn a_ranked_search_with_non_ascii_words_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = MentisDbServiceConfig::new(
+        dir.path().into(),
+        "lemmas",
+        mentisdb::StorageAdapterKind::Binary,
+    );
+    let server = start_rest_server(std::net::SocketAddr::from(([127, 0, 0, 1], 0)), config)
+        .await
+        .unwrap();
+    let base = format!("http://{}", server.local_addr());
+    let client = reqwest::Client::new();
+    let post = |path: &str, body: serde_json::Value| {
+        let request = client
+            .post(format!("{base}{path}"))
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        async move {
+            let response = request.send().await.expect("the server hung up");
+            let status = response.status().as_u16();
+            (status, response.text().await.unwrap())
+        }
+    };
+    let thought = serde_json::json!({
+        "agent_id": "a1", "thought_type": "Summary", "content": "notes on the café rota",
+    });
+    let (status, reply) = post("/v1/thoughts", thought).await;
+    assert_eq!(status, 200, "{reply}");
+    for word in NON_ASCII_INFLECTIONS {
+        let query = serde_json::json!({"text": format!("café {word}")});
+        let (status, reply) = post("/v1/ranked-search", query).await;
+        assert_eq!(status, 200, "{word}: {reply}");
+        assert!(reply.contains("notes on the café rota"), "{word}: {reply}");
     }
 }

@@ -363,6 +363,15 @@ pub fn expand_lemma(token: &str) -> Option<&'static str> {
     }
 }
 
+/// `stem` without its last character when that character is doubled and is not
+/// one of `aeiou`; `None` otherwise. Works on characters, not bytes: tokens are
+/// any Unicode alphanumerics.
+fn undoubled(stem: &str) -> Option<&str> {
+    let mut from_end = stem.chars().rev();
+    let (last, previous) = (from_end.next()?, from_end.next()?);
+    (last == previous && !"aeiou".contains(last)).then(|| &stem[..stem.len() - last.len_utf8()])
+}
+
 /// Lemmatize a token: first try irregular verb expansion, then apply
 /// regular verb heuristics.
 ///
@@ -416,12 +425,8 @@ pub fn lemmatize(token: &str) -> Option<String> {
     if t.ends_with("ing") && t.len() > 4 && !ING_NOUN_DENYLIST.contains(&t.as_str()) {
         let base = &t[..t.len() - 3];
         // Doubled consonant: running -> run
-        if base.len() > 1 {
-            let last = base.chars().last().unwrap();
-            let prev = base.chars().nth(base.len() - 2).unwrap();
-            if last == prev && !"aeiou".contains(prev) {
-                return Some(base[..base.len() - 1].to_string());
-            }
+        if let Some(single) = undoubled(base) {
+            return Some(single.to_string());
         }
         // Silent e: making -> make
         if base.ends_with('k') && base.len() > 1 {
@@ -437,12 +442,8 @@ pub fn lemmatize(token: &str) -> Option<String> {
     if t.ends_with("ed") && t.len() > 3 {
         let base = &t[..t.len() - 2];
         // Doubled consonant: stopped -> stop
-        if base.len() > 1 {
-            let last = base.chars().last().unwrap();
-            let prev = base.chars().nth(base.len() - 2).unwrap();
-            if last == prev && !"aeiou".contains(prev) {
-                return Some(base[..base.len() - 1].to_string());
-            }
+        if let Some(single) = undoubled(base) {
+            return Some(single.to_string());
         }
         // Silent e: hoped -> hope
         if base.ends_with('p') && base.len() > 1 {
