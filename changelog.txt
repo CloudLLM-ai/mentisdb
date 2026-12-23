@@ -1,4 +1,9 @@
 UNRELEASED
+  - fix(dashboard): client mistakes are no longer reported as server errors, and no longer
+    create data. Revoking, activating or patching an unknown agent id created a new agent
+    record (a typo left a phantom revoked agent); it is now `404`. Unknown skills (versions,
+    revoke, deprecate) and unknown agent keys are `404` instead of `500`; a blank agent id
+    and unparsable skill content are `400`. New HTTP tests cover the dashboard handlers.
   - fix(security): search filter arrays are capped on every surface. Only REST checked, and
     only some fields: `roles`, `agent_names` and `agent_owners` were unbounded on search, and
     MCP had no cap at all. Every filter array of lexical, ranked, federated, context-bundle,

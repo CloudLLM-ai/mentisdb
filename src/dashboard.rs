@@ -1219,6 +1219,18 @@ fn skill_read_error(err: std::io::Error) -> (StatusCode, Json<Value>) {
     }
 }
 
+/// Map a skill upload failure: content that does not parse or validate is the
+/// caller's (400), anything else is handled like a skill read failure.
+fn skill_upload_error(err: std::io::Error) -> (StatusCode, Json<Value>) {
+    if err.kind() == std::io::ErrorKind::InvalidData {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        );
+    }
+    skill_read_error(err)
+}
+
 /// Return `true` when a cached chain has been deleted on disk and should no
 /// longer be served from the dashboard cache.
 async fn evict_deleted_cached_chain(
@@ -2743,7 +2755,7 @@ async fn api_create_agent(
             body.description.as_deref(),
             None, // preserve existing status; newly registered agents default to Active
         )
-        .map_err(internal_error)?;
+        .map_err(write_error)?;
     Ok(Json(serde_json::to_value(agent).map_err(internal_error)?))
 }
 
@@ -2806,6 +2818,21 @@ async fn api_get_agent(
 
 // ── Agent mutation helpers ────────────────────────────────────────────────────
 
+/// Refuse to mutate an agent the chain does not know: `upsert_agent` would
+/// create it, so a mistyped id would leave a phantom (possibly revoked) record.
+fn require_agent(
+    chain: &MentisDb,
+    chain_key: &str,
+    agent_id: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if chain.agent_registry().agents.contains_key(agent_id) {
+        return Ok(());
+    }
+    Err(not_found(format!(
+        "agent '{agent_id}' not found in chain '{chain_key}'"
+    )))
+}
+
 /// JSON body for `PATCH /dashboard/api/agents/:chain_key/:agent_id`.
 #[derive(Deserialize)]
 struct AgentPatchBody {
@@ -2825,6 +2852,7 @@ async fn api_patch_agent(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let arc = get_or_open_chain(&state, &chain_key).await?;
     let mut chain = arc.write().await;
+    require_agent(&chain, &chain_key, &agent_id)?;
 
     let agent = chain
         .upsert_agent(
@@ -2848,6 +2876,7 @@ async fn api_revoke_agent(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let arc = get_or_open_chain(&state, &chain_key).await?;
     let mut chain = arc.write().await;
+    require_agent(&chain, &chain_key, &agent_id)?;
 
     let agent = chain
         .upsert_agent(&agent_id, None, None, None, Some(AgentStatus::Revoked))
@@ -2865,6 +2894,7 @@ async fn api_activate_agent(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let arc = get_or_open_chain(&state, &chain_key).await?;
     let mut chain = arc.write().await;
+    require_agent(&chain, &chain_key, &agent_id)?;
 
     let agent = chain
         .upsert_agent(&agent_id, None, None, None, Some(AgentStatus::Active))
@@ -2942,7 +2972,7 @@ async fn api_delete_agent_key(
 
     let agent = chain
         .revoke_agent_key(&agent_id, &key_id)
-        .map_err(internal_error)?;
+        .map_err(write_error)?;
 
     Ok(Json(serde_json::to_value(agent).map_err(internal_error)?))
 }
@@ -3014,7 +3044,7 @@ async fn api_skill_versions(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     refresh_skill_registry(&state).await?;
     let skills = state.skills.read().await;
-    let versions = skills.skill_versions(&skill_id).map_err(internal_error)?;
+    let versions = skills.skill_versions(&skill_id).map_err(skill_read_error)?;
     Ok(Json(
         serde_json::to_value(versions).map_err(internal_error)?,
     ))
@@ -3078,7 +3108,7 @@ async fn api_revoke_skill(
     let mut skills = state.skills.write().await;
     let summary = skills
         .revoke_skill(&skill_id, body.reason.as_deref())
-        .map_err(internal_error)?;
+        .map_err(skill_read_error)?;
     Ok(Json(serde_json::to_value(summary).map_err(internal_error)?))
 }
 
@@ -3094,7 +3124,7 @@ async fn api_deprecate_skill(
     let mut skills = state.skills.write().await;
     let summary = skills
         .deprecate_skill(&skill_id, body.reason.as_deref())
-        .map_err(internal_error)?;
+        .map_err(skill_read_error)?;
     Ok(Json(serde_json::to_value(summary).map_err(internal_error)?))
 }
 
@@ -3136,8 +3166,8 @@ struct DashboardUploadSkillBody {
 ///
 /// # Errors
 ///
-/// Returns `500 Internal Server Error` if the upload fails (e.g. the agent
-/// is not registered, the content is malformed, or a storage error occurs).
+/// `400 Bad Request` when the content is empty, malformed or invalid;
+/// `500 Internal Server Error` on a storage failure.
 async fn api_upload_skill(
     State(state): State<DashboardState>,
     Json(body): Json<DashboardUploadSkillBody>,
@@ -3162,7 +3192,7 @@ async fn api_upload_skill(
     }
 
     let mut skills = state.skills.write().await;
-    let summary = skills.upload_skill(upload).map_err(internal_error)?;
+    let summary = skills.upload_skill(upload).map_err(skill_upload_error)?;
     Ok(Json(serde_json::to_value(summary).map_err(internal_error)?))
 }
 
