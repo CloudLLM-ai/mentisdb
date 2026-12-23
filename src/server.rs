@@ -3851,6 +3851,60 @@ impl ToolProtocol for MentisDbMcpProtocol {
     }
 }
 
+/// Most entries any one filter array of a search request may hold.
+const MAX_FILTER_ARRAY_LEN: usize = 100;
+
+/// A filter array longer than [`MAX_FILTER_ARRAY_LEN`]: REST `422`, MCP
+/// invalid parameters.
+#[derive(Debug)]
+struct FilterArrayTooLong {
+    field: &'static str,
+}
+
+impl std::fmt::Display for FilterArrayTooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "filter array exceeds maximum length of {MAX_FILTER_ARRAY_LEN} ({})",
+            self.field
+        )
+    }
+}
+
+impl Error for FilterArrayTooLong {}
+
+/// Refuse a request with an over-long filter array, given each array's name and
+/// length. Called before any chain is opened or locked.
+fn ensure_filter_arrays(
+    lengths: &[(&'static str, Option<usize>)],
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let too_long = lengths
+        .iter()
+        .find(|(_, length)| length.is_some_and(|length| length > MAX_FILTER_ARRAY_LEN));
+    match too_long {
+        Some(&(field, _)) => Err(Box::new(FilterArrayTooLong { field })),
+        None => Ok(()),
+    }
+}
+
+/// [`ensure_filter_arrays`] for the requests that carry the full filter set.
+macro_rules! ensure_thought_filter_arrays {
+    ($request:expr) => {
+        ensure_filter_arrays(&[
+            (
+                "thought_types",
+                $request.thought_types.as_ref().map(Vec::len),
+            ),
+            ("roles", $request.roles.as_ref().map(Vec::len)),
+            ("tags_any", $request.tags_any.as_ref().map(Vec::len)),
+            ("concepts_any", $request.concepts_any.as_ref().map(Vec::len)),
+            ("agent_ids", $request.agent_ids.as_ref().map(Vec::len)),
+            ("agent_names", $request.agent_names.as_ref().map(Vec::len)),
+            ("agent_owners", $request.agent_owners.as_ref().map(Vec::len)),
+        ])
+    };
+}
+
 impl MentisDbService {
     /// Create a new `MentisDbService` from a service configuration.
     ///
@@ -4708,6 +4762,13 @@ impl MentisDbService {
         &self,
         request: LexicalSearchRequest,
     ) -> Result<LexicalSearchResponse, Box<dyn Error + Send + Sync>> {
+        ensure_filter_arrays(&[
+            (
+                "thought_types",
+                request.thought_types.as_ref().map(Vec::len),
+            ),
+            ("agent_ids", request.agent_ids.as_ref().map(Vec::len)),
+        ])?;
         ensure_result_window(request.offset, request.limit)?;
         let compact = request.compact.unwrap_or(false);
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
@@ -4777,6 +4838,7 @@ impl MentisDbService {
         &self,
         request: RankedSearchRequest,
     ) -> Result<RankedSearchResponse, Box<dyn Error + Send + Sync>> {
+        ensure_thought_filter_arrays!(request)?;
         ensure_result_window(request.offset, request.limit)?;
         let compact = request.compact.unwrap_or(false);
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
@@ -5123,6 +5185,7 @@ impl MentisDbService {
         &self,
         request: FederatedSearchRequest,
     ) -> Result<RankedSearchResponse, Box<dyn Error + Send + Sync>> {
+        ensure_thought_filter_arrays!(request)?;
         use crate::search::ranked::RRF_SCORE_SCALE;
         use std::collections::BTreeMap;
         ensure_result_window(request.offset, request.limit)?;
@@ -5503,6 +5566,7 @@ impl MentisDbService {
         &self,
         request: RankedSearchRequest,
     ) -> Result<ContextBundlesResponse, Box<dyn Error + Send + Sync>> {
+        ensure_thought_filter_arrays!(request)?;
         ensure_result_window(request.offset, request.limit)?;
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
         let chain = self.get_chain(Some(&chain_key), None).await?;
@@ -5605,6 +5669,7 @@ impl MentisDbService {
         &self,
         request: SummaryCandidatesRequest,
     ) -> Result<SummaryCandidatesResponse, Box<dyn Error + Send + Sync>> {
+        ensure_thought_filter_arrays!(request)?;
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
         let chain = self.get_chain(Some(&chain_key), None).await?;
         let chain = chain.read().await;
@@ -9487,95 +9552,10 @@ async fn rest_search_handler(
     service_call(service.search(request).await)
 }
 
-/// Maximum number of elements permitted in any single filter array on search endpoints.
-/// Requests exceeding this cap are rejected with 422 Unprocessable Entity before any
-/// chain lock is acquired, preventing allocation-based denial-of-service attacks.
-const MAX_FILTER_ARRAY_LEN: usize = 100;
-
-/// Returns `true` when any filter array on the lexical search request exceeds the cap.
-fn lexical_search_filter_arrays_exceed_limit(request: &LexicalSearchRequest) -> bool {
-    request
-        .thought_types
-        .as_deref()
-        .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .agent_ids
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-}
-
-/// Returns `true` when any filter array on the ranked search request exceeds the cap.
-fn ranked_search_filter_arrays_exceed_limit(request: &RankedSearchRequest) -> bool {
-    request
-        .thought_types
-        .as_deref()
-        .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .tags_any
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .concepts_any
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .agent_ids
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-}
-
-fn ranked_search_filter_arrays_exceed_limit_federated(request: &FederatedSearchRequest) -> bool {
-    request
-        .thought_types
-        .as_deref()
-        .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .tags_any
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .concepts_any
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .agent_ids
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-}
-
-fn summary_candidates_filter_arrays_exceed_limit(request: &SummaryCandidatesRequest) -> bool {
-    request
-        .thought_types
-        .as_deref()
-        .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .roles
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .tags_any
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .concepts_any
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-        || request
-            .agent_ids
-            .as_deref()
-            .is_some_and(|v| v.len() > MAX_FILTER_ARRAY_LEN)
-}
-
 async fn rest_lexical_search_handler(
     State(service): State<Arc<MentisDbService>>,
     Json(request): Json<LexicalSearchRequest>,
 ) -> Result<Json<LexicalSearchResponse>, (StatusCode, Json<Value>)> {
-    if lexical_search_filter_arrays_exceed_limit(&request) {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"error": "filter array exceeds maximum length of 100"})),
-        ));
-    }
     service_call(service.lexical_search(request).await)
 }
 
@@ -9583,12 +9563,6 @@ async fn rest_ranked_search_handler(
     State(service): State<Arc<MentisDbService>>,
     Json(request): Json<RankedSearchRequest>,
 ) -> Result<Json<RankedSearchResponse>, (StatusCode, Json<Value>)> {
-    if ranked_search_filter_arrays_exceed_limit(&request) {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"error": "filter array exceeds maximum length of 100"})),
-        ));
-    }
     service_call(service.ranked_search(request).await)
 }
 
@@ -9596,12 +9570,6 @@ async fn rest_probe_handler(
     State(service): State<Arc<MentisDbService>>,
     Json(request): Json<ProbeSearchRequest>,
 ) -> Result<Json<ProbeSearchResponse>, (StatusCode, Json<Value>)> {
-    if ranked_search_filter_arrays_exceed_limit(&request.base) {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"error": "filter array exceeds maximum length of 100"})),
-        ));
-    }
     service_call(service.probe_search(request).await)
 }
 
@@ -9609,12 +9577,6 @@ async fn rest_federated_search_handler(
     State(service): State<Arc<MentisDbService>>,
     Json(request): Json<FederatedSearchRequest>,
 ) -> Result<Json<RankedSearchResponse>, (StatusCode, Json<Value>)> {
-    if ranked_search_filter_arrays_exceed_limit_federated(&request) {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"error": "filter array exceeds maximum length of 100"})),
-        ));
-    }
     service_call(service.federated_search(request).await)
 }
 
@@ -9622,12 +9584,6 @@ async fn rest_context_bundles_handler(
     State(service): State<Arc<MentisDbService>>,
     Json(request): Json<RankedSearchRequest>,
 ) -> Result<Json<ContextBundlesResponse>, (StatusCode, Json<Value>)> {
-    if ranked_search_filter_arrays_exceed_limit(&request) {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"error": "filter array exceeds maximum length of 100"})),
-        ));
-    }
     service_call(service.context_bundles(request).await)
 }
 
@@ -9635,12 +9591,6 @@ async fn rest_summary_candidates_handler(
     State(service): State<Arc<MentisDbService>>,
     Json(request): Json<SummaryCandidatesRequest>,
 ) -> Result<Json<SummaryCandidatesResponse>, (StatusCode, Json<Value>)> {
-    if summary_candidates_filter_arrays_exceed_limit(&request) {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"error": "filter array exceeds maximum length of 100"})),
-        ));
-    }
     service_call(service.summary_candidates(request).await)
 }
 
@@ -10152,6 +10102,9 @@ fn client_visible_error(error: &(dyn Error + 'static)) -> Option<(StatusCode, St
     if let Some(block) = error.downcast_ref::<MigrationBlock>() {
         return Some((StatusCode::SERVICE_UNAVAILABLE, block.to_string()));
     }
+    if error.is::<FilterArrayTooLong>() {
+        return Some((StatusCode::UNPROCESSABLE_ENTITY, error.to_string()));
+    }
     if let Some(io_error) = error.downcast_ref::<io::Error>() {
         // An error carrying an OS errno came straight from a filesystem call
         // (missing sidecar/registry file, EACCES, ...): it is an internal
@@ -10198,7 +10151,9 @@ fn tool_error_from_service_error(
         return error;
     };
     Box::new(match status {
-        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND => ToolError::InvalidParameters(message),
+        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY => {
+            ToolError::InvalidParameters(message)
+        }
         _ => ToolError::ExecutionFailed(message),
     })
 }

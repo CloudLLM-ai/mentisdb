@@ -1,4 +1,9 @@
 UNRELEASED
+  - fix(security): search filter arrays are capped on every surface. Only REST checked, and
+    only some fields: `roles`, `agent_names` and `agent_owners` were unbounded on search, and
+    MCP had no cap at all. Every filter array of lexical, ranked, federated, context-bundle,
+    probe and summary-candidate requests now takes at most 100 entries (REST `422`, MCP
+    invalid params), and the message names the field.
   - fix(security): graph search budgets are bounded. `graph.max_depth` and
     `graph.max_visited` took any number, and every hit copies its path, so one request over
     a long chain of relations cost quadratic time and memory. Over `32` / `4096` (defaults 2

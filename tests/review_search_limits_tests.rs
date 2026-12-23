@@ -316,3 +316,94 @@ async fn graph_budgets_are_bounded_on_every_route() {
         }
     }
 }
+
+/// Each route that filters, the fields it filters by, and a body for it.
+fn filtering_routes() -> Vec<(&'static str, &'static str, Vec<&'static str>, Value)> {
+    let all = vec![
+        "thought_types",
+        "roles",
+        "tags_any",
+        "concepts_any",
+        "agent_ids",
+        "agent_names",
+        "agent_owners",
+    ];
+    vec![
+        (
+            "/v1/lexical-search",
+            "mentisdb_lexical_search",
+            vec!["agent_ids", "thought_types"],
+            json!({"chain_key": CHAIN, "text": "rollout"}),
+        ),
+        (
+            "/v1/ranked-search",
+            "mentisdb_ranked_search",
+            all.clone(),
+            json!({"chain_key": CHAIN, "text": "rollout"}),
+        ),
+        (
+            "/v1/context-bundles",
+            "mentisdb_context_bundles",
+            all.clone(),
+            json!({"chain_key": CHAIN, "text": "rollout"}),
+        ),
+        (
+            "/v1/probe",
+            "mentisdb_probe",
+            all.clone(),
+            json!({"chain_key": CHAIN, "probes": ["rollout"]}),
+        ),
+        (
+            "/v1/federated-search",
+            "mentisdb_federated_search",
+            all.clone(),
+            json!({"chain_keys": [CHAIN], "text": "rollout"}),
+        ),
+        (
+            "/v1/summary-candidates",
+            "mentisdb_summary_candidates",
+            all,
+            json!({"chain_key": CHAIN}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn filter_arrays_are_capped_on_rest_and_mcp() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(scoped_chain(&dir));
+    let rest = rest_router(service_config(&dir));
+    let tools = mcp_router(service_config(&dir));
+    for (uri, tool, fields, base) in filtering_routes() {
+        for field in fields {
+            let filled = |length: usize| {
+                let entry = if field == "thought_types" {
+                    "Summary"
+                } else if field == "roles" {
+                    "Memory"
+                } else {
+                    "x"
+                };
+                let mut body = base.clone();
+                body[field] = json!(vec![entry; length]);
+                body
+            };
+            let (status, reply) = post(&rest, uri, filled(100)).await;
+            assert_eq!(status, StatusCode::OK, "{uri} {field}: {reply}");
+            let (status, reply) = post(&rest, uri, filled(101)).await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{uri} {field}: {reply}"
+            );
+            assert!(reply.to_string().contains(field), "{uri}: {reply}");
+            let (status, reply) = mcp(&tools, tool, filled(101)).await;
+            assert_ne!(status, StatusCode::OK, "{tool} {field}: {reply}");
+            let text = reply.to_string();
+            assert!(
+                text.contains(field) && text.contains("maximum length of 100"),
+                "{tool}: {reply}"
+            );
+        }
+    }
+}
