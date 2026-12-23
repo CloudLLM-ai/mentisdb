@@ -1,4 +1,7 @@
 UNRELEASED
+  - fix(security): a probe's work is bounded whatever the size of the thoughts it finds. Label
+    extraction reads the first 16 KiB of a thought and at most 64 labels of each kind; ten
+    megabyte thoughts made of distinct names could have used up the daemon's memory.
   - fix(search): a memory scope also holds for replacements found on another chain. Ranked
     search on a branch, probe and federated search returned the newer thought that supersedes
     a hit even when it was outside the asked scope.

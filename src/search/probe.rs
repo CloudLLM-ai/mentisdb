@@ -176,6 +176,10 @@ pub struct ProbeConvergence {
 /// assert_eq!(names, ["vector sidecar", "wal", "sidecar.rs", "Orion", "compact_to_path"]);
 /// assert_eq!(labels[3].kind, ProbeLabelKind::Term);
 /// ```
+///
+/// Work and memory are bounded whatever the thought's size: only the first
+/// 16 KiB of `content` are scanned, at most 64 labels of each kind are taken,
+/// and labels over 200 bytes are skipped.
 pub fn probe_labels(
     content: &str,
     tags: &[String],
@@ -186,7 +190,7 @@ pub fn probe_labels(
     let mut labels = Vec::new();
     let mut push = |kind: ProbeLabelKind, label: &str| {
         let label = label.trim();
-        if label.is_empty() || !seen.insert(label.to_lowercase()) {
+        if label.is_empty() || label.len() > MAX_LABEL_BYTES || !seen.insert(label.to_lowercase()) {
             return;
         }
         labels.push(ProbeLabel {
@@ -197,10 +201,10 @@ pub fn probe_labels(
     if let Some(entity_type) = entity_type {
         push(ProbeLabelKind::EntityType, entity_type);
     }
-    for concept in concepts {
+    for concept in concepts.iter().take(MAX_LABELS_PER_KIND) {
         push(ProbeLabelKind::Concept, concept);
     }
-    for tag in tags {
+    for tag in tags.iter().take(MAX_LABELS_PER_KIND) {
         if !tag.trim_start().to_ascii_lowercase().starts_with("scope:") {
             push(ProbeLabelKind::Tag, tag);
         }
@@ -211,8 +215,20 @@ pub fn probe_labels(
     labels
 }
 
-/// Identifier-like words of `content`, in order of appearance.
+/// Most labels [`probe_labels`] takes from a thought for each label kind.
+const MAX_LABELS_PER_KIND: usize = 64;
+/// Longer labels are not names.
+const MAX_LABEL_BYTES: usize = 200;
+/// How much of a thought's content is scanned for terms.
+const MAX_SCANNED_BYTES: usize = 16 * 1024;
+
+/// Identifier-like words near the start of `content`, in order of appearance.
 fn content_terms(content: &str) -> Vec<&str> {
+    let end = (0..=MAX_SCANNED_BYTES.min(content.len()))
+        .rev()
+        .find(|&at| content.is_char_boundary(at))
+        .unwrap_or(0);
+    let content = &content[..end];
     let mut terms = Vec::new();
     // The first word of the text, and every word after sentence or list
     // punctuation, is capitalized by grammar, not because it is a name.
@@ -227,6 +243,9 @@ fn content_terms(content: &str) -> Vec<&str> {
         }
         if is_code_identifier(word) || (!starts_sentence && is_name(word)) {
             terms.push(word);
+            if terms.len() == MAX_LABELS_PER_KIND {
+                break;
+            }
         }
     }
     terms

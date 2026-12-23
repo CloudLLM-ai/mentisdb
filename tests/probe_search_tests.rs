@@ -455,3 +455,18 @@ mod server {
         assert!(body["results"][0]["thought"]["hash"].is_string());
     }
 }
+
+/// A huge thought costs a probe no more than an ordinary one.
+#[test]
+fn labels_of_a_huge_thought_are_bounded() {
+    use mentisdb::search::probe::probe_labels;
+    let words: Vec<String> = (0..200_000).map(|n| format!("é_word_{n}")).collect();
+    let long = "x".repeat(1_000_000);
+    let tags: Vec<String> = std::iter::once(long)
+        .chain(words.iter().take(1000).cloned())
+        .collect();
+    let labels = probe_labels(&words.join(" "), &tags, &tags, None);
+    assert!(labels.len() <= 3 * 64, "{}", labels.len());
+    assert!(labels.iter().all(|label| label.label.len() <= 200));
+    assert!(labels.iter().any(|label| label.label == "é_word_0"));
+}
