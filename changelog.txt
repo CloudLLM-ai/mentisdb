@@ -1,4 +1,6 @@
 UNRELEASED
+  - test(dashboard): HTTP tests for explorer search filters and graph context, private-chain
+    masking without a PIN, and the login form (`tests/dashboard_cov_search_tests.rs`).
   - fix(security): a dashboard without a PIN showed, revoked and deleted skills private to a
     chain (`<chain>/<name>`). It now leaves them out of the list and answers `404` for them,
     as for a missing skill. With a PIN nothing changes, and global skills are unaffected.
