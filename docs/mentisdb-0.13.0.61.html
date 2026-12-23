@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MentisDB 0.13.0.61 — See your memory in 3D</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      line-height: 1.7;
+      color: #1a1a2e;
+      background: #fafafa;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+    header { margin-bottom: 3rem; border-bottom: 1px solid #e0e0e0; padding-bottom: 1.5rem; }
+    header h1 { font-size: 1.8rem; font-weight: 700; }
+    header h1 a { color: #1a1a2e; text-decoration: none; }
+    header p { color: #666; margin-top: 0.25rem; font-size: 0.95rem; }
+    article { margin-bottom: 3rem; }
+    article h2 { font-size: 1.4rem; margin-bottom: 0.5rem; }
+    article h3 { font-size: 1.15rem; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #333; }
+    article .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
+    article p { margin-bottom: 1rem; }
+    article ul { margin-left: 1.5rem; margin-bottom: 1rem; }
+    article li { margin-bottom: 0.4rem; }
+    article code { background: #f0f0f0; padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.9em; }
+    article pre { background: #f5f5f5; padding: 1rem; border-radius: 4px; overflow-x: auto; margin-bottom: 1rem; }
+    article pre code { background: none; padding: 0; }
+    article table { border-collapse: collapse; margin-bottom: 1rem; font-size: 0.9rem; width: 100%; }
+    article th, article td { border-bottom: 1px solid #e0e0e0; padding: 0.35rem 0.5rem; text-align: left; }
+    article figure { margin: 0 0 1.25rem; }
+    article img { width: 100%; height: auto; display: block; border-radius: 6px; }
+    article figcaption { color: #666; font-size: 0.85rem; margin-top: 0.4rem; }
+    a { color: #4361ee; }
+    .callout { background: #eef2ff; border-left: 3px solid #4361ee; border-radius: 0 4px 4px 0; padding: 1rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+    </nav>
+    <h1><a href="index.html">MentisDB Blog</a></h1>
+    <p>Durable memory for AI agents</p>
+  </header>
+
+  <article>
+    <h2>MentisDB 0.13.0.61 &mdash; See your memory in 3D</h2>
+    <div class="meta">December 23, 2026</div>
+
+    <p>
+      An agent's memory is a chain of thoughts that point back at each other. Until now you
+      read it as a list. In 0.13 you can fly through it. This release also answers questions
+      that no single memory holds, keeps skills private to the chain they belong to, and closes
+      several security gaps, so please upgrade if anyone but you can reach your daemon.
+    </p>
+
+    <h3>1. The 3D memory view</h3>
+    <figure>
+      <img src="img/mentisdb-0.13-3d-view.jpg" width="1440" height="819" alt="A memory chain in 3D with one thought selected and the thoughts it links back to lit up">
+      <figcaption>One thought selected: everything it links back to lights up, step by step.</figcaption>
+    </figure>
+    <p>
+      Open a chain in the dashboard and press <em>3D view</em>. The oldest thought is on the
+      left and the newest on the right. Each thought type has its own lane in depth, and more
+      important thoughts stand taller. The hash chain joins the blocks, and arcs show which
+      thought refers to, corrects or replaces which. Select one to read it and to trace where
+      it came from.
+    </p>
+    <figure>
+      <img src="img/mentisdb-0.13-3d-above.jpg" width="1440" height="819" alt="The same chain seen from above, one row per thought type">
+      <figcaption><em>Above</em> turns the chain into a map you can drag around.</figcaption>
+    </figure>
+    <p>
+      It handles 50,000 thoughts at a time, on mouse, keyboard or touch. It needs a browser with
+      WebGL 2, and it loads nothing from the internet: it is all inside the MentisDB program.
+    </p>
+
+    <h3>2. Questions no single memory answers</h3>
+    <p>
+      "What did the agent who fixed the WAL bug recommend for retries?" takes two memories: who
+      fixed the bug, and what they said. With <code>mentisdb_probe</code> an agent asks up to
+      eight short questions at once and gets back the names and ideas their answers share. That
+      is what it should ask about next.
+    </p>
+    <pre><code>mentisdb search probe -p "who fixed the WAL bug" -p "retry recommendations"</code></pre>
+
+    <h3>3. Skills that stay in their chain</h3>
+    <p>
+      Skills are instructions agents share through MentisDB. Every chain on a server could read
+      all of them, which is wrong for one family's or one client's rules. A skill can now be
+      private to a chain, and other chains get the same answer as if it did not exist.
+    </p>
+
+    <h3>4. A short PIN is no longer a weak spot</h3>
+    <p>
+      The dashboard already slowed down PIN guessing, but someone patient could still get
+      through a four-digit PIN. Now browsers that never signed in share 100 wrong guesses in
+      total. After that only browsers you have used before may try. Your current PIN keeps
+      working: after upgrading, sign in once from each browser you use. If your dashboard has no
+      PIN and others can reach it, set one now.
+    </p>
+
+    <h3>5. More security work</h3>
+    <p>
+      Some accented words could crash a search request, and one address could open any number of
+      connections. Both are fixed, along with limits on oversized requests, two leaks of private
+      chain and skill names on dashboards without a PIN, and five dependencies with published
+      advisories. This release also carries the fixes of 0.12.3.60, which we wrote up in November
+      but never published. The main one: saving a setting from the dashboard could make the
+      daemon restart without its PIN. If you ever did that, read
+      <a href="mentisdb-0.12.3.60.html">what to check</a>.
+    </p>
+
+    <h3>Benchmarks</h3>
+    <p>
+      Existing searches are unchanged: on the same chains, 0.12.2.59 and 0.13 return the same
+      results with the same scores for all 500 LongMemEval questions (69.6% Recall@5) and all of
+      LoCoMo-10P (76.7% Recall@10). Saving a memory is as fast as before. We have not measured
+      multi-hop recall with <code>mentisdb_probe</code> yet.
+    </p>
+
+    <h3>Upgrading</h3>
+    <p>
+      No data migration. Restart the daemon after upgrading. A few requests that used to be
+      accepted are now refused, and memory scopes filter more strictly; the
+      <a href="mentisdb-0.13.0.61-release-notes.md">release notes</a> list them.
+    </p>
+    <pre><code>cargo install mentisdb --locked --force
+# or
+docker pull ghcr.io/cloudllm-ai/mentisdb:0.13.0.61</code></pre>
+  </article>
+</body>
+</html>
