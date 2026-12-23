@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use mentisdb::search::probe::ProbeConvergenceOptions;
-use mentisdb::server::{mcp_router, rest_router, MentisDbServiceConfig};
+use mentisdb::server::{
+    mcp_router, rest_router, MentisDbServiceConfig, MAX_GRAPH_DEPTH, MAX_GRAPH_VISITED,
+};
 use mentisdb::{
     MemoryScope, MentisDb, RankedSearchQuery, StorageAdapterKind, ThoughtInput, ThoughtQuery,
     ThoughtType,
@@ -253,5 +255,64 @@ async fn mcp_tools_require_the_scope_and_reject_unknown_ones() {
             reply.to_string().contains("user, session, agent"),
             "{tool}: {reply}"
         );
+    }
+}
+
+/// Every search route that takes a `graph` object, asking for `graph`.
+fn graph_searches(graph: Value) -> [(&'static str, &'static str, Value); 4] {
+    let one = |key: &str, value: Value| {
+        let mut body = json!({"chain_key": CHAIN, "graph": graph});
+        body[key] = value;
+        body
+    };
+    [
+        (
+            "/v1/ranked-search",
+            "mentisdb_ranked_search",
+            one("text", json!("rollout")),
+        ),
+        (
+            "/v1/context-bundles",
+            "mentisdb_context_bundles",
+            one("text", json!("rollout")),
+        ),
+        (
+            "/v1/probe",
+            "mentisdb_probe",
+            one("probes", json!(["rollout"])),
+        ),
+        (
+            "/v1/federated-search",
+            "mentisdb_federated_search",
+            json!({"chain_keys": [CHAIN], "text": "rollout", "graph": graph}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn graph_budgets_are_bounded_on_every_route() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(scoped_chain(&dir));
+    let rest = rest_router(service_config(&dir));
+    let tools = mcp_router(service_config(&dir));
+    let at_limit = json!({"max_depth": MAX_GRAPH_DEPTH, "max_visited": MAX_GRAPH_VISITED});
+    for (uri, _, body) in graph_searches(at_limit) {
+        let (status, reply) = post(&rest, uri, body).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {reply}");
+        assert!(!found(&reply).is_empty(), "{uri}: {reply}");
+    }
+    for (graph, name) in [
+        (json!({"max_depth": MAX_GRAPH_DEPTH + 1}), "max_depth"),
+        (json!({"max_visited": MAX_GRAPH_VISITED + 1}), "max_visited"),
+        (json!({"max_visited": u64::MAX}), "max_visited"),
+    ] {
+        for (uri, tool, body) in graph_searches(graph) {
+            let (status, reply) = post(&rest, uri, body.clone()).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {reply}");
+            assert!(reply.to_string().contains(name), "{uri}: {reply}");
+            let (status, reply) = mcp(&tools, tool, body).await;
+            assert_ne!(status, StatusCode::OK, "{tool}: {reply}");
+            assert!(reply.to_string().contains(name), "{tool}: {reply}");
+        }
     }
 }

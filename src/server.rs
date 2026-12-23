@@ -422,6 +422,14 @@ pub struct MentisDbServiceConfig {
     pub connection_cap: ConnectionCap,
 }
 
+/// Largest `graph.max_depth` a ranked, federated, context-bundle or probe
+/// request may ask for. The default is 2; each emitted hit carries its path, so
+/// the depth also bounds the work and response size per hit.
+pub const MAX_GRAPH_DEPTH: usize = 32;
+
+/// Largest `graph.max_visited` such a request may ask for. The default is 128.
+pub const MAX_GRAPH_VISITED: usize = 4096;
+
 /// Default of [`MentisDbServiceConfig::max_body_bytes`]: 64 MiB.
 pub const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
@@ -10399,7 +10407,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         .with_parameter(ToolParameter::new("text", ToolParameterType::String).with_description("Optional lexical query text used for ranking."))
         .with_parameter(ToolParameter::new("limit", ToolParameterType::Integer).with_description("Maximum number of results to return. offset + limit may not exceed 10000."))
         .with_parameter(ToolParameter::new("offset", ToolParameterType::Integer).with_description("Result offset for paging. offset + limit may not exceed 10000."))
-        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth, max_visited, include_seeds, mode."))
+        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth (at most 32), max_visited (at most 4096), include_seeds, mode."))
         .with_parameter(ToolParameter::new("thought_types", ToolParameterType::Array).with_description("Optional list of ThoughtType names to include.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("roles", ToolParameterType::Array).with_description("Optional list of ThoughtRole names.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("tags_any", ToolParameterType::Array).with_description("Optional tags to match.").with_items(ToolParameterType::String))
@@ -10428,7 +10436,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key."))
         .with_parameter(ToolParameter::new("probes", ToolParameterType::Array).with_description("1-8 sub-questions, each one clue (at most 1000 bytes). Example for 'what retry library did the agent who fixed the WAL bug recommend': ['who fixed the WAL bug', 'retry library recommendation'].").with_items(ToolParameterType::String).required())
         .with_parameter(ToolParameter::new("limit", ToolParameterType::Integer).with_description("Hits kept per probe, 1-25. Default 5."))
-        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth, max_visited, include_seeds, mode."))
+        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth (at most 32), max_visited (at most 4096), include_seeds, mode."))
         .with_parameter(ToolParameter::new("thought_types", ToolParameterType::Array).with_description("Optional list of ThoughtType names to include.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("roles", ToolParameterType::Array).with_description("Optional list of ThoughtRole names.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("tags_any", ToolParameterType::Array).with_description("Optional tags to match.").with_items(ToolParameterType::String))
@@ -10448,7 +10456,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         .with_parameter(ToolParameter::new("text", ToolParameterType::String).with_description("Optional lexical query text."))
         .with_parameter(ToolParameter::new("limit", ToolParameterType::Integer).with_description("Maximum number of results to return. offset + limit may not exceed 10000."))
         .with_parameter(ToolParameter::new("offset", ToolParameterType::Integer).with_description("Result offset for paging. offset + limit may not exceed 10000."))
-        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth, max_visited, include_seeds, mode."))
+        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth (at most 32), max_visited (at most 4096), include_seeds, mode."))
         .with_parameter(ToolParameter::new("thought_types", ToolParameterType::Array).with_description("Optional list of ThoughtType names to include.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("roles", ToolParameterType::Array).with_description("Optional list of ThoughtRole names.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("tags_any", ToolParameterType::Array).with_description("Optional tags to match.").with_items(ToolParameterType::String))
@@ -10482,7 +10490,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         .with_parameter(ToolParameter::new("text", ToolParameterType::String).with_description("Lexical query text used to derive seed thoughts."))
         .with_parameter(ToolParameter::new("limit", ToolParameterType::Integer).with_description("Maximum number of bundles to return. offset + limit may not exceed 10000."))
         .with_parameter(ToolParameter::new("offset", ToolParameterType::Integer).with_description("Bundle offset for paging. offset + limit may not exceed 10000."))
-        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth, max_visited, include_seeds, mode."))
+        .with_parameter(ToolParameter::new("graph", ToolParameterType::Object).with_description("Optional graph expansion config object: max_depth (at most 32), max_visited (at most 4096), include_seeds, mode."))
         .with_parameter(ToolParameter::new("thought_types", ToolParameterType::Array).with_description("Optional list of ThoughtType names to include.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("roles", ToolParameterType::Array).with_description("Optional list of ThoughtRole names.").with_items(ToolParameterType::String))
         .with_parameter(ToolParameter::new("tags_any", ToolParameterType::Array).with_description("Optional tags to match.").with_items(ToolParameterType::String))
@@ -11500,6 +11508,14 @@ fn summary_candidate_response(
 fn parse_ranked_graph_request(
     graph: &RankedSearchGraphRequest,
 ) -> Result<RankedSearchGraph, Box<dyn Error + Send + Sync>> {
+    let bounded = |name: &str, value: Option<usize>, max: usize| match value {
+        Some(value) if value > max => Err(client_input_error(format!(
+            "graph.{name} is {value}, the most accepted is {max}"
+        ))),
+        _ => Ok(()),
+    };
+    bounded("max_depth", graph.max_depth, MAX_GRAPH_DEPTH)?;
+    bounded("max_visited", graph.max_visited, MAX_GRAPH_VISITED)?;
     let mut parsed = RankedSearchGraph::new();
     if let Some(max_depth) = graph.max_depth {
         parsed = parsed.with_max_depth(max_depth);

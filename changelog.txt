@@ -1,4 +1,9 @@
 UNRELEASED
+  - fix(security): graph search budgets are bounded. `graph.max_depth` and
+    `graph.max_visited` took any number, and every hit copies its path, so one request over
+    a long chain of relations cost quadratic time and memory. Over `32` / `4096` (defaults 2
+    and 128) REST and MCP now refuse with a `400` / invalid params. The library is unchanged.
+    Library: `server::{MAX_GRAPH_DEPTH, MAX_GRAPH_VISITED}`.
   - fix(search): a memory scope now narrows every other filter. `with_scope` added
     `scope:x` to `tags_any`, so asking for `scope=user` with `tags_any=[ops]` also returned
     session thoughts tagged `ops` (ranked, federated, bundles, probe, library). The scope is
