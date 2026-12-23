@@ -433,3 +433,44 @@ fn test_load_during_a_compaction_never_loses_wal_records() {
     assert_eq!(loaded.entries.len(), 6);
     assert!(!wal_exists(&path), "the compaction did run mid-load");
 }
+
+/// Regression: when records arrive while the compaction runs, it leaves a WAL
+/// that continues from the new snapshot. A load holding the old snapshot
+/// reported that WAL as corrupt ("digest chain mismatch") instead of reading
+/// again.
+#[test]
+fn test_load_during_a_compaction_that_leaves_a_wal_reads_again() {
+    let mut fixture = Fixture::new();
+    fixture.append(6);
+    let path = fixture.path.clone();
+    let mut compacted = false;
+    let loaded = VectorSidecar::load_from_path_with_hook(&path, &mut || {
+        if !compacted {
+            compacted = true;
+            compact_sidecar_snapshot(&path, &Mutex::new(()))
+                .unwrap()
+                .expect("compacted");
+            fixture.append(2);
+        }
+    })
+    .unwrap();
+    assert_eq!(loaded.entries.len(), 8);
+}
+
+/// A WAL that really is damaged is still an error.
+#[test]
+fn test_load_still_refuses_a_wal_of_another_snapshot() {
+    let mut fixture = Fixture::new();
+    fixture.append(2);
+    let mut other = Fixture::new();
+    other.append(1);
+    other.live.save_to_path(&other.path).unwrap();
+    other.append(3);
+    std::fs::copy(
+        sidecar_wal_path(&other.path),
+        sidecar_wal_path(&fixture.path),
+    )
+    .unwrap();
+    let error = VectorSidecar::load_from_path(&fixture.path).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+}

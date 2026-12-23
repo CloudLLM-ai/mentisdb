@@ -267,9 +267,9 @@ impl VectorSidecar {
     /// verified against the snapshot digest before being applied.
     ///
     /// A background compaction ([`compact_sidecar_snapshot`]) may swap the
-    /// snapshot and delete the WAL while this runs; reading the old snapshot and
-    /// then finding no WAL would silently drop every record the WAL held. The
-    /// load therefore notices that the snapshot file changed under it and reads
+    /// snapshot and delete or rewrite the WAL while this runs; reading the old
+    /// snapshot and then finding no WAL would silently drop every record the WAL
+    /// held, and a rewritten WAL would look corrupt. The load therefore notices that the snapshot file changed under it and reads
     /// again (up to three attempts).
     pub fn load_from_path(path: &Path) -> io::Result<Self> {
         Self::load_from_path_with_hook(path, &mut || {})
@@ -288,10 +288,12 @@ impl VectorSidecar {
             let before = file_stamp(path)?;
             let mut sidecar = Self::read_snapshot(path)?;
             after_snapshot();
-            replay_sidecar_wal(&mut sidecar, &sidecar_wal_path(path))?;
+            // An error counts only when the snapshot stood still: the old
+            // snapshot does not chain into the WAL a compaction leaves.
+            let replayed = replay_sidecar_wal(&mut sidecar, &sidecar_wal_path(path));
             let settled = file_stamp(path).is_ok_and(|after| after == before);
             if settled || attempt == ATTEMPTS {
-                return Ok(sidecar);
+                return replayed.map(|()| sidecar);
             }
             attempt += 1;
         }
