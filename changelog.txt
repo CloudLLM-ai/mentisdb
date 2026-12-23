@@ -1,4 +1,7 @@
 UNRELEASED
+  - fix(search): a memory scope also holds for replacements found on another chain. Ranked
+    search on a branch, probe and federated search returned the newer thought that supersedes
+    a hit even when it was outside the asked scope.
   - feat(dashboard): "Above" button (key V) in the 3D memory view looks straight down on the
     chain with every lane on screen. Dragging then moves the view like a map and the wheel
     zooms at the pointer; press it again, or orbit with a right or Shift drag, to leave.

@@ -4396,6 +4396,7 @@ impl MentisDbService {
         searched: &[String],
         hits: &[(String, Uuid, String)],
         include_invalidated: bool,
+        scope: Option<MemoryScope>,
     ) -> Vec<CrossAction> {
         if searched.len() < 2 || hits.is_empty() {
             return hits.iter().map(|_| CrossAction::Keep).collect();
@@ -4416,6 +4417,11 @@ impl MentisDbService {
                 let Some(successor) = found.successor else {
                     continue;
                 };
+                // A replacement takes the hit's place, so it has to be in the
+                // asked memory scope as well.
+                if !include_invalidated && !thought_in_scope(successor.thought, scope) {
+                    continue;
+                }
                 let rank = (successor.thought.timestamp, successor.thought.index);
                 if slot.successor.as_ref().is_none_or(|(best, _)| rank > *best) {
                     slot.successor = Some((
@@ -4977,7 +4983,12 @@ impl MentisDbService {
                 })
                 .collect();
             let actions = self
-                .cross_lineage(&chain_keys_to_search, &keys, include_invalidated)
+                .cross_lineage(
+                    &chain_keys_to_search,
+                    &keys,
+                    include_invalidated,
+                    requested_scope(request.scope.as_deref())?,
+                )
                 .await;
             let mut present: BTreeSet<Uuid> = keys.iter().map(|(_, id, _)| *id).collect();
             let mut resolved: Vec<(String, RankedSearchHitOwned)> =
@@ -5411,6 +5422,7 @@ impl MentisDbService {
                     &searched,
                     &keys,
                     request.include_invalidated.unwrap_or(false),
+                    requested_scope(request.scope.as_deref())?,
                 )
                 .await;
             let all_hits: Vec<_> = all_hits
@@ -11743,6 +11755,17 @@ fn parse_storage_adapter_kind(
         .map_err(client_input_error)
 }
 
+/// Whether `thought` is in the asked memory scope; every thought is when no
+/// scope was asked for.
+fn thought_in_scope(thought: &Thought, scope: Option<MemoryScope>) -> bool {
+    scope.is_none_or(|scope| {
+        thought
+            .tags
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case(scope.as_tag()))
+    })
+}
+
 /// The memory scope a request names; `None` when it names none (absent or
 /// blank). An unknown name is the caller's error: ignoring it would answer a
 /// narrower question with everything.
@@ -12213,7 +12236,12 @@ mod cross_lineage_lock_order_tests {
         let hits = vec![("x".to_string(), Uuid::new_v4(), "a".to_string())];
         let search_a = tokio::spawn({
             let service = Arc::clone(&service);
-            async move { service.cross_lineage(&searched, &hits, false).await.len() }
+            async move {
+                service
+                    .cross_lineage(&searched, &hits, false, None)
+                    .await
+                    .len()
+            }
         });
         for _ in 0..8 {
             tokio::task::yield_now().await;
