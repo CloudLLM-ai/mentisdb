@@ -16,7 +16,7 @@
 - **Total connection limit and idle timeout.** `MENTISDB_MAX_CONNECTIONS_PER_PEER` is per peer: many
   addresses together can still use up file descriptors, and an idle connection is never timed out.
 - **Test coverage to 90%.** CI reports functions, branches, regions and lines in every job summary
-  (about 74/64/72/74% on 2026-11-08) and gates on floors that only ratchet up. The biggest gaps
+  (about 76/67/75/77% on 2026-12-23) and gates on floors that only ratchet up. The biggest gaps
   (uncovered regions, README Coverage section): `src/dashboard.rs` (2,524, 9.5% covered),
   `src/bin/mentisdb.rs` (2,083, 14.7%), `src/lib.rs` (1,878, 78.8%), `src/tui.rs` (1,165, 2.2%),
   `src/server.rs` (1,070, 85.0%), `src/search/lemmas.rs` (291, 52.2%), and `src/cli/{mod,wizard,setup,args}.rs`

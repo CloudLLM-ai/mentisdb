@@ -14,10 +14,10 @@ SWEEP := $(shell command -v cargo-sweep >/dev/null 2>&1 && echo cargo sweep)
 # what the gate enforces: the measured value rounded down. Floors only go up, never down.
 COVERAGE_NIGHTLY=nightly-2026-10-01
 COVERAGE_GOAL=90
-COVERAGE_FLOOR_FUNCTIONS=73
-COVERAGE_FLOOR_BRANCHES=64
-COVERAGE_FLOOR_REGIONS=72
-COVERAGE_FLOOR_LINES=74
+COVERAGE_FLOOR_FUNCTIONS=75
+COVERAGE_FLOOR_BRANCHES=67
+COVERAGE_FLOOR_REGIONS=74
+COVERAGE_FLOOR_LINES=77
 COVERAGE_DIR=target/coverage
 
 # ----------------------------------------------------------------------------------------------------------------------
