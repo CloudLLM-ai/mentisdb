@@ -133,7 +133,9 @@ jobs:
             target: aarch64-apple-darwin
             binary: mentisdb
             artifact: mentisdb-macos-arm64
-          - os: macos-latest
+          # An Intel runner: `macos-latest` is the arm64 pool, which left this
+          # job without a runner whenever it was short of capacity.
+          - os: macos-26-intel
             target: x86_64-apple-darwin
             binary: mentisdb
             artifact: mentisdb-macos-x86_64
