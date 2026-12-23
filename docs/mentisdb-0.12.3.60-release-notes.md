@@ -1,6 +1,7 @@
 # MentisDB 0.12.3.60 (Hotfix: settings that survive a restart, filters that filter)
 
-**Date:** November 17, 2026
+**Date:** November 17, 2026. This version was never published on its own; its changes were released in
+[0.13.0.61](mentisdb-0.13.0.61-release-notes.md).
 
 A hotfix on top of [0.12.2.59](mentisdb-0.12.2.59-release-notes.md), from the independent
 reviews of that release. **Upgrade recommended**, especially if you change settings from the
@@ -93,7 +94,7 @@ file was already dropping your settings.
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.12.3.60`.
+Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.13.0.61`.
 There is no data migration.
 
 - **Restart the daemon.** If it exits with code 2, see [What to check](#security).
@@ -126,4 +127,4 @@ rerank, and identical LoCoMo results; append latency is unchanged. Details:
 | LongMemEval | default R@5 | 69.8 | 69.8 |
 | LongMemEval | rerank R@5 | 70.2 | 70.2 |
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.12.3.60/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.13.0.61/changelog.txt)
