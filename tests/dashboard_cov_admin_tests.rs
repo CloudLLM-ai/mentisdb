@@ -30,6 +30,10 @@ use tower::util::ServiceExt;
 const SETTINGS: &str = "/dashboard/api/settings";
 const TOKENS: &str = "/dashboard/api/bearer-tokens";
 
+/// Held by the test that saves settings and by the one that checks a refused
+/// save changed nothing: tests of one binary share the process environment.
+static SETTINGS_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn seed(dir: &std::path::Path) {
     seed_chain(dir, "source", &[("astro", ThoughtType::Summary, "hello")]);
 }
@@ -37,6 +41,7 @@ fn seed(dir: &std::path::Path) {
 /// A rejected save changes neither the process environment nor the `.env` file.
 #[tokio::test]
 async fn invalid_settings_are_refused_and_nothing_is_saved() {
+    let _env = SETTINGS_ENV.lock().await;
     let fx = protected_with(seed);
     let bad = [
         ("NOT_A_SETTING", "x"),
@@ -80,6 +85,7 @@ async fn invalid_settings_are_refused_and_nothing_is_saved() {
 /// The only test in this binary that changes the process environment.
 #[tokio::test]
 async fn saving_settings_persists_hot_reloads_and_reports_restart() {
+    let _env = SETTINGS_ENV.lock().await;
     let fx = protected_with(seed);
     let save = |settings: Value| {
         let fx = &fx;
