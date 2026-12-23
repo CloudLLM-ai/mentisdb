@@ -2979,6 +2979,25 @@ async fn api_delete_agent_key(
 
 // ── API: skills ───────────────────────────────────────────────────────────────
 
+/// Whether this dashboard may show or change the skill `skill_id`: a skill
+/// private to a chain (`<chain>/<name>`) needs a PIN, like a private chain.
+/// Global skills are open either way.
+fn operator_may_use_skill(state: &DashboardState, skill_id: &str) -> bool {
+    state.dashboard_pin.is_some() || mentisdb::skill_chain_scope(skill_id).is_none()
+}
+
+/// Gate for the routes that name one skill: a hidden skill answers exactly like
+/// one that does not exist.
+fn require_usable_skill(
+    state: &DashboardState,
+    skill_id: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if operator_may_use_skill(state, skill_id) {
+        return Ok(());
+    }
+    Err(skill_read_error(std::io::ErrorKind::NotFound.into()))
+}
+
 async fn refresh_skill_registry(state: &DashboardState) -> Result<(), (StatusCode, Json<Value>)> {
     let mut registry = state.skills.write().await;
     registry
@@ -2989,13 +3008,18 @@ async fn refresh_skill_registry(state: &DashboardState) -> Result<(), (StatusCod
 
 /// `GET /dashboard/api/skills`
 ///
-/// Returns a summary list of all registered skills.
+/// Returns a summary list of all registered skills. Without a PIN, skills
+/// private to a chain are left out, and every route naming one answers `404`.
 async fn api_skills(
     State(state): State<DashboardState>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     refresh_skill_registry(&state).await?;
     let skills = state.skills.read().await;
-    let list = skills.list_skills();
+    let list: Vec<_> = skills
+        .list_skills()
+        .into_iter()
+        .filter(|skill| operator_may_use_skill(&state, &skill.skill_id))
+        .collect();
     Ok(Json(serde_json::to_value(list).map_err(internal_error)?))
 }
 
@@ -3013,7 +3037,7 @@ async fn api_get_skill(
     let summary = skills
         .list_skills()
         .into_iter()
-        .find(|s| s.skill_id == skill_id)
+        .find(|s| s.skill_id == skill_id && operator_may_use_skill(&state, &skill_id))
         .ok_or_else(|| not_found(format!("skill '{skill_id}' not found")))?;
 
     let version_id = match params.version.as_deref() {
@@ -3044,6 +3068,7 @@ async fn api_skill_versions(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     refresh_skill_registry(&state).await?;
     let skills = state.skills.read().await;
+    require_usable_skill(&state, &skill_id)?;
     let versions = skills.skill_versions(&skill_id).map_err(skill_read_error)?;
     Ok(Json(
         serde_json::to_value(versions).map_err(internal_error)?,
@@ -3078,6 +3103,8 @@ async fn api_skill_diff(
     let from_id = parse_version_id(params.from.as_deref())?;
     let to_id = parse_version_id(params.to.as_deref())?;
 
+    require_usable_skill(&state, &skill_id)?;
+
     let old_content = skills
         .read_skill(&skill_id, from_id, SkillFormat::Markdown)
         .map_err(skill_read_error)?;
@@ -3105,6 +3132,7 @@ async fn api_revoke_skill(
     Json(body): Json<SkillStatusBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     refresh_skill_registry(&state).await?;
+    require_usable_skill(&state, &skill_id)?;
     let mut skills = state.skills.write().await;
     let summary = skills
         .revoke_skill(&skill_id, body.reason.as_deref())
@@ -3121,6 +3149,7 @@ async fn api_deprecate_skill(
     Json(body): Json<SkillStatusBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     refresh_skill_registry(&state).await?;
+    require_usable_skill(&state, &skill_id)?;
     let mut skills = state.skills.write().await;
     let summary = skills
         .deprecate_skill(&skill_id, body.reason.as_deref())
@@ -3137,6 +3166,7 @@ async fn api_delete_skill(
     Path(skill_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     refresh_skill_registry(&state).await?;
+    require_usable_skill(&state, &skill_id)?;
     let mut skills = state.skills.write().await;
     let summary = skills.delete_skill(&skill_id).map_err(skill_read_error)?;
     Ok(Json(serde_json::to_value(summary).map_err(internal_error)?))

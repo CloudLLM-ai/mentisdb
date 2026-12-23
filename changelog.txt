@@ -1,4 +1,7 @@
 UNRELEASED
+  - fix(security): a dashboard without a PIN showed, revoked and deleted skills private to a
+    chain (`<chain>/<name>`). It now leaves them out of the list and answers `404` for them,
+    as for a missing skill. With a PIN nothing changes, and global skills are unaffected.
   - fix(dashboard): client mistakes are no longer reported as server errors, and no longer
     create data. Revoking, activating or patching an unknown agent id created a new agent
     record (a typo left a phantom revoked agent); it is now `404`. Unknown skills (versions,
