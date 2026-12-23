@@ -8,6 +8,8 @@
 export const FOV = 36;
 const MIN_ZOOM = 5;
 const MIN_PITCH = 0.05, MAX_PITCH = 1.5;
+/** Straight down, short of the vertical where the camera would lose its up direction. */
+const ABOVE_PITCH = 1.555;
 const HALF_TAN = Math.tan((FOV * Math.PI) / 360);
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
@@ -25,6 +27,11 @@ export class OrbitCamera {
     this.reach = 150;
     this.flight = null;
     this.instant = false;
+    /** Looking straight down: every view keeps that direction until `orbit` or `setAbove(false)`. */
+    this.above = false;
+    this.before = null;
+    /** Shares of the screen height that bars cover at the top and the bottom. */
+    this.inset = { top: 0, bottom: 0 };
   }
 
   /** Real distance to the target and the compression of X for a zoom value. */
@@ -50,15 +57,32 @@ export class OrbitCamera {
   }
 
   setBounds(x1, depth) {
-    this.reach = clamp(depth * 1.8, 60, 150);
     Object.assign(this.bounds, { x0: 0, x1, z0: -depth / 2, z1: depth / 2, maxZoom: 1e9 });
-    this.bounds.maxZoom = Math.max(this.zoomFor(x1 * 2 + 30), 90);
+    this.reach = this.reachGoal();
+    this.bounds.maxZoom = Math.max(this.zoomFor(x1 * 2 + 30), 90, this.lanesReach());
+  }
+
+  /** Distance from which all lanes fit between the bars, seen from above. */
+  lanesReach() {
+    const { z0, z1 } = this.bounds, clear = Math.max(0.4, 1 - this.inset.top - this.inset.bottom);
+    return Math.max(60, (z1 - z0 + 6) / (2 * HALF_TAN * clear));
+  }
+
+  reachGoal() {
+    return this.above ? this.lanesReach() : clamp((this.bounds.z1 - this.bounds.z0) * 1.8, 60, 150);
+  }
+
+  /** All lanes from above, in the middle of the space between the bars. */
+  lanesView(zoom = this.now.zoom) {
+    const reach = this.lanesReach();
+    return { y: 2, z: (this.inset.bottom - this.inset.top) * HALF_TAN * reach, zoom: Math.max(zoom, reach) };
   }
 
   constrain(state) {
     const b = this.bounds;
     state.zoom = clamp(state.zoom, MIN_ZOOM, b.maxZoom);
-    state.pitch = clamp(state.pitch, MIN_PITCH, MAX_PITCH);
+    state.pitch = this.above ? ABOVE_PITCH : clamp(state.pitch, MIN_PITCH, MAX_PITCH);
+    if (this.above) state.yaw = 0;
     state.x = clamp(state.x, b.x0 - 4, b.x1 + 4);
     state.z = clamp(state.z, b.z0 - 6, b.z1 + 6);
     state.y = clamp(state.y, -30, 16);
@@ -67,6 +91,7 @@ export class OrbitCamera {
 
   jump(view) {
     this.flight = null;
+    this.reach = this.reachGoal();
     this.constrain(Object.assign(this.goal, view));
     Object.assign(this.now, this.goal);
   }
@@ -85,13 +110,28 @@ export class OrbitCamera {
     Object.assign(this.goal, to);
   }
 
+  /**
+   * Look straight down with every lane on screen, or go back to the direction
+   * from before. Returns the view to fly to.
+   */
+  setAbove(on) {
+    const { now } = this;
+    // Whole turns would otherwise be unwound on the way.
+    now.yaw = Math.atan2(Math.sin(now.yaw), Math.cos(now.yaw));
+    if (on && !this.above) this.before = { yaw: now.yaw, pitch: Math.min(this.goal.pitch, 0.9) };
+    this.above = on;
+    return on ? this.lanesView() : { ...this.before };
+  }
+
   /** Stop a flight where it is, so the user's hand always wins. */
   grab() {
     if (this.flight) { this.flight = null; Object.assign(this.goal, this.now); }
   }
 
+  /** Turn around the target; this also ends the view from above. */
   orbit(dx, dy) {
     this.grab();
+    this.above = false;
     this.goal.yaw -= dx * 0.0052;
     this.goal.pitch += dy * 0.0046;
     this.constrain(this.goal);
@@ -109,19 +149,23 @@ export class OrbitCamera {
     this.constrain(goal);
   }
 
-  /** Zoom by `factor`, keeping layout position `x` (under the pointer) in place. */
-  zoomBy(factor, x = this.goal.x) {
+  /** Zoom by `factor`, keeping layout position `x` (under the pointer) in place, and from above `z` too. */
+  zoomBy(factor, x = this.goal.x, z = this.goal.z) {
     this.grab();
     const before = this.goal.zoom;
     this.goal.zoom *= factor;
     this.constrain(this.goal);
     this.goal.x = x + (this.goal.x - x) * (this.goal.zoom / before);
+    if (this.above) this.goal.z = z + (this.goal.z - z) * (this.split(this.goal.zoom).distance / this.split(before).distance);
     this.constrain(this.goal);
   }
 
   /** Advance by `dt` seconds; true while anything still moves. */
   update(dt) {
     const { now, goal } = this;
+    // The two directions have their own reach; change over without a jump.
+    const more = this.reachGoal() - this.reach, turning = Math.abs(more) > 0.01;
+    this.reach = turning && !this.instant ? this.reach + more * (1 - Math.exp(-dt * 7)) : this.reachGoal();
     if (this.flight) {
       const f = this.flight;
       f.at = Math.min(1, f.at + dt / f.duration);
@@ -133,7 +177,7 @@ export class OrbitCamera {
       return true;
     }
     const k = this.instant ? 1 : 1 - Math.exp(-dt * 13);
-    let moving = false;
+    let moving = turning;
     for (const key of KEYS) {
       const delta = goal[key] - now[key];
       const small = key === 'x' ? now.zoom * 2e-5 : key === 'zoom' ? now.zoom * 1e-4 : 1e-4;

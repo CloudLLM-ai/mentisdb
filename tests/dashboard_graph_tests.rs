@@ -670,6 +670,40 @@ fn window_plans_time_gaps_and_ticks() {
 }
 
 #[test]
+fn camera_looks_from_above_until_it_is_turned() {
+    let Some(out) = run_js(
+        "const c = new camera.OrbitCamera(); c.inset = { top: 0.1, bottom: 0.2 }; c.setBounds(5000, 60);
+         const tilted0 = c.reach;
+         c.jump({ x: 1000, z: 10, zoom: 40, yaw: 2 * Math.PI + 0.4, pitch: 0.5 });
+         c.flyTo(c.setAbove(true)); while (c.update(1 / 60));
+         const down = { ...c.now }, high = 2 * Math.tan(camera.FOV * Math.PI / 360) * c.reach;
+         const at = z => 0.5 + (z - down.z) / high, lanes = at(-30) > 0.1 && at(30) < 0.8 && at(30) - at(-30) > 0.6;
+         c.flyTo({ x: 1200, pitch: 0.6, yaw: -0.3 }); while (c.update(1 / 60));
+         const kept = c.now.pitch === down.pitch && c.now.yaw === 0;
+         c.pan(-100, 0, 800); const right = c.goal.x > 1200 && Math.abs(c.goal.z - c.now.z) < 1e-9;
+         c.jump({ x: 1200, z: 0 }); c.pan(0, -100, 800); const front = c.goal.z > 0 && Math.abs(c.goal.x - 1200) < 1e-9;
+         c.jump({ x: 1200, z: 0, zoom: 100 }); c.zoomBy(0.5, 1210, 20); const zoomed = [c.goal.x, c.goal.z];
+         c.flyTo(c.setAbove(false)); while (c.update(1 / 60)); const back = [c.now.yaw, c.now.pitch], restored = c.reach === tilted0;
+         c.setAbove(true); c.orbit(0, -50);
+         return { down, reach: c.lanesReach(), lanes, restored, kept, right, front, zoomed, back, above: c.above, tilted: c.goal.pitch < 1.5 };",
+    ) else {
+        return;
+    };
+    let down = &out["down"];
+    let pitch = down["pitch"].as_f64().unwrap();
+    assert!((1.55..1.5708).contains(&pitch), "{pitch}");
+    assert_eq!((&down["yaw"], &down["x"]), (&json!(0), &json!(1000)));
+    assert_eq!(down["zoom"], out["reach"]);
+    for key in ["lanes", "restored", "kept", "right", "front", "tilted"] {
+        assert_eq!(out[key], true, "{key}: {out}");
+    }
+    assert_eq!(out["zoomed"], json!([1205, 10]), "both axes stay put");
+    let back = |n: usize| out["back"][n].as_f64().unwrap();
+    assert!((back(0) - 0.4).abs() < 1e-6 && (back(1) - 0.5).abs() < 1e-6);
+    assert_eq!(out["above"], false, "orbiting leaves the view from above");
+}
+
+#[test]
 fn camera_zooms_at_the_pointer_and_compresses_long_chains() {
     let Some(out) = run_js(
         "const c = new camera.OrbitCamera(); c.setBounds(125000, 80);

@@ -109,6 +109,7 @@ class GraphView {
     d.filter = button('Filter', 'Choose types, relations and agents', () => this.togglePopover('filters'), { 'aria-expanded': 'false' });
     d.order = button('Order', 'Even spacing by chain order (T)', () => this.setMode('order'), { 'aria-pressed': 'true' });
     d.clock = button('Time', 'Spacing by time, long pauses compressed (T)', () => this.setMode('time'), { 'aria-pressed': 'false' });
+    d.above = button('Above', 'Look straight down; dragging then moves along the chain (V)', () => this.setAbove(!this.orbit.above), { 'aria-pressed': 'false' });
     d.help = button('?', 'Keyboard and mouse help', () => this.togglePopover('help'), { 'aria-expanded': 'false' });
     d.bar = el('div', { class: 'g3d-bar' },
       el('a', { class: 'g3d-btn', href: `#chains/${encodeURIComponent(this.chainKey)}`, title: 'Back to the thought list', text: '← List' }),
@@ -116,7 +117,7 @@ class GraphView {
       el('span', { class: 'g3d-space' }),
       el('div', { class: 'g3d-searchbox', role: 'search' }, d.search, d.hits, d.previous, d.next),
       d.filter, el('div', { class: 'g3d-segment', role: 'group', 'aria-label': 'Spacing' }, d.order, d.clock),
-      button('Fit', 'Show the whole chain (F)', () => this.fit()), d.help);
+      d.above, button('Fit', 'Show the whole chain (F)', () => this.fit()), d.help);
     d.filters = el('div', { class: 'g3d-popover g3d-filters', hidden: true, role: 'dialog', 'aria-label': 'Filters' });
     d.helpBox = el('div', { class: 'g3d-popover g3d-help', hidden: true, role: 'dialog', 'aria-label': 'Help' }, ...this.helpRows());
     d.panel = el('aside', { class: 'g3d-panel', hidden: true, 'aria-label': 'Selected thought' });
@@ -144,11 +145,11 @@ class GraphView {
       el('h3', { text: 'Reading the scene' }),
       el('p', { text: 'Left to right is chain order, oldest to newest. Each lane in depth is one thought type. Height is importance. The chain through the blocks is the hash chain; arcs are references and relations, and light runs along them toward the older thought. Hatched, empty blocks were superseded.' }),
       el('h3', { text: 'Mouse and touch' }),
-      row('Drag', 'orbit'), row('Right or Shift drag', 'pan (two fingers on touch)'), row('Wheel, pinch', 'zoom at the pointer'),
+      row('Drag', 'orbit; from above, move'), row('Right or Shift drag', 'move (two fingers on touch); from above, orbit'), row('Wheel, pinch', 'zoom at the pointer'),
       row('Sideways wheel', 'travel along the chain'), row('Click', 'select and trace its links back'), row('Double click', 'fly close'),
       el('h3', { text: 'Keyboard' }),
       row('← →', 'previous, next thought'), row('↑ ↓', 'follow a link back, forward'), row('Shift + arrows', 'orbit'), row('A D W S', 'move'),
-      row('+ −', 'zoom'), row('Home End', 'genesis, head'), row('F', 'whole chain'), row('T', 'order or time spacing'),
+      row('+ −', 'zoom'), row('Home End', 'genesis, head'), row('F', 'whole chain'), row('V', 'from above, and back'), row('T', 'order or time spacing'),
       row('[ ]', 'fewer, more ancestry steps'), row('Enter', 'open the thought'), row('/', 'search'), row('Esc', 'clear'),
     ];
   }
@@ -262,7 +263,8 @@ class GraphView {
   }
 
   applyBounds() {
-    const last = this.model.count - 1;
+    const last = this.model.count - 1, { bar, timeline, stage } = this.dom, h = stage.clientHeight || 1;
+    this.orbit.inset = { top: (bar.offsetTop + bar.offsetHeight) / h, bottom: (h - timeline.offsetTop) / h };
     this.orbit.setBounds(this.scene.layoutX(last), this.layout.depth);
   }
 
@@ -270,7 +272,8 @@ class GraphView {
   homeView() {
     const end = this.scene.layoutX(this.model.count - 1);
     const width = Math.min(end + 12, 170);
-    return { x: end - width * 0.42 + 4, y: this.orbit.reach < 100 ? 5 : 2, z: this.layout.depth * 0.09, zoom: Math.max(26, this.orbit.zoomFor(width) * 0.8), yaw: -0.3, pitch: 0.5 };
+    const view = { x: end - width * 0.42 + 4, y: this.orbit.reach < 100 ? 5 : 2, z: this.layout.depth * 0.09, zoom: Math.max(26, this.orbit.zoomFor(width) * 0.8), yaw: -0.3, pitch: 0.5 };
+    return this.orbit.above ? { ...view, ...this.orbit.lanesView(view.zoom) } : view;
   }
 
   /**
@@ -286,9 +289,27 @@ class GraphView {
   fit() {
     this.fly(() => {
       const end = this.scene.layoutX(this.model.count - 1), pitch = 0.62;
-      return { x: end / 2, y: 2, z: 0, zoom: this.orbit.zoomToFit(end * 1.06 + 12, pitch), yaw: 0, pitch };
+      const width = end * 1.06 + 12, zoom = this.orbit.above ? this.orbit.zoomFor(width) : this.orbit.zoomToFit(width, pitch);
+      return { x: end / 2, y: 2, z: 0, yaw: 0, pitch, ...(this.orbit.above ? this.orbit.lanesView(zoom) : { zoom }) };
     });
   }
+
+  /** Look straight down on the chain, or return to the direction from before. */
+  setAbove(on) {
+    if (!this.model || on === this.orbit.above) return;
+    const view = this.orbit.setAbove(on);
+    this.showAbove();
+    this.fly(() => view);
+    this.input();
+  }
+
+  /** Orbiting leaves the view from above, so the button follows the camera. */
+  turn(dx, dy) {
+    this.orbit.orbit(dx, dy);
+    this.showAbove();
+  }
+
+  showAbove() { this.dom.above.setAttribute('aria-pressed', this.orbit.above); }
 
   goEnd(side) {
     const { from, count, total } = this.model;
@@ -331,7 +352,9 @@ class GraphView {
       stage.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, local(e));
       const [x, y] = local(e);
-      drag = { x, y, moved: 0, pan: e.button === 2 || e.button === 1 || e.shiftKey, button: e.button };
+      // From above, a plain drag moves the map and the other one orbits.
+      const other = e.button === 2 || e.button === 1 || e.shiftKey;
+      drag = { x, y, moved: 0, pan: other !== this.orbit.above, button: e.button };
       if (touches.size === 2) pinch = this.pinchOf(touches);
       this.closePopovers();
       this.input();
@@ -345,7 +368,7 @@ class GraphView {
       if (touches.size >= 2 && pinch) {
         const now = this.pinchOf(touches);
         this.orbit.pan(now.x - pinch.x, now.y - pinch.y, this.scene.size.height);
-        this.orbit.zoomBy(pinch.spread / Math.max(1, now.spread), this.anchor(now.x, now.y));
+        this.orbit.zoomBy(pinch.spread / Math.max(1, now.spread), ...this.anchor(now.x, now.y));
         pinch = now;
         drag.moved = 99;
       } else if (drag) {
@@ -354,7 +377,7 @@ class GraphView {
         if (drag.moved > 5) {
           this.setHover(null);
           stage.classList.add('g3d-dragging');
-          if (drag.pan) this.orbit.pan(dx, dy, this.scene.size.height); else this.orbit.orbit(dx, dy);
+          if (drag.pan) this.orbit.pan(dx, dy, this.scene.size.height); else this.turn(dx, dy);
         }
         drag.x = x; drag.y = y;
       }
@@ -392,7 +415,7 @@ class GraphView {
       } else {
         const [x, y] = local(e);
         const factor = Math.exp(Math.max(-0.5, Math.min(0.5, dy * (e.ctrlKey ? 0.011 : 0.0019))));
-        this.orbit.zoomBy(factor, this.anchor(x, y));
+        this.orbit.zoomBy(factor, ...this.anchor(x, y));
       }
       this.input();
     }, { passive: false });
@@ -449,10 +472,10 @@ class GraphView {
     return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, spread: Math.hypot(a[0] - b[0], a[1] - b[1]) };
   }
 
-  /** Layout X under the pointer, limited to what is reasonably near the target. */
+  /** Layout position under the pointer, X limited to what is reasonably near the target. */
   anchor(x, y) {
-    const at = this.scene.layoutXAt(x, y), { now } = this.orbit, reach = this.orbit.visibleWidth();
-    return at === null ? now.x : Math.max(now.x - reach, Math.min(now.x + reach, at));
+    const at = this.scene.layoutAt(x, y), { now } = this.orbit, reach = this.orbit.visibleWidth();
+    return at === null ? [now.x, now.z] : [Math.max(now.x - reach, Math.min(now.x + reach, at[0])), at[1]];
   }
 
   key(e) {
@@ -465,7 +488,7 @@ class GraphView {
     const { orbit } = this;
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     const move = { a: [1, 0], d: [-1, 0], w: [0, 1], s: [0, -1] }[e.key.toLowerCase()];
-    if (arrow && e.shiftKey) orbit.orbit(arrow[0] * -46, arrow[1] * -40);
+    if (arrow && e.shiftKey) this.turn(arrow[0] * -46, arrow[1] * -40);
     else if (arrow && inTrack) { orbit.grab(); orbit.goal.x += (arrow[0] - arrow[1]) * orbit.visibleWidth() * 0.2; orbit.constrain(orbit.goal); }
     else if (arrow && arrow[0]) this.walkChain(arrow[0]);
     else if (arrow) this.walkLinks(arrow[1]);
@@ -475,6 +498,7 @@ class GraphView {
     else if (e.key === 'Home') this.goEnd(-1);
     else if (e.key === 'End') this.goEnd(1);
     else if (e.key === 'f' || e.key === 'F') this.fit();
+    else if (e.key === 'v' || e.key === 'V') this.setAbove(!orbit.above);
     else if (e.key === 't' || e.key === 'T') this.setMode(this.mode === 'order' ? 'time' : 'order');
     else if (e.key === '[') this.stepDepth(-1);
     else if (e.key === ']') this.stepDepth(1);
@@ -647,12 +671,19 @@ class GraphView {
     const span = at.x - left;
     // Keep the user's zoom when it already suits; never pull back over a long trail.
     const wanted = this.orbit.zoomFor(Math.min(190, Math.max(34, span * 1.7 + 14))) * 0.8;
-    const zoom = near && now.zoom < 120 ? Math.min(now.zoom, Math.max(wanted, 30)) : Math.max(30, wanted);
+    const keep = near && this.orbit.above && now.zoom <= this.orbit.reach;
+    const zoom = keep ? now.zoom : near && now.zoom < 120 ? Math.min(now.zoom, Math.max(wanted, 30)) : Math.max(30, wanted);
     const width = this.orbit.visibleWidth({ zoom });
     const beside = this.scene.size.width > 760, panel = beside ? 0.14 : 0;
     // The panel is at the side, or below on a narrow screen.
     const drop = beside ? 0 : this.orbit.split(zoom).distance * 0.13;
     const back = Math.min(span * 0.5, width * 0.26);
+    if (this.orbit.above) {
+      // Like a map: move across the lanes only as far as the thought needs.
+      const room = beside ? (width / this.orbit.aspect) * this.orbit.split(zoom).xScale * 0.28 : 0;
+      const z = Math.max(at.z + drop - room, Math.min(at.z + drop + room, now.z));
+      return { x: at.x - back + width * panel, y: 2, z, zoom };
+    }
     return { x: at.x - back + width * panel * Math.cos(now.yaw), y: at.y * 0.6 - drop, z: at.z * 0.55, zoom, pitch: Math.min(Math.max(now.pitch, 0.3), 0.85) };
   }
 
@@ -730,7 +761,7 @@ class GraphView {
     // Show where the match sits without starting a trace over the others.
     if (this.selected !== null) this.select(null);
     const i = hits.list[hits.at];
-    this.fly(() => ({ ...this.focusOf(i), z: this.layout.z[i] * 0.5, zoom: Math.min(this.orbit.now.zoom, 70) }));
+    this.fly(() => ({ ...this.focusOf(i), z: this.orbit.above ? this.layout.z[i] : this.layout.z[i] * 0.5, zoom: Math.min(this.orbit.now.zoom, 70) }));
     this.scene.u.uHover.value.set(i, -1);
     this.dom.live.textContent = `Match ${hits.at + 1}: ${this.model.labels[i]}`;
     this.callout = i;

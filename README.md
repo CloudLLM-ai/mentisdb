@@ -1864,7 +1864,8 @@ Dashboard capabilities:
 - grouped context bundles for seed-anchored supporting search context
 - 3D memory view of a chain (*3D view* on its page, or `/dashboard#graph/<chain>`): blocks from oldest to newest, one
   lane in depth per thought type, height by importance, the hash chain between them and arcs for refs and relations.
-  Select a thought to light up what it links back to and read it; filter, search, or space the blocks by time. Up to
+  Select a thought to light up what it links back to and read it; filter, search, or space the blocks by time. *Above* (`V`)
+  looks straight down, and dragging moves around like a map. Up to
   50,000 thoughts load at once, longer chains by range. Needs WebGL 2; everything is embedded in the binary
 - ranked result inspection in the thought modal, including score breakdowns, matched terms, graph distance, relation kinds, and bundle support preview
 - per-chain vector sidecar inspection plus enable/disable, sync, and rebuild controls

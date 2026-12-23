@@ -362,13 +362,13 @@ export class MemoryScene {
     return { x: (p.x * 0.5 + 0.5) * this.size.width, y: (0.5 - p.y * 0.5) * this.size.height };
   }
 
-  /** Layout X under a point of the screen, on the plane through the target height. */
-  layoutXAt(px, py, height = 2) {
+  /** Layout position `[x, z]` under a point of the screen, on the plane through the target height. */
+  layoutAt(px, py, height = 2) {
     const ray = new THREE.Vector3((px / this.size.width) * 2 - 1, 1 - (py / this.size.height) * 2, 0.5)
       .unproject(this.camera).sub(this.camera.position).normalize();
     const t = (height - this.camera.position.y) / ray.y;
     if (!(t > 0) || t > 3000) return null;
-    return (this.camera.position.x + ray.x * t) / this.u.uXs.value + this.origin.x;
+    return [(this.camera.position.x + ray.x * t) / this.u.uXs.value + this.origin.x, this.camera.position.z + ray.z * t];
   }
 
   /** Aim the camera and update everything that depends on it. `nearest` is the thought at the target. */

@@ -1,4 +1,7 @@
 UNRELEASED
+  - feat(dashboard): "Above" button (key V) in the 3D memory view looks straight down on the
+    chain with every lane on screen. Dragging then moves the view like a map and the wheel
+    zooms at the pointer; press it again, or orbit with a right or Shift drag, to leave.
   - feat(security): a short dashboard PIN can no longer be guessed by patience. Browsers that
     signed in before are remembered (`mentisdb_device` cookie) and keep their own allowance;
     with a PIN under 12 characters everybody else gets 100 wrong guesses in total, across
