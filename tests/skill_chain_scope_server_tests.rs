@@ -421,6 +421,9 @@ async fn test_a_new_version_named_by_full_id_stays_in_its_chain() {
         json!({"skill_id": id, "chain_key": "alpha", "scope": "global"}),
         json!({"skill_id": id, "chain_key": "beta"}),
         json!({"skill_id": "alpha/no-such-skill", "chain_key": "beta"}),
+        json!({"skill_id": "alpha /family-rules", "chain_key": "beta"}),
+        json!({"skill_id": "alpha\t/family-rules", "chain_key": "beta"}),
+        json!({"skill_id": "gone/family-rules", "chain_key": "beta"}),
     ] {
         let (status, body) = upload(&app, &fx.global, "Family Rules", extra).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -466,7 +469,12 @@ async fn test_a_private_chains_skills_need_more_than_its_name() {
     const SEED: [u8; 32] = [7; 32];
 
     let fx = fixture();
-    for (chain, name) in [("beta", "beta rules"), ("alpha", "alpha rules")] {
+    // Newest last: the hidden ones would come first in a search.
+    for (chain, name) in [
+        ("alpha", "alpha rules"),
+        ("gone", "gone rules"),
+        ("beta", "beta rules"),
+    ] {
         let content = skill(name);
         let upload = SkillUpload::new("norman", SkillFormat::Markdown, &content);
         let mut registry = SkillRegistry::open(&fx.dir).unwrap();
@@ -502,6 +510,18 @@ async fn test_a_private_chains_skills_need_more_than_its_name() {
         ids(&app, "", "?all_chains=true").await,
         ["alpha/alpha-rules"]
     );
+    // Nor does a limit give a hidden match away.
+    let guess = json!({"chain_key": "beta", "text": "rules", "limit": 1, "all_chains": true});
+    let (_, body) = call(&app, "POST", "/v1/skills/search", "", Some(guess)).await;
+    assert_eq!(body["skills"][0]["skill_id"], "alpha/alpha-rules", "{body}");
+    // A skill whose chain was deleted stays hidden: the chain may have been private.
+    let ask = json!({"skill_id": "gone/gone-rules", "chain_key": "gone"});
+    let (status, body) = call(&app, "POST", "/v1/skills/read", "", Some(ask)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // Nor can a stray space add a version to a hidden skill.
+    let sneaky = json!({"skill_id": "beta /beta-rules", "chain_key": "alpha"});
+    let (status, body) = upload(&app, "", "beta rules", sneaky).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let named = json!({"skill_id": "beta/beta-rules", "chain_key": "beta"});
     for route in ["read", "versions", "deprecate", "revoke"] {
         let uri = format!("/v1/skills/{route}");

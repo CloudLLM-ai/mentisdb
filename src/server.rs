@@ -6452,7 +6452,10 @@ impl MentisDbService {
         );
         let mut closed = BTreeSet::new();
         for key in chains {
-            if self.skill_chain_is_closed(&key).await {
+            // Skills outlive their chain. Nothing is left to say whether a
+            // deleted chain was private, so assume it was.
+            let gone = !self.chains.contains_key(&key) && !self.chain_exists_on_disk(&key);
+            if gone || self.skill_chain_is_closed(&key).await {
                 closed.insert(key);
             }
         }
@@ -6548,7 +6551,8 @@ impl MentisDbService {
         };
         let mut chain_private = access.upload_is_chain_private(request.scope.as_deref())?;
         if let Some(id) = request.skill_id.as_deref().map(str::trim) {
-            match crate::skills::skill_chain_scope(id) {
+            // The registry ignores spaces around the chain key; so must this.
+            match crate::skills::skill_chain_scope(id).map(str::trim) {
                 // The full id of a private skill keeps the upload in its chain.
                 Some(scope) if scope == chain_key => {
                     if request.scope.as_deref().map(str::trim) == Some("global") {
@@ -6559,14 +6563,15 @@ impl MentisDbService {
                     }
                     chain_private = true;
                 }
-                // Whether or not that skill exists: the answer must not tell.
-                Some(scope) if access.operator && self.chain_exists_on_disk(scope) => {
+                // Refused whether or not that skill exists: a different answer
+                // would tell which private skills there are.
+                Some(scope) => {
                     return Err(client_input_error(format!(
-                        "'{id}' names a skill private to chain '{scope}': \
-                         upload it with that chain_key"
+                        "'{id}' names a skill private to chain '{scope}': upload it with \
+                         that chain_key, or use an id without '/'"
                     )));
                 }
-                _ => {}
+                None => {}
             }
         }
         if chain_private && self.skill_chain_is_closed(&chain_key).await {
@@ -6672,14 +6677,18 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
-        let query = build_skill_query(&request)?;
+        let mut query = build_skill_query(&request)?;
         let access = self
             .skill_access(request.chain_key.as_deref(), request.all_chains, None)
             .await?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
+        // Hidden skills go before the limit counts: a short page would tell
+        // that one of them matched.
+        let limit = query.limit.take().unwrap_or(usize::MAX);
         let mut skills = registry.search_skills_in(&query, access.view());
         skills.retain(|skill| access.shows(&skill.skill_id));
+        skills.truncate(limit);
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "search_skill",

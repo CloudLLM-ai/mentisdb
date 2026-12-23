@@ -3085,7 +3085,7 @@ pub(crate) fn skill_name_in_chain<'a>(value: &'a str, chain_key: &str) -> &'a st
     value
         .trim()
         .split_once(SKILL_CHAIN_SCOPE_SEPARATOR)
-        .filter(|(chain, _)| *chain == chain_key.trim())
+        .filter(|(chain, _)| chain.trim() == chain_key.trim())
         .map_or(value, |(_, name)| name)
 }
 

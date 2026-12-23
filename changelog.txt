@@ -1,10 +1,12 @@
 UNRELEASED
   - fix(security): a new version of a chain-private skill stays private. Uploading under its
     full id (`<chain>/<name>`), which is what the dashboard's Edit button does, turned the `/`
-    into `-` and published the text as a new global skill.
+    into `-` and published the text as a new global skill. An id with a `/` that names another
+    chain is refused on upload.
   - fix(security): the private skills of a private chain need more than the chain's name.
     With bearer tokens off, any caller could list and read them by naming the chain; they now
-    take the same read proof as the chain's private thoughts, and answer `404` without it.
+    take the same read proof as the chain's private thoughts, and answer `404` without it. So
+    do the private skills of a chain that was deleted.
   - fix(auth): a token limited to several chains that names none sees the global skills when
     the server's default chain is not one of them. It got a `403`.
   - fix(security): `MENTISDB_MAX_CONNECTIONS_PER_PEER` is a security setting: a dashboard
