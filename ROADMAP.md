@@ -23,18 +23,9 @@
   (912 together). The first four hold about 59% of the uncovered regions: test the dashboard handlers,
   the daemon's `main` path as a process, and the terminal views against a test buffer.
 
-## Shipped (0.8.2 -> 0.13.0.61)
+## Shipped (0.8.2 -> 0.12.3.60)
 
-### 0.13.0.61 - 3D memory view, multi-hop recall, private skills
-- **3D memory view** — `#graph/<chain>` in the dashboard, own shaders on an embedded three.js r185, up to 50,000 thoughts at once, view from above (b826bae, 5890eef, 7793057, fdeb951).
-- **Multi-hop recall** — `mentisdb_probe`, `POST /v1/probe`, `mentisdb search probe`, `MentisDb::query_probes`.
-- **Chain-private skills** — `scope: chain`, stored as `<chain>/<name>`, 404 for every other chain; chain-scoped tokens manage their own.
-- **Security** — lifetime guess budget for short dashboard PINs (c7fbb54), non-ASCII search panic (01ae29b), private chains flagged in the registry at once (d76eca2), private skills hidden on a PIN-less dashboard, caps on filter arrays, graph budgets and connections per peer, advisories cleared and `cargo audit` in CI.
-- **Scopes narrow** — `with_scope` is required on top of the other filters instead of joining `tags_any`.
-- **MCP errors carry their reason** for request mistakes; server faults stay hidden.
-- Includes 0.12.3.60, which was never tagged or published.
-
-### 0.12.3.60 - Hotfix: settings that survive a restart, filters that filter (released as part of 0.13.0.61)
+### 0.12.3.60 - Hotfix: settings that survive a restart, filters that filter
 - **Security: dashboard settings no longer half-load** — values were written raw into `<MENTISDB_DIR>/.env` and load errors ignored, so a value with a space, `"` or ` #` dropped every later key (PIN, bearer switch) on restart; `$` changed a PIN; a PIN of spaces loaded as none. Values now round-trip exactly (escaped quoting, fuzzed), each save is read back before an atomic 0600 rename, a broken file is refused, `export` lines are matched (0122b46, 119a434, 7cf8367, 0d68708).
 - **Fail-closed startup** — the daemon exits 2 naming file and line when a `.env` it loads would drop a `MENTISDB_` setting; another tool's bad `.env` in a parent only warns (8c886c9). Library `load_dotenv_files` keeps its signature; `try_load_dotenv_files` returns the error (69d9698).
 - **Settings validated like startup parses them** — kind, ranges, ports, body limits, CIDRs, IP for bind host, choice settings; whole request validated first; empty value unsets (46b2c28, 4de14c7). PIN never shown in the TUI (978c66b, d3b376f).
@@ -336,7 +327,7 @@ The next phase closes the remaining competitive gaps and ships what enterprise u
 
 **Go/No-Go Gate for Track B**: Library reaches ≥85% LoCoMo R@10, 3+ design partners committed, cookbook published, crates.io downloads >1k/mo.
 
-### Carried over from 0.11.0.56 (still open after 0.13.0.61)
+### Carried over from 0.11.0.56 (still open after 0.12.3.60)
 - **Faster open of governed chains** — persist the verified prefix so open-time verification is not O(n)
 - **Checkpoint re-issue** after a hash-changing migration (today the signed checkpoint is dropped)
 - **Thought schema 5** — hash `entity_type` and `source_episode` (schema 4 is a taken historical alias)
@@ -359,12 +350,6 @@ The next phase closes the remaining competitive gaps and ships what enterprise u
 - **PIN bootstrap needs a restart** — a PIN saved from a PIN-less dashboard is not hot-reloaded, so security settings stay locked until restart
 - **Blank `source_episode` / `entity_type` filter** matches nothing instead of meaning no filter; no length cap on `source_episode`
 - **Tags and concepts** are not in the early size reject (dedup makes a raw-size bound unsafe)
-
-### Opened by 0.13.0.61
-- **Global skills on a dashboard without a PIN** — anyone who can reach it can still revoke or delete them
-- **Chain registry left mislabelled by an older release** — a private chain stays listed as public until it is first opened
-- **Lemmas** — "making" stems to "mak", "developed" to "develope", "looped" to "loope"
-- **3D view** — tested in Chrome only; a deep link opened before signing in lands on the main dashboard
 
 ### Developer Experience
 - **Browser extension** — read/write memories from any webpage
