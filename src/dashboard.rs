@@ -47,6 +47,11 @@ use std::time::Instant;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
+/// Data endpoint of the 3D memory view. Declared here, with a path, so the test
+/// binaries that mount this file get it too.
+#[path = "dashboard_graph.rs"]
+pub(crate) mod graph;
+
 // ── Embedded static HTML ──────────────────────────────────────────────────────
 
 /// Main dashboard page HTML.
@@ -177,6 +182,8 @@ pub(crate) fn dashboard_router(state: DashboardState) -> Router {
         // Thoughts for a chain
         .route("/chains/{chain_key}/thoughts", get(api_chain_thoughts))
         .route("/chains/{chain_key}/search", get(api_chain_search))
+        // Compact window of a chain for the 3D memory view
+        .route("/chains/{chain_key}/graph", get(graph::api_chain_graph))
         .route(
             "/chains/{chain_key}/search/bundles",
             get(api_chain_search_bundles),

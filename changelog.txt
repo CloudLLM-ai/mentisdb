@@ -1,4 +1,9 @@
 UNRELEASED
+  - feat(dashboard): `GET /dashboard/api/chains/{chain}/graph?from=&limit=` lists a window of
+    a chain for the coming 3D memory view: compact columns (id, type, agent, importance,
+    time, flags, one-line label) and one row per ref or relation, at most 10,000 thoughts per
+    page. Same PIN and private-chain rule as the other chain routes; targets in other chains
+    are named as the thought route names them and never looked up.
   - fix(security): plain search and traverse cap their filter arrays too. `/v1/search`,
     `/v1/thoughts/traverse` and their MCP tools now refuse more than 100 entries, like the
     other search routes (REST `422`, MCP invalid params).
