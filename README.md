@@ -1872,7 +1872,15 @@ Dashboard capabilities:
 - Settings tab to view and edit all `MENTISDB_*` environment variables with live apply, reset-to-default, and `.env` persistence
 
 Protect the dashboard with `MENTISDB_DASHBOARD_PIN` whenever the daemon is reachable
-outside localhost.
+outside localhost. Wrong PINs are limited. The login form and
+`Authorization: Bearer <pin>` share the counters. One client may fail 5 times in
+300 seconds: an IPv4 address is one client, and an IPv6 address counts as its
+`/64` (an IPv4-mapped address counts as that IPv4 address). More than 50 failures
+from all clients in those 300 seconds lock every PIN attempt, a correct one
+included, for 60 seconds, doubling on each repeat up to 3600 seconds.
+`X-Forwarded-For` is ignored, so clients behind one proxy share a limit. The
+counters are in memory, and a restart clears them. No minimum PIN length is
+enforced, so a long random PIN is still the main protection.
 
 ### Host allowlist
 
