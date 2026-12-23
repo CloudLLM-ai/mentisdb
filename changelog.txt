@@ -1,9 +1,7 @@
 UNRELEASED
-  - fix(security): a chain made private is flagged in the chain registry at once. The flag
-    was written only when the chain's writer was released, so a daemon killed or restarted
-    from the dashboard after `set mode private` listed the chain with its thought and agent
-    counts and storage path, and a dashboard without a PIN allowed daemon administration,
-    until someone opened it.
+  - fix(cli): `mentisdb setup grok` was refused as an unsupported agent although `setup all`
+    and the wizard offered Grok. `grok` (also `grok-cli`) is accepted and listed in the
+    help.
   - fix(search): two verb forms were stemmed to the wrong word for synonym lookup:
     "hoped" became "hoe" (now "hope") and "seeking" became "see" (now "seek").
   - fix(security): a chain made private is flagged in the chain registry at once. The flag

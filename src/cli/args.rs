@@ -522,7 +522,7 @@ Usage:
   mentisdb setup <agent|all> [--url <url>] [--dry-run] [--yes]
 
 Agents setup can configure:
-  codex, claude-code, claude-desktop, gemini, opencode, qwen, copilot, vscode-copilot
+  codex, claude-code, claude-desktop, gemini, opencode, qwen, copilot, vscode-copilot, grok
 
   Any other agent works too: point it at the MCP endpoint (HTTP or stdio), the
   REST API, or have it run the mentisdb CLI.
@@ -912,6 +912,7 @@ pub(super) fn parse_integration(value: &str) -> Option<IntegrationKind> {
         "qwen" | "qwen-code" | "qwen_code" => Some(IntegrationKind::Qwen),
         "copilot" | "copilot-cli" | "github-copilot" => Some(IntegrationKind::CopilotCli),
         "vscode-copilot" | "vscode_copilot" | "vscode" => Some(IntegrationKind::VsCodeCopilot),
+        "grok" | "grok-cli" | "grok_cli" => Some(IntegrationKind::Grok),
         _ => None,
     }
 }

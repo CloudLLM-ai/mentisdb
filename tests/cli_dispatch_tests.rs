@@ -9,9 +9,10 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::Router;
 use mentisdb::cli::{
-    bearer_authorization_header, is_subcommand, run_with_io, BEARER_TOKEN_ENV,
-    REMOTE_GROUP_SUMMARIES,
+    bearer_authorization_header, is_subcommand, parse_args, run_with_io, CliCommand,
+    BEARER_TOKEN_ENV, REMOTE_GROUP_SUMMARIES,
 };
+use mentisdb::integrations::IntegrationKind;
 use mentisdb::{MentisDb, ThoughtInput, ThoughtType};
 use std::io::Cursor;
 use std::process::ExitCode;
@@ -766,4 +767,17 @@ fn bearer_authorization_header_trims_and_rejects_blank_values() {
         bearer_authorization_header(Some("  secret-token \n")).as_deref(),
         Some("Bearer secret-token")
     );
+}
+
+/// `setup` accepts the canonical name of every integration there is, so a new
+/// kind cannot be offered by `all` and the wizard yet refused by name.
+#[test]
+fn setup_parses_every_integration_kind() {
+    for kind in IntegrationKind::ALL {
+        let name = kind.as_str();
+        match parse_args(["mentisdb", "setup", name]) {
+            Ok(CliCommand::Setup(setup)) => assert_eq!(setup.integrations, [kind], "{name}"),
+            other => panic!("setup {name}: {other:?}"),
+        }
+    }
 }
