@@ -1080,13 +1080,14 @@ REST and MCP errors map to HTTP statuses as follows:
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid input: malformed JSON, bad UUID, unknown thought type/role, invalid `chain_key`, a result window (`offset + limit`) above 10,000 or a standing-context `per_type_limit` above 100 |
+| `400` | Invalid input: malformed JSON, bad UUID, unknown thought type/role, invalid `chain_key`, an unknown `scope`, `graph.max_depth` above 32 or `graph.max_visited` above 4,096, a result window (`offset + limit`) above 10,000 or a standing-context `per_type_limit` above 100 |
 | `401` | Missing/invalid bearer token, or a token whose scope does not cover the operation |
 | `403` | Permission denied: missing or invalid signature on a signed skill upload, inactive agent, a write the chain's access policy refused, a `Host` outside the allowlist, or an operator-only route (`/v1/agents/keys`, `/v1/agents/keys/revoke`, `/v1/agents/disable`, `/v1/access/policy/set`) |
 | `404` | Unknown chain (see above) or another missing resource |
 | `408` | A request body stopped arriving for `MENTISDB_BODY_IDLE_TIMEOUT_SECS`, a small or anonymous body missed its total deadline (twice that), or any body fell below `MENTISDB_MIN_BODY_BYTES_PER_SEC` (64 KiB/s by default) in a window after its grace period (twice the idle timeout); on every route |
 | `409` | Conflict, e.g. `POST /v1/chains/branch` into a chain key that already exists |
 | `413` | Request body over the route's limit: 2 MiB, or `MENTISDB_MAX_BODY_BYTES` (default 64 MiB) on the import routes for an authenticated caller; over 1 MiB for a read proof (`X-Mentis-Auth`) that does not also send `X-Mentis-Content-Sha256` (see [Large request bodies](#large-request-bodies)). The `mentisdb` CLI and `pymentisdb` send it, so a large `memory import` works |
+| `422` | A search filter array (`thought_types`, `roles`, `tags_any`, `concepts_any`, `agent_ids`, `agent_names`, `agent_owners`) holds more than 100 entries; the message names it. MCP answers invalid params |
 | `500` | Server fault; the body says only `"internal server error"` and details go to the daemon log |
 | `501` | `POST /v1/extract-memories` on a build without the `llm-extraction` feature |
 | `503` | The chain is being migrated or is quarantined; the body names the state, and a migrating chain adds `Retry-After` and `retry_after_secs` (see [Upgrading and chain migrations](#upgrading-and-chain-migrations)). Also, with `Retry-After`, when the in-flight body budget is exhausted (see [Large request bodies](#large-request-bodies)) |
@@ -1242,7 +1243,7 @@ Current ranked-search behavior:
 - when `graph` is enabled alongside non-empty `text`, the backend becomes `lexical_graph` or `hybrid_graph` depending on whether vector scoring is available
 - graph expansion starts from lexical seed hits, walks `refs` and typed `relations`, and can surface supporting context that did not lexically match
 - `as_of` (RFC 3339 timestamp) filters to only relation edges that were valid at the given point in time, using each edge's `valid_at`/`invalid_at` temporal window — edges without temporal bounds are always included
-- `scope` narrows results to thoughts tagged with a matching memory scope (`user`, `session`, or `agent`); omitted scope returns all
+- `scope` narrows results to thoughts tagged with a matching memory scope (`user`, `session`, or `agent`); omitted scope returns all. It applies on top of every other filter (with `tags_any`, a hit needs one of those tags *and* the scope), and an unknown scope is refused with `400`
 - when `text` is absent or blank, the backend falls back to `heuristic`
 - heuristic ordering uses lightweight importance, confidence, and recency signals
 - `total_candidates` counts the hits after filter application and ranked-signal gating, before final `limit` truncation
