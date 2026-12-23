@@ -4153,6 +4153,11 @@ pub(crate) const DAEMON_SETTINGS: &[SettingSpec] = &[
         ..SettingSpec::new("MENTISDB_MIN_BODY_BYTES_PER_SEC", "65536", Number, false,
             "Slowest average upload rate allowed for a request body, in bytes per second; 0 switches the rule off.")
     },
+    SettingSpec {
+        validate: Some(validate_body_limit),
+        ..SettingSpec::new("MENTISDB_MAX_CONNECTIONS_PER_PEER", "256", Number, false,
+            "Connections one remote address (IPv6 /64) may hold open across all listeners; 0 switches the cap off. Loopback, and so a reverse proxy on this host, is never capped.")
+    },
     // ── Dashboard and access ───────────────────────────────────────────────
     SettingSpec {
         validate: Some(validate_port),

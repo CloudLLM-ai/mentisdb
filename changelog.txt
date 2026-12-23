@@ -1,4 +1,12 @@
 UNRELEASED
+  - fix(security): a per-peer connection cap. Nothing limited how many connections one
+    address could open, and idle or half-open ones send no bytes for the body budgets to
+    count. `MENTISDB_MAX_CONNECTIONS_PER_PEER` (default 256, `0` off, a bad value stops the
+    daemon) is shared by all listeners, dashboard included, and applied at accept, before
+    TLS: plain HTTP gets `503` + `Retry-After`, TLS is closed. An IPv6 peer is its /64.
+    Loopback is exempt, so a reverse proxy on the same host is not capped here; a proxy or
+    container NAT on another address counts as one peer. Library: `ConnectionCap`,
+    `MentisDbServiceConfig::with_connection_cap`.
   - fix(security): dependencies with published advisories updated: serde_json 1.0.157
     (RUSTSEC-2026-0650, parsing an untrusted JSON `Value` could overflow the stack, and
     0649, 0659), url 2.5.9 (0592), curve25519-dalek 5.1.0 (0620, AVX-512 arithmetic),

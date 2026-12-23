@@ -2467,6 +2467,12 @@ Important environment variables:
     grace period (twice the idle timeout) is over; slower fails with 408. Default:
     65536 (64 KiB/s); 0 turns the rule off. Lower it for imports over a slow link.
 
+  MENTISDB_MAX_CONNECTIONS_PER_PEER
+    Connections one remote IPv4 address or IPv6 /64 may hold open across all
+    listeners; more get 503 (TLS: closed before the handshake). Default: 256;
+    0 turns the cap off. Loopback is exempt, so a reverse proxy on this host
+    gets no cap here.
+
   MENTISDB_TLS_CERT
   MENTISDB_TLS_KEY
     TLS certificate and private-key paths

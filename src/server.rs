@@ -170,6 +170,10 @@ use crate::auth::{bearer_token_access_from_env, BearerTokenScope, BearerTokenSto
 pub use crate::dashboard::ListenerTls;
 use crate::lineage::SuccessorNote;
 use crate::migration::{MigrationBlock, MigrationManager};
+use crate::server_conn::{CappedAcceptor, CappedListener, PeerConnections};
+pub use crate::server_conn::{
+    ConnectionCap, DEFAULT_MAX_CONNECTIONS_PER_PEER, MAX_MAX_CONNECTIONS_PER_PEER,
+};
 use crate::server_lens::{audience_for, scope_allows_chain};
 use crate::standing::MAX_STANDING_PER_TYPE_CAP;
 use crate::webhooks::{WebhookManager, WebhookRegistration};
@@ -189,6 +193,7 @@ use axum::http::{header::CONTENT_TYPE, HeaderMap, Request, StatusCode};
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
+use axum::serve::ListenerExt as _;
 use axum::{body::Body, Json, Router};
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
@@ -208,7 +213,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 // TLS
-use axum_server::tls_rustls::RustlsConfig;
+use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, SanType};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -411,6 +416,10 @@ pub struct MentisDbServiceConfig {
     /// imports over a slow link or a server that polls bodies late.
     /// `MENTISDB_MIN_BODY_BYTES_PER_SEC`.
     pub min_body_bytes_per_sec: usize,
+    /// How many connections one peer may hold open across all listeners;
+    /// 256 per non-loopback peer by default. See [`ConnectionCap`].
+    /// `MENTISDB_MAX_CONNECTIONS_PER_PEER`.
+    pub connection_cap: ConnectionCap,
 }
 
 /// Default of [`MentisDbServiceConfig::max_body_bytes`]: 64 MiB.
@@ -458,6 +467,7 @@ impl std::fmt::Debug for MentisDbServiceConfig {
             .field("max_inflight_body_bytes", &self.max_inflight_body_bytes)
             .field("body_idle_timeout", &self.body_idle_timeout)
             .field("min_body_bytes_per_sec", &self.min_body_bytes_per_sec)
+            .field("connection_cap", &self.connection_cap)
             .finish()
     }
 }
@@ -512,6 +522,7 @@ impl MentisDbServiceConfig {
             max_inflight_body_bytes: None,
             body_idle_timeout: std::time::Duration::from_secs(DEFAULT_BODY_IDLE_TIMEOUT_SECS),
             min_body_bytes_per_sec: DEFAULT_MIN_BODY_BYTES_PER_SEC,
+            connection_cap: ConnectionCap::default(),
         }
     }
 
@@ -713,11 +724,31 @@ impl MentisDbServiceConfig {
         self
     }
 
+    /// Set how many connections one peer may hold open. See
+    /// [`MentisDbServiceConfig::connection_cap`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::server::{ConnectionCap, MentisDbServiceConfig};
+    /// use mentisdb::StorageAdapterKind;
+    ///
+    /// let config = MentisDbServiceConfig::new("/tmp/mentisdb".into(), "c", StorageAdapterKind::Binary);
+    /// assert_eq!(config.connection_cap, ConnectionCap::default());
+    /// let config = config.with_connection_cap(ConnectionCap::per_peer(0));
+    /// assert_eq!(config.connection_cap.max_per_peer(), 0);
+    /// ```
+    pub fn with_connection_cap(mut self, cap: ConnectionCap) -> Self {
+        self.connection_cap = cap;
+        self
+    }
+
     fn with_body_limits(mut self, limits: BodyLimits) -> Self {
         self.max_body_bytes = limits.max_body_bytes;
         self.max_inflight_body_bytes = limits.max_inflight_body_bytes;
         self.body_idle_timeout = limits.body_idle_timeout;
         self.min_body_bytes_per_sec = limits.min_body_bytes_per_sec;
+        self.connection_cap = ConnectionCap::per_peer(limits.max_connections_per_peer);
         self
     }
 
@@ -768,6 +799,7 @@ struct BodyLimits {
     max_inflight_body_bytes: Option<usize>,
     body_idle_timeout: std::time::Duration,
     min_body_bytes_per_sec: usize,
+    max_connections_per_peer: usize,
 }
 
 impl Default for BodyLimits {
@@ -777,12 +809,14 @@ impl Default for BodyLimits {
             max_inflight_body_bytes: None,
             body_idle_timeout: std::time::Duration::from_secs(DEFAULT_BODY_IDLE_TIMEOUT_SECS),
             min_body_bytes_per_sec: DEFAULT_MIN_BODY_BYTES_PER_SEC,
+            max_connections_per_peer: DEFAULT_MAX_CONNECTIONS_PER_PEER,
         }
     }
 }
 
 /// Read and validate `MENTISDB_MAX_BODY_BYTES`, `MENTISDB_MAX_INFLIGHT_BODY_BYTES`,
-/// `MENTISDB_BODY_IDLE_TIMEOUT_SECS` and `MENTISDB_MIN_BODY_BYTES_PER_SEC`.
+/// `MENTISDB_BODY_IDLE_TIMEOUT_SECS`, `MENTISDB_MIN_BODY_BYTES_PER_SEC` and
+/// `MENTISDB_MAX_CONNECTIONS_PER_PEER`.
 ///
 /// Unset variables take their defaults. A set variable must be a whole number in
 /// range, otherwise the daemon refuses to start ([`validate_body_limits_env`])
@@ -803,6 +837,8 @@ fn body_limits_from_env() -> Result<BodyLimits, String> {
             .map_or(defaults.body_idle_timeout, std::time::Duration::from_secs),
         min_body_bytes_per_sec: number("MENTISDB_MIN_BODY_BYTES_PER_SEC")?
             .map_or(defaults.min_body_bytes_per_sec, |v| v as usize),
+        max_connections_per_peer: number("MENTISDB_MAX_CONNECTIONS_PER_PEER")?
+            .map_or(defaults.max_connections_per_peer, |v| v as usize),
     })
 }
 
@@ -813,6 +849,7 @@ fn body_limit_bounds(name: &str) -> Option<(u64, u64)> {
         "MENTISDB_MAX_INFLIGHT_BODY_BYTES" => Some((1, u64::MAX / 2)),
         "MENTISDB_BODY_IDLE_TIMEOUT_SECS" => Some((1, 3600)),
         "MENTISDB_MIN_BODY_BYTES_PER_SEC" => Some((0, 1 << 30)),
+        "MENTISDB_MAX_CONNECTIONS_PER_PEER" => Some((0, MAX_MAX_CONNECTIONS_PER_PEER as u64)),
         _ => None,
     }
 }
@@ -834,8 +871,9 @@ fn parse_body_limit(name: &str, raw: &str) -> Result<u64, String> {
 /// Check one proposed body-limit value without touching the environment.
 ///
 /// The daemon refuses to start on a bad `MENTISDB_MAX_BODY_BYTES`,
-/// `MENTISDB_MAX_INFLIGHT_BODY_BYTES`, `MENTISDB_BODY_IDLE_TIMEOUT_SECS` or
-/// `MENTISDB_MIN_BODY_BYTES_PER_SEC` ([`validate_body_limits_env`]). The
+/// `MENTISDB_MAX_INFLIGHT_BODY_BYTES`, `MENTISDB_BODY_IDLE_TIMEOUT_SECS`,
+/// `MENTISDB_MIN_BODY_BYTES_PER_SEC` or `MENTISDB_MAX_CONNECTIONS_PER_PEER`
+/// ([`validate_body_limits_env`]). The
 /// dashboard Settings screen calls this with the value it is about to save so
 /// it never writes one the next start would reject; both use the same ranges.
 ///
@@ -857,14 +895,15 @@ pub fn validate_body_limit_value(name: &str, raw: &str) -> Result<(), String> {
     parse_body_limit(name, raw).map(|_| ())
 }
 
-/// Check the body-limit environment variables.
+/// Check the body-limit and connection-limit environment variables.
 ///
 /// The daemon calls this before it binds anything and exits with the message on
 /// `Err`: a typo in `MENTISDB_MAX_BODY_BYTES` must not silently become the
 /// default. `MENTISDB_MAX_BODY_BYTES` must be `1048576..=1073741824`,
 /// `MENTISDB_MAX_INFLIGHT_BODY_BYTES` a positive number of bytes,
 /// `MENTISDB_BODY_IDLE_TIMEOUT_SECS` `1..=3600` and
-/// `MENTISDB_MIN_BODY_BYTES_PER_SEC` `0..=1073741824` (`0` = off).
+/// `MENTISDB_MIN_BODY_BYTES_PER_SEC` `0..=1073741824` (`0` = off) and
+/// `MENTISDB_MAX_CONNECTIONS_PER_PEER` `0..=1000000` (`0` = off).
 ///
 /// # Errors
 ///
@@ -1613,6 +1652,7 @@ pub async fn start_mcp_server(
     config: MentisDbServiceConfig,
 ) -> Result<(ServerHandle, SseBroadcaster), Box<dyn Error + Send + Sync>> {
     let service = Arc::new(MentisDbService::new(config));
+    let connections = service.connections();
     let (event_handler, broadcaster) = SseEventHandler::new(256);
     let router = standard_and_legacy_mcp_router(
         service,
@@ -1621,7 +1661,9 @@ pub async fn start_mcp_server(
         Some(broadcaster.clone()),
         Some(Arc::new(event_handler)),
     );
-    start_router(addr, router).await.map(|h| (h, broadcaster))
+    start_router(addr, router, connections)
+        .await
+        .map(|h| (h, broadcaster))
 }
 
 /// Start a standalone MentisDb REST server.
@@ -1650,7 +1692,14 @@ pub async fn start_rest_server(
     addr: SocketAddr,
     config: MentisDbServiceConfig,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
-    start_router(addr, rest_router_on(config, addr)).await
+    let service = Arc::new(MentisDbService::new(config));
+    let connections = service.connections();
+    start_router(
+        addr,
+        rest_router_with_service_on(service, addr),
+        connections,
+    )
+    .await
 }
 
 /// Start a standalone MentisDB MCP server over HTTPS/TLS.
@@ -1730,6 +1779,7 @@ pub async fn start_https_mcp_server(
     key_path: PathBuf,
 ) -> Result<(ServerHandle, SseBroadcaster), Box<dyn Error + Send + Sync>> {
     let service = Arc::new(MentisDbService::new(config));
+    let connections = service.connections();
     let (event_handler, broadcaster) = SseEventHandler::new(256);
     let router = standard_and_legacy_mcp_router(
         service,
@@ -1738,7 +1788,7 @@ pub async fn start_https_mcp_server(
         Some(broadcaster.clone()),
         Some(Arc::new(event_handler)),
     );
-    start_tls_router(addr, router, cert_path, key_path)
+    start_tls_router(addr, router, cert_path, key_path, connections)
         .await
         .map(|h| (h, broadcaster))
 }
@@ -1790,7 +1840,10 @@ pub async fn start_https_rest_server(
     cert_path: PathBuf,
     key_path: PathBuf,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
-    start_tls_router(addr, rest_router_on(config, addr), cert_path, key_path).await
+    let service = Arc::new(MentisDbService::new(config));
+    let connections = service.connections();
+    let router = rest_router_with_service_on(service, addr);
+    start_tls_router(addr, router, cert_path, key_path, connections).await
 }
 
 /// Start all servers described by a [`MentisDbServerConfig`] and return
@@ -1908,6 +1961,7 @@ pub async fn start_servers_with_migrations(
     let rest = start_router(
         config.rest_addr,
         rest_router_with_service_on(service.clone(), config.rest_addr),
+        service.connections(),
     )
     .await?;
 
@@ -1961,6 +2015,7 @@ pub async fn start_servers_with_migrations(
                 dashboard_state,
                 config.tls_cert_path.clone(),
                 config.tls_key_path.clone(),
+                service.connections(),
             )
             .await?,
         )
@@ -1989,9 +2044,11 @@ async fn start_mcp_server_with_service(
     sse_broadcaster: Option<SseBroadcaster>,
     event_handler: Option<Arc<dyn mcp::McpEventHandler>>,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
+    let connections = service.connections();
     start_router(
         addr,
         standard_and_legacy_mcp_router(service, addr, false, sse_broadcaster, event_handler),
+        connections,
     )
     .await
 }
@@ -2005,11 +2062,13 @@ async fn start_https_mcp_server_with_service(
     sse_broadcaster: Option<SseBroadcaster>,
     event_handler: Option<Arc<dyn mcp::McpEventHandler>>,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
+    let connections = service.connections();
     start_tls_router(
         addr,
         standard_and_legacy_mcp_router(service, addr, true, sse_broadcaster, event_handler),
         cert_path,
         key_path,
+        connections,
     )
     .await
 }
@@ -2021,11 +2080,13 @@ async fn start_https_rest_server_with_service(
     cert_path: PathBuf,
     key_path: PathBuf,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
+    let connections = service.connections();
     start_tls_router(
         addr,
         rest_router_with_service_on(service, addr),
         cert_path,
         key_path,
+        connections,
     )
     .await
 }
@@ -2042,9 +2103,11 @@ pub(crate) async fn start_dashboard_server(
     state: crate::dashboard::DashboardState,
     cert_path: PathBuf,
     key_path: PathBuf,
+    connections: Arc<PeerConnections>,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
     use crate::dashboard::dashboard_router;
-    start_tls_router(addr, dashboard_router(state), cert_path, key_path).await
+    let router = dashboard_router(state);
+    start_tls_router(addr, router, cert_path, key_path, connections).await
 }
 
 /// Build the REST router pre-wired to an existing [`MentisDbService`] arc.
@@ -2540,6 +2603,8 @@ pub struct MentisDbService {
     migrations: Arc<std::sync::OnceLock<MigrationManager>>,
     /// Body bytes held by requests in flight, see [`crate::server_body`].
     body_budget: Arc<crate::server_body::BodyBudget>,
+    /// Open connections per peer across every listener, see [`ConnectionCap`].
+    connections: Arc<PeerConnections>,
 }
 
 #[derive(Debug)]
@@ -3862,8 +3927,10 @@ impl MentisDbService {
             .max(body_cap);
         let body_budget =
             crate::server_body::BodyBudget::new(inflight, body_cap.saturating_mul(2).min(inflight));
+        let connections = PeerConnections::new(config.connection_cap);
         Ok(Self {
             body_budget,
+            connections,
             skills: Arc::new(RwLock::new(skills)),
             interaction_log,
             config,
@@ -3894,6 +3961,10 @@ impl MentisDbService {
         self.config
             .max_body_bytes
             .clamp(MIN_MAX_BODY_BYTES, MAX_MAX_BODY_BYTES)
+    }
+
+    fn connections(&self) -> Arc<PeerConnections> {
+        Arc::clone(&self.connections)
     }
 
     pub(crate) fn body_budget(&self) -> &Arc<crate::server_body::BodyBudget> {
@@ -8368,9 +8439,13 @@ struct HeadResponse {
 async fn start_router(
     addr: SocketAddr,
     router: Router,
+    connections: Arc<PeerConnections>,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
     let listener = TcpListener::bind(addr).await?;
     let local_addr = listener.local_addr()?;
+    // `tap_io` does nothing here; axum only provides the peer address of a
+    // custom listener through it.
+    let listener = CappedListener::new(listener, connections).tap_io(|_| {});
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     // Plain HTTP: the Host policy does not accept the `my.mentisdb.com` alias here.
     let router = router.layer(axum::Extension(ListenerTls(false)));
@@ -8914,6 +8989,7 @@ async fn start_tls_router(
     router: Router,
     cert_path: PathBuf,
     key_path: PathBuf,
+    connections: Arc<PeerConnections>,
 ) -> Result<ServerHandle, Box<dyn Error + Send + Sync>> {
     let tls_config = RustlsConfig::from_pem_file(&cert_path, &key_path).await?;
     // TLS: the Host policy accepts the `my.mentisdb.com` alias the certificate covers.
@@ -8928,7 +9004,10 @@ async fn start_tls_router(
         shutdown_axum_handle.graceful_shutdown(Some(std::time::Duration::from_secs(5)));
     });
 
-    let server = axum_server::bind_rustls(addr, tls_config).handle(axum_handle.clone());
+    let acceptor = RustlsAcceptor::new(tls_config).acceptor(CappedAcceptor::new(connections));
+    let server = axum_server::bind(addr)
+        .acceptor(acceptor)
+        .handle(axum_handle.clone());
     tokio::spawn(async move {
         let _ = server
             .serve(router.into_make_service_with_connect_info::<SocketAddr>())
