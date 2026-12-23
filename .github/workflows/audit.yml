@@ -1,0 +1,30 @@
+name: Audit
+
+# RustSec advisories against Cargo.lock. It also runs daily because an advisory
+# can land against a dependency that has not changed. Vulnerabilities fail the
+# job; unmaintained crates are only reported. Reproduce locally with `make audit`.
+on:
+  push:
+    branches: ["master", "main"]
+  pull_request:
+    branches: ["master", "main"]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-audit
+      - run: make audit

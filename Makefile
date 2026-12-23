@@ -1,5 +1,5 @@
 # Makefile
-.PHONY: coverage coverage-open docker-build docker-run build release clean fmt check test doc bench help tasks clippy publish publish-dry-run build-mentisdb
+.PHONY: coverage coverage-open docker-build docker-run build release clean fmt check test doc bench help tasks clippy publish publish-dry-run build-mentisdb audit
 
 default: help
 CARGO_CMD=/usr/bin/env cargo
@@ -58,6 +58,10 @@ check: ## Run cargo check --release to analyze the code without compiling
 clippy: ## Run clippy and fail on warnings
 	${CARGO_CMD} fmt
 	${CARGO_CMD} clippy --release --all-targets --all-features -- -D warnings
+
+# Known vulnerabilities in Cargo.lock (needs cargo install cargo-audit); CI runs it on push and daily
+audit: ## Check Cargo.lock against the RustSec advisory database
+	${CARGO_CMD} audit
 
 # Run tests
 test: ## Run all tests using cargo test --release

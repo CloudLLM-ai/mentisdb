@@ -4,6 +4,7 @@ UNRELEASED
     0649, 0659), url 2.5.9 (0592), curve25519-dalek 5.1.0 (0620, AVX-512 arithmetic),
     cookie 0.18.4 (0594) and rustix 1.1.7 (0486). The first two are also the new minimum
     versions, so crates that depend on mentisdb get the fixes too.
+  - ci: `cargo audit` runs on every push, pull request and daily (`make audit`).
   - feat(skills): a skill can be private to one chain. Skills were one global registry every
     chain could read, so a chain's operating rules (a family office's, say) were visible to
     every agent on the server, and a chain-scoped token could not publish skills at all.
