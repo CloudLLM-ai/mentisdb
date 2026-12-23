@@ -392,3 +392,158 @@ async fn test_mcp_tools_follow_the_same_rules() {
     );
     let _ = std::fs::remove_dir_all(&fx.dir);
 }
+
+/// A new version of a private skill, named by its full id, stays private. The
+/// id's `/` used to become `-`, which published the text as a global skill.
+#[tokio::test]
+async fn test_a_new_version_named_by_full_id_stays_in_its_chain() {
+    let fx = fixture();
+    let app = rest_router(fx.config.clone());
+    register_agents(&app, &fx).await;
+    let (status, body) = upload(&app, &fx.alpha, "Family Rules", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = "alpha/family-rules";
+
+    for (token, extra) in [
+        (&fx.alpha, json!({"skill_id": id})),
+        (&fx.global, json!({"skill_id": id, "chain_key": "alpha"})),
+        (
+            &fx.global,
+            json!({"skill_id": id, "chain_key": "alpha", "scope": "chain"}),
+        ),
+    ] {
+        let (status, body) = upload(&app, token, "Family Rules", extra).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["skill"]["skill_id"], id);
+    }
+    // Asking for a global skill under that id, or from another chain, fails.
+    for extra in [
+        json!({"skill_id": id, "chain_key": "alpha", "scope": "global"}),
+        json!({"skill_id": id, "chain_key": "beta"}),
+        json!({"skill_id": "alpha/no-such-skill", "chain_key": "beta"}),
+    ] {
+        let (status, body) = upload(&app, &fx.global, "Family Rules", extra).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(ids(&app, &fx.global, "?all_chains=true").await, [id]);
+    let ask = json!({"skill_id": id, "chain_key": "alpha"});
+    let (_, body) = call(&app, "POST", "/v1/skills/versions", &fx.global, Some(ask)).await;
+    assert_eq!(body["versions"].as_array().unwrap().len(), 4, "{body}");
+    let _ = std::fs::remove_dir_all(&fx.dir);
+}
+
+/// A token for several chains that names none, on a server whose default chain
+/// is not one of them, sees the global skills and must name a chain to upload.
+#[tokio::test]
+async fn test_a_token_for_several_chains_without_a_named_one_sees_global_skills() {
+    let fx = fixture();
+    let store = fx.config.bearer_token_store.clone();
+    let several = BearerTokenScope::chains(["beta", "gamma"]).unwrap();
+    let several = store.create("several", several).unwrap().token;
+    let app = rest_router(fx.config.clone());
+    register_agents(&app, &fx).await;
+    upload(&app, &fx.global, "Shared", json!({})).await;
+    upload(&app, &fx.alpha, "Family Rules", json!({})).await;
+    upload(&app, &fx.beta, "Beta Rules", json!({})).await;
+
+    assert_eq!(ids(&app, &several, "").await, ["shared"]);
+    let named = ids(&app, &several, "?chain_key=beta").await;
+    assert_eq!(named, ["beta/beta-rules", "shared"]);
+    let (status, body) = upload(&app, &several, "Lost", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    let _ = std::fs::remove_dir_all(&fx.dir);
+}
+
+/// Without bearer tokens anybody can name a chain. When that chain is private,
+/// naming it must not hand out its skills, on any route.
+#[tokio::test]
+async fn test_a_private_chains_skills_need_more_than_its_name() {
+    use mentisdb::access::AccessMode;
+    use mentisdb::operator::{apply, OperatorIdentity, OperatorOp};
+    use mentisdb::read_auth::{fresh_nonce, sign_request};
+    use mentisdb::signing::to_hex;
+    use mentisdb::{SkillFormat, SkillRegistry, SkillUpload};
+    const SEED: [u8; 32] = [7; 32];
+
+    let fx = fixture();
+    for (chain, name) in [("beta", "beta rules"), ("alpha", "alpha rules")] {
+        let content = skill(name);
+        let upload = SkillUpload::new("norman", SkillFormat::Markdown, &content);
+        let mut registry = SkillRegistry::open(&fx.dir).unwrap();
+        registry
+            .upload_skill(upload.with_chain_scope(chain))
+            .unwrap();
+    }
+    {
+        let mut chain = MentisDb::open_with_key(&fx.dir, "beta").unwrap();
+        let operator = OperatorIdentity::load_or_create(&fx.dir).unwrap();
+        let private = OperatorOp::SetMode {
+            mode: AccessMode::Allowlist,
+            keys: vec![],
+        };
+        apply(&mut chain, &operator, &private).unwrap();
+        let key = ed25519_dalek::SigningKey::from_bytes(&SEED).verifying_key();
+        let allow = OperatorOp::AllowKey {
+            agent_id: "norman".into(),
+            key_id: "n1".into(),
+            public_key: to_hex(&key.to_bytes()),
+        };
+        apply(&mut chain, &operator, &allow).unwrap();
+    }
+    let open = MentisDbServiceConfig::new(fx.dir.clone(), "alpha", StorageAdapterKind::Binary);
+    let app = rest_router(open);
+
+    assert!(ids(&app, "", "?chain_key=beta").await.is_empty());
+    assert_eq!(
+        ids(&app, "", "?chain_key=alpha").await,
+        ["alpha/alpha-rules"]
+    );
+    assert_eq!(
+        ids(&app, "", "?all_chains=true").await,
+        ["alpha/alpha-rules"]
+    );
+    let named = json!({"skill_id": "beta/beta-rules", "chain_key": "beta"});
+    for route in ["read", "versions", "deprecate", "revoke"] {
+        let uri = format!("/v1/skills/{route}");
+        let (status, body) = call(&app, "POST", &uri, "", Some(named.clone())).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{route}: {body}");
+        // Nor through another chain's name.
+        let other = json!({"skill_id": "beta/beta-rules", "chain_key": "alpha"});
+        let (status, body) = call(&app, "POST", &uri, "", Some(other)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{route}: {body}");
+    }
+    let (_, body) = call(
+        &app,
+        "POST",
+        "/v1/bootstrap",
+        "",
+        Some(json!({"chain_key": "beta", "content": "hello"})),
+    )
+    .await;
+    assert!(!body.to_string().contains("beta-rules"), "{body}");
+
+    // Whoever proved the right to read the chain gets them.
+    let text = named.to_string();
+    let uri = "/v1/skills/read";
+    let now = chrono::Utc::now().timestamp();
+    let proof = sign_request(
+        &SEED,
+        "norman",
+        "n1",
+        "POST",
+        uri,
+        text.as_bytes(),
+        now,
+        &fresh_nonce(),
+    );
+    let mut request = Request::post(uri)
+        .header("content-type", "application/json")
+        .header("x-mentis-auth", proof)
+        .body(Body::from(text))
+        .unwrap();
+    let peer = std::net::SocketAddr::from(([127, 0, 0, 1], 49102));
+    request.extensions_mut().insert(ConnectInfo(peer));
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let _ = std::fs::remove_dir_all(&fx.dir);
+}

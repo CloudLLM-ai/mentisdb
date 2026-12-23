@@ -1443,13 +1443,18 @@ impl SkillRegistry {
 
         let document = import_skill(content, format)?;
         document.validate()?;
-        let normalized_skill_id = skill_id
-            .map(normalize_skill_id)
-            .transpose()?
-            .unwrap_or_else(|| derive_skill_id(&document.name));
-        let normalized_skill_id = match chain_scope {
-            Some(chain_key) => chain_scoped_skill_id(chain_key, &normalized_skill_id)?,
-            None => normalized_skill_id,
+        let normalized_skill_id = match (skill_id, chain_scope) {
+            (Some(id), None) => match self.existing_chain_private_id(id) {
+                Some(private) => private,
+                None => normalize_skill_id(id)?,
+            },
+            (Some(id), Some(chain_key)) => {
+                chain_scoped_skill_id(chain_key, skill_name_in_chain(id, chain_key))?
+            }
+            (None, None) => derive_skill_id(&document.name),
+            (None, Some(chain_key)) => {
+                chain_scoped_skill_id(chain_key, &derive_skill_id(&document.name))?
+            }
         };
         let now = Utc::now();
 
@@ -1522,6 +1527,18 @@ impl SkillRegistry {
             .insert(normalized_skill_id.clone(), summary.clone());
         self.persist()?;
         Ok(summary)
+    }
+
+    /// The stored id `value` names when that is a skill private to a chain.
+    ///
+    /// A new version uploaded under such an id must stay with its chain:
+    /// normalizing the id like a new one turns its `/` into `-` and would
+    /// publish the private text as a global skill.
+    fn existing_chain_private_id(&self, value: &str) -> Option<String> {
+        let (chain_key, name) = value.trim().split_once(SKILL_CHAIN_SCOPE_SEPARATOR)?;
+        chain_scoped_skill_id(chain_key, name)
+            .ok()
+            .filter(|id| self.skills.contains_key(id))
     }
 
     /// Return all stored skills as [`SkillSummary`] values ordered by most recent update first.
@@ -3060,6 +3077,16 @@ pub fn skill_chain_scope(skill_id: &str) -> Option<&str> {
     skill_id
         .split_once(SKILL_CHAIN_SCOPE_SEPARATOR)
         .map(|(chain_key, _)| chain_key)
+}
+
+/// `value` without a leading `<chain_key>/`: a full private id names the same
+/// skill as its bare name once the chain is given separately.
+pub(crate) fn skill_name_in_chain<'a>(value: &'a str, chain_key: &str) -> &'a str {
+    value
+        .trim()
+        .split_once(SKILL_CHAIN_SCOPE_SEPARATOR)
+        .filter(|(chain, _)| *chain == chain_key.trim())
+        .map_or(value, |(_, name)| name)
 }
 
 /// Which skills a caller may see.

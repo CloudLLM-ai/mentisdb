@@ -4540,12 +4540,14 @@ impl MentisDbService {
 
         self.ensure_skill_registry_fresh().await?;
 
+        let closed = self.skill_chain_is_closed(&chain_key).await;
         let available_skills = {
             let registry = self.skills.read().await;
             registry
                 .list_skills_in(crate::skills::SkillView::Chain(&chain_key))
                 .into_iter()
                 .filter(|s| s.status == crate::skills::SkillStatus::Active)
+                .filter(|s| !closed || s.chain_scope.is_none())
                 .collect()
         };
 
@@ -6377,11 +6379,13 @@ impl MentisDbService {
     /// The registry is global, but a skill can be private to a chain. The chain
     /// a request acts on is the one it names, else the one its token is limited
     /// to, else the server default; a token limited to chains cannot act on
-    /// another chain or see every chain's skills.
-    fn skill_access(
+    /// another chain or see every chain's skills. `skill_id` is the skill the
+    /// request names, if any.
+    async fn skill_access(
         &self,
         chain_key: Option<&str>,
         all_chains: bool,
+        skill_id: Option<&str>,
     ) -> Result<SkillAccess, Box<dyn Error + Send + Sync>> {
         let token = crate::server_lens::request_scope();
         let operator = !matches!(token, Some(BearerTokenScope::Chains(_)));
@@ -6392,22 +6396,81 @@ impl MentisDbService {
         }
         let named = chain_key.map(str::trim).filter(|key| !key.is_empty());
         let chain = match (&token, named) {
-            (_, Some(chain)) => chain.to_string(),
+            (_, Some(chain)) => Some(chain.to_string()),
             (Some(BearerTokenScope::Chains(chains)), None) if chains.len() == 1 => {
-                chains[0].clone()
+                Some(chains[0].clone())
             }
-            _ => self.resolve_chain_key(None),
+            // A token for several chains, none of them the default, acts on no
+            // chain until it names one: it sees the global skills.
+            _ => Some(self.resolve_chain_key(None))
+                .filter(|chain| crate::server_lens::scope_allows_chain(chain)),
         };
-        if !crate::server_lens::scope_allows_chain(&chain) {
-            return Err(permission_denied_error(format!(
-                "this token is not allowed to use chain '{chain}'"
-            )));
+        if let Some(chain) = &chain {
+            if !crate::server_lens::scope_allows_chain(chain) {
+                return Err(permission_denied_error(format!(
+                    "this token is not allowed to use chain '{chain}'"
+                )));
+            }
         }
+        let closed = self
+            .closed_skill_chains(chain.as_deref(), all_chains, skill_id)
+            .await?;
         Ok(SkillAccess {
             chain,
             operator,
             all_chains,
+            closed,
         })
+    }
+
+    /// Of the chains a request may meet skills of, those whose private skills
+    /// it may not use: naming a chain with private segments proves nothing, so
+    /// without a bearer token it takes the same read proof as its thoughts.
+    async fn closed_skill_chains(
+        &self,
+        chain: Option<&str>,
+        all_chains: bool,
+        skill_id: Option<&str>,
+    ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>> {
+        if crate::server_lens::request_scope().is_some() {
+            return Ok(BTreeSet::new());
+        }
+        self.ensure_skill_registry_fresh().await?;
+        let mut chains: BTreeSet<String> = self
+            .skills
+            .read()
+            .await
+            .list_skills_in(crate::skills::SkillView::All)
+            .into_iter()
+            .filter_map(|skill| skill.chain_scope)
+            .filter(|scope| all_chains || Some(scope.as_str()) == chain)
+            .collect();
+        chains.extend(
+            skill_id
+                .and_then(crate::skills::skill_chain_scope)
+                .map(str::to_string),
+        );
+        let mut closed = BTreeSet::new();
+        for key in chains {
+            if self.skill_chain_is_closed(&key).await {
+                closed.insert(key);
+            }
+        }
+        Ok(closed)
+    }
+
+    /// Whether `chain_key` has private segments the caller has not proved it
+    /// may read. A chain that cannot be opened counts as closed.
+    async fn skill_chain_is_closed(&self, chain_key: &str) -> bool {
+        if crate::server_lens::request_scope().is_some()
+            || (!self.chains.contains_key(chain_key) && !self.chain_exists_on_disk(chain_key))
+        {
+            return false;
+        }
+        match self.get_chain(Some(chain_key), None).await {
+            Ok(chain) => audience_for(&*chain.read().await).is_public(),
+            Err(_) => true,
+        }
     }
 
     async fn list_skills_json(
@@ -6430,10 +6493,13 @@ impl MentisDbService {
         &self,
         request: ListSkillsRequest,
     ) -> Result<SkillListResponse, Box<dyn Error + Send + Sync>> {
-        let access = self.skill_access(request.chain_key.as_deref(), request.all_chains)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), request.all_chains, None)
+            .await?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
-        let skills = registry.list_skills_in(access.view());
+        let mut skills = registry.list_skills_in(access.view());
+        skills.retain(|skill| access.shows(&skill.skill_id));
         let chain_key = request
             .chain_key
             .unwrap_or_else(|| "<skill-registry>".to_string());
@@ -6472,9 +6538,42 @@ impl MentisDbService {
         &self,
         request: UploadSkillRequest,
     ) -> Result<SkillSummaryResponse, Box<dyn Error + Send + Sync>> {
-        let access = self.skill_access(request.chain_key.as_deref(), false)?;
-        let chain_key = self.resolve_chain_key(Some(&access.chain));
-        let chain_private = access.upload_is_chain_private(request.scope.as_deref())?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), false, None)
+            .await?;
+        let Some(chain_key) = access.chain.clone() else {
+            return Err(permission_denied_error(
+                "name the chain to upload to: this token is limited to several chains",
+            ));
+        };
+        let mut chain_private = access.upload_is_chain_private(request.scope.as_deref())?;
+        if let Some(id) = request.skill_id.as_deref().map(str::trim) {
+            match crate::skills::skill_chain_scope(id) {
+                // The full id of a private skill keeps the upload in its chain.
+                Some(scope) if scope == chain_key => {
+                    if request.scope.as_deref().map(str::trim) == Some("global") {
+                        return Err(client_input_error(format!(
+                            "'{id}' names a skill private to chain '{chain_key}'; \
+                             give a global skill an id without '/'"
+                        )));
+                    }
+                    chain_private = true;
+                }
+                // Whether or not that skill exists: the answer must not tell.
+                Some(scope) if access.operator && self.chain_exists_on_disk(scope) => {
+                    return Err(client_input_error(format!(
+                        "'{id}' names a skill private to chain '{scope}': \
+                         upload it with that chain_key"
+                    )));
+                }
+                _ => {}
+            }
+        }
+        if chain_private && self.skill_chain_is_closed(&chain_key).await {
+            return Err(permission_denied_error(
+                "publishing a skill in a private chain needs a bearer token or a read proof",
+            ));
+        }
         let agent = self
             .resolve_registered_skill_agent(&chain_key, &request.agent_id)
             .await?;
@@ -6574,10 +6673,13 @@ impl MentisDbService {
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
         let query = build_skill_query(&request)?;
-        let access = self.skill_access(request.chain_key.as_deref(), request.all_chains)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), request.all_chains, None)
+            .await?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
-        let skills = registry.search_skills_in(&query, access.view());
+        let mut skills = registry.search_skills_in(&query, access.view());
+        skills.retain(|skill| access.shows(&skill.skill_id));
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "search_skill",
@@ -6598,7 +6700,9 @@ impl MentisDbService {
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
         let format = parse_skill_format(request.format.as_deref())?;
-        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
+            .await?;
         access.ensure_visible(&request.skill_id)?;
         let (skill, entry) = {
             self.ensure_skill_registry_fresh().await?;
@@ -6645,7 +6749,9 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
-        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
+            .await?;
         access.ensure_visible(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let registry = self.skills.read().await;
@@ -6672,7 +6778,9 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
-        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
+            .await?;
         access.ensure_may_change(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let mut registry = self.skills.write().await;
@@ -6696,7 +6804,9 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
-        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
+            .await?;
         access.ensure_may_change(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let mut registry = self.skills.write().await;
@@ -6720,7 +6830,9 @@ impl MentisDbService {
             .chain_key
             .clone()
             .unwrap_or_else(|| "<skills>".to_string());
-        let access = self.skill_access(request.chain_key.as_deref(), false)?;
+        let access = self
+            .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
+            .await?;
         access.ensure_may_change(&request.skill_id)?;
         self.ensure_skill_registry_fresh().await?;
         let mut registry = self.skills.write().await;
@@ -8008,12 +8120,14 @@ struct UploadSkillRequest {
 /// What one request may see and change in the shared skill registry (see
 /// [`MentisDbService::skill_access`]).
 struct SkillAccess {
-    /// The chain the request acts on.
-    chain: String,
+    /// The chain the request acts on; `None` sees only global skills.
+    chain: Option<String>,
     /// The token is global (or no token is in force): not limited to chains.
     operator: bool,
     /// The operator asked to see every chain's private skills.
     all_chains: bool,
+    /// Chains whose private skills this caller has not proved it may use.
+    closed: BTreeSet<String>,
 }
 
 impl SkillAccess {
@@ -8021,15 +8135,25 @@ impl SkillAccess {
         if self.all_chains {
             crate::skills::SkillView::All
         } else {
-            crate::skills::SkillView::Chain(&self.chain)
+            // No skill is private to the chain "".
+            crate::skills::SkillView::Chain(self.chain.as_deref().unwrap_or_default())
         }
+    }
+
+    /// Whether the skill is in the caller's view and not of a closed chain.
+    fn shows(&self, skill_id: &str) -> bool {
+        self.view().allows(skill_id) && !self.is_closed(skill_id)
+    }
+
+    fn is_closed(&self, skill_id: &str) -> bool {
+        crate::skills::skill_chain_scope(skill_id).is_some_and(|chain| self.closed.contains(chain))
     }
 
     /// A skill outside the caller's view does not exist as far as it can tell.
     /// Reads go by the chain the request acts on, whatever the token: an
     /// operator reads another chain's private skill by naming that chain.
     fn ensure_visible(&self, skill_id: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
-        if self.view().allows(skill_id) {
+        if self.shows(skill_id) {
             return Ok(());
         }
         Err(Box::new(io::Error::new(
@@ -8041,7 +8165,7 @@ impl SkillAccess {
     /// Who may deprecate, revoke or delete a skill: an operator any skill, a
     /// token limited to chains only skills private to its own chain.
     fn ensure_may_change(&self, skill_id: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
-        if self.operator {
+        if self.operator && !self.is_closed(skill_id) {
             return Ok(());
         }
         self.ensure_visible(skill_id)?;

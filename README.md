@@ -2390,10 +2390,13 @@ Uploaders must already exist in the agent registry for the referenced chain. Reu
 
 The registry is one file for the whole server, but a skill is **global** or **private to one chain**. A global skill is visible to every chain. A private skill is stored under the id `<chain>/<name>` (the same name can be global and private to several chains) and is visible only to callers acting on that chain: its `list_skills`, `search_skill`, `read_skill`, `skill_versions` and the `available_skills` in `bootstrap` never show another chain's. A skill outside your view answers as if it did not exist (`404`).
 
+Naming a chain is not proof of anything, so with bearer tokens off everyone who can reach the daemon can read the private skills of a public chain. Those of a chain with private segments take the same read proof as its private thoughts.
+
 - A chain is the one named by `chain_key`, else the one a single-chain token is limited to, else the server default chain.
 - Upload takes `scope`: `"chain"` (private to `chain_key`) or `"global"`. It defaults to `"chain"` for a token limited to chains and to `"global"` for a global token, so existing uploads behave as before. The reply carries `chain_scope`.
 - A token limited to chains can publish, deprecate, revoke and delete **its own chain's** skills, and cannot publish or change a global one (`403`) or name another chain (`401`).
 - Only a global token can list every chain's skills: `all_chains: true` (`--all-chains`). The dashboard is the operator's view and shows all of them.
+- To add a version to a private skill, upload with its chain and either its name or its full id (`paulina/family-rules`).
 - A scope is part of the id, so a skill cannot be moved between chains: upload it again under the other scope.
 
 ```bash

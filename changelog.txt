@@ -1,4 +1,14 @@
 UNRELEASED
+  - fix(security): a new version of a chain-private skill stays private. Uploading under its
+    full id (`<chain>/<name>`), which is what the dashboard's Edit button does, turned the `/`
+    into `-` and published the text as a new global skill.
+  - fix(security): the private skills of a private chain need more than the chain's name.
+    With bearer tokens off, any caller could list and read them by naming the chain; they now
+    take the same read proof as the chain's private thoughts, and answer `404` without it.
+  - fix(auth): a token limited to several chains that names none sees the global skills when
+    the server's default chain is not one of them. It got a `403`.
+  - fix(security): `MENTISDB_MAX_CONNECTIONS_PER_PEER` is a security setting: a dashboard
+    without a PIN can no longer change it.
   - fix(security): changing the dashboard PIN forgets the browsers remembered under the old
     one and the guesses made at it, so who knew the old PIN gets no extra guesses at the new
     one. A damaged `dashboard-pin-guard.json` counts as a spent budget instead of a new one.
@@ -133,6 +143,8 @@ UNRELEASED
     unstructured turns.
   - feat(search): `QueryIntent::signals()` names the intent signals a query sets; probe
     responses report them per probe.
+  - Library: `MentisDbServiceConfig::connection_cap` and `SkillSummary::chain_scope` are new
+    public fields, so code that builds those structs field by field has to set them.
 
 0.12.3.60 NOV/17/2026
   - fix(security): the MCP event stream (`GET /`) checked its bearer token only when it

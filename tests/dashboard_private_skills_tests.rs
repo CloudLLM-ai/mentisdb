@@ -118,21 +118,36 @@ async fn without_a_pin_every_route_treats_a_private_skill_as_missing() {
     assert_eq!(private_summary(&fx), before);
 }
 
-/// The upload route takes no chain scope: it cannot add to a private skill.
+/// Without a PIN the upload route cannot reach a private skill either.
 #[tokio::test]
 async fn an_upload_cannot_reach_a_private_skill() {
     let fx = open_with(seed);
     let before = private_summary(&fx);
-    let content = markdown("family-rules", "overwritten");
-    let (status, out) = fx
-        .post(
-            "/dashboard/api/skills",
-            json!({"agent_id": "mallory", "content": content, "skill_id": "vault/family-rules"}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(out["skill_id"], "vault-family-rules");
+    for name in ["family-rules", "no-such-skill"] {
+        let content = markdown(name, "overwritten");
+        let id = format!("vault/{name}");
+        let body = json!({"agent_id": "mallory", "content": content, "skill_id": id});
+        let (status, out) = fx.post("/dashboard/api/skills", body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{out}");
+    }
     assert_eq!(private_summary(&fx), before);
+}
+
+/// The Edit button posts the skill's own id: the new version stays private.
+#[tokio::test]
+async fn editing_a_private_skill_does_not_publish_it() {
+    let fx = protected_with(seed);
+    let id = "vault/family-rules";
+    let content = markdown("family-rules", "new text");
+    let body = json!({"agent_id": "astro", "content": content, "skill_id": id});
+    let (status, out) = fx
+        .call_as("POST", "/dashboard/api/skills", Some(body), Some(PIN))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["skill_id"], id);
+    let (_, list) = call(&fx, "GET", "/dashboard/api/skills", Some(PIN)).await;
+    assert_eq!(listed(&list), ["shared-rules", id]);
+    assert_eq!(private_summary(&fx).0, 3);
 }
 
 #[tokio::test]

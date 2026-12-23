@@ -3249,6 +3249,8 @@ async fn api_upload_skill(
     let mut upload = SkillUpload::new(&body.agent_id, fmt, &body.content);
     if let Some(ref id) = body.skill_id {
         if !id.is_empty() {
+            // A new version of a private skill, as from the Edit button.
+            require_usable_skill(&state, id)?;
             upload = upload.with_skill_id(id);
         }
     }
@@ -4247,6 +4249,7 @@ pub(crate) const DAEMON_SETTINGS: &[SettingSpec] = &[
     },
     SettingSpec {
         validate: Some(validate_body_limit),
+        security_sensitive: true,
         ..SettingSpec::new("MENTISDB_MAX_CONNECTIONS_PER_PEER", "256", Number, false,
             "Connections one remote address (IPv6 /64) may hold open across all listeners; 0 switches the cap off. Loopback, and so a reverse proxy on this host, is never capped.")
     },
