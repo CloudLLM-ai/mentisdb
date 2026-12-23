@@ -448,11 +448,11 @@ async fn test_blank_or_padded_pin_is_rejected() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(!dir.join(".env").exists());
 
-    let (status, body) = save(&dir, json!({ "MENTISDB_DASHBOARD_PIN": "12 34" })).await;
+    let (status, body) = save(&dir, json!({ "MENTISDB_DASHBOARD_PIN": "123 456" })).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         parse_env_file(&dir),
-        [("MENTISDB_DASHBOARD_PIN".into(), "12 34".into())]
+        [("MENTISDB_DASHBOARD_PIN".into(), "123 456".into())]
     );
     std::env::remove_var("MENTISDB_DASHBOARD_PIN");
     let _ = std::fs::remove_dir_all(&dir);

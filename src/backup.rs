@@ -466,6 +466,10 @@ pub fn create_backup(options: &BackupOptions) -> io::Result<BackupManifest> {
         if rel_str == "cli-wizard-state.json" {
             continue;
         }
+        // Known browsers and wrong-PIN counts belong to this installation.
+        if rel_str.starts_with("dashboard-pin-guard.json") {
+            continue;
+        }
 
         // Skills and webhooks — optional
         if rel_str == "mentisdb-skills.bin" {

@@ -1,4 +1,10 @@
 UNRELEASED
+  - feat(security): a short dashboard PIN can no longer be guessed by patience. Browsers that
+    signed in before are remembered (`mentisdb_device` cookie) and keep their own allowance;
+    with a PIN under 12 characters everybody else gets 100 wrong guesses in total, across
+    restarts, and then only known browsers may try. A 12+ character PIN, or deleting
+    `dashboard-pin-guard.json`, and a restart lifts that. New PINs saved from the dashboard
+    need 6 characters; an existing shorter PIN keeps working. Wrong PINs are now logged.
   - feat(dashboard): 3D memory view. "3D view" on a chain's page (or the address
     `/dashboard#graph/<chain>[/<thought id>]`) draws the chain as blocks from left to right,
     one lane in depth per thought type, height by importance, joined by the hash chain, with
@@ -8,7 +14,6 @@ UNRELEASED
     and load other ranges on request. It needs WebGL 2 and says so when it is missing.
     three.js r185 is embedded in the binary; nothing is fetched from elsewhere and the
     dashboard's CSP is unchanged.
-  - docs: the README says that no minimum PIN length is enforced and that a restart clears the wrong-PIN counters.
   - feat(dashboard): `GET /dashboard/api/chains/{chain}/graph?from=&limit=` lists a window of
     a chain for the coming 3D memory view: compact columns (id, type, agent, importance,
     time, flags, one-line label) and one row per ref or relation, at most 10,000 thoughts per

@@ -1876,9 +1876,8 @@ Dashboard capabilities:
 - Settings tab to view and edit all `MENTISDB_*` environment variables with live apply, reset-to-default, and `.env` persistence
 
 Protect the dashboard with `MENTISDB_DASHBOARD_PIN` whenever the daemon is reachable
-outside localhost, and make it long and random: no minimum length is enforced. Wrong PINs
-are limited per client and over all clients (see "PIN brute-force limiting" below). The
-counters are in memory, so a restart clears them.
+outside localhost, and make it long and random (12 or more characters). Wrong PINs are
+limited (see "PIN brute-force limiting" below).
 
 ### Host allowlist
 
@@ -1956,9 +1955,18 @@ Dashboard API rules (0.10.9):
   lock **every** PIN attempt, a correct PIN included, for 60 seconds, doubling on each repeat
   up to one hour (forgiven after two quiet hours). That caps an attacker who rotates through
   many addresses, at the cost that an attacker can make the owner wait; a signed-in session
-  (cookie) is unaffected. Refusals are `429` with `Retry-After`. These limits bound guessing
-  to at most about 600 tries an hour, which is not enough against a 4-digit PIN: **use a
-  long random PIN** (12+ characters) for any dashboard reachable beyond localhost.
+  (cookie) is unaffected. Refusals are `429` with `Retry-After`, and wrong PINs are logged
+  with the client's address.
+- **Known devices and short PINs.** A browser that signs in gets a one-year `mentisdb_device`
+  cookie. It signs nobody in; it gives that browser its own allowance, so neither the global
+  lockout nor the budget below can shut the owner out. With a PIN shorter than 12 characters,
+  everybody else gets 100 wrong guesses in total, kept across restarts in
+  `dashboard-pin-guard.json` (about a 1% chance against a random 4-digit PIN). After that only
+  known devices may try the PIN. To let new ones in again, set a PIN of 12 or more characters,
+  or delete that file, and restart. `Authorization: Bearer <pin>` clients such as the CLI count
+  as unknown. New PINs saved from the dashboard need at least 6 characters; a shorter one that
+  is already configured keeps working. **Use a long random PIN** (12+ characters) for any
+  dashboard reachable beyond localhost.
 - **Chain keys** created from the dashboard (bootstrap, branch target, copy-to target) must
   match `[A-Za-z0-9_-]` and be at most 128 characters, otherwise `400`.
 - **Paging** is clamped to `per_page` at most 500 and `page` at most 1000.

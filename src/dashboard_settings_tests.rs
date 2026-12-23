@@ -228,11 +228,11 @@ fn every_setting_accepts_blank_and_its_default_and_rejects_the_wrong_kind() {
                 "{}",
                 spec.name
             ),
-            // Free text is accepted unless the setting has its own check; a
-            // secret's check (the PIN) only refuses blank or padded values.
+            // Free text is accepted unless the setting has its own check; three
+            // letters pass none of those checks (for the PIN they are too short).
             SettingKind::Text => assert_eq!(
                 validate_setting(spec.name, "abc").is_ok(),
-                spec.validate.is_none() || spec.secret,
+                spec.validate.is_none(),
                 "{}",
                 spec.name
             ),

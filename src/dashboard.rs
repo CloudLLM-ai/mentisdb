@@ -47,10 +47,16 @@ use std::time::Instant;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
+use pin_guard::PinCheck;
+
 /// Data endpoint and embedded files of the 3D memory view. Declared here, with a path, so the test
 /// binaries that mount this file get it too.
 #[path = "dashboard_graph.rs"]
 pub(crate) mod graph;
+
+/// Known devices and the lifetime guess budget behind the dashboard PIN.
+#[path = "dashboard_pin.rs"]
+pub(crate) mod pin_guard;
 
 // ── Embedded static HTML ──────────────────────────────────────────────────────
 
@@ -735,7 +741,8 @@ async fn pin_auth_middleware(
     // ── Check Authorization: Bearer <pin> header ──────────────────────────
     // The bearer path is a PIN oracle just like the login form, so it shares
     // the login form's per-IP failure limiter: without it a client could try
-    // every PIN at wire speed against any dashboard route.
+    // every PIN at wire speed against any dashboard route. A known device's
+    // cookie counts here too.
     let mut bearer_valid = false;
     if let Some(provided) = auth_header
         .as_deref()
@@ -746,15 +753,18 @@ async fn pin_auth_middleware(
                 .extensions()
                 .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>(),
         );
-        if let Some(retry_after) = pin_retry_after(&ip_key) {
-            return too_many_pin_attempts(retry_after);
-        }
-        // Constant-time comparison to prevent timing attacks.
-        if subtle::ConstantTimeEq::ct_eq(provided.as_bytes(), required_pin.as_bytes()).into() {
-            bearer_valid = true;
-            clear_pin_failures(&ip_key);
-        } else {
-            record_pin_failure(&ip_key);
+        let device = cookie_header.as_deref().and_then(pin_guard::device_token);
+        match pin_guard::check_pin(
+            &state.mentisdb_dir,
+            &ip_key,
+            device,
+            provided,
+            &required_pin,
+        ) {
+            PinCheck::Accepted => bearer_valid = true,
+            PinCheck::Wrong => {}
+            PinCheck::Wait(seconds) => return too_many_pin_attempts(seconds),
+            PinCheck::KnownDevicesOnly => return known_devices_only(),
         }
     }
 
@@ -846,8 +856,8 @@ pub(crate) const GLOBAL_BACKOFF_MAX_SECS: u64 = 3600;
 ///    the owner wait. A signed-in owner (session cookie) is not affected, and
 ///    neither is the daemon, only the PIN prompt.
 ///
-/// A short numeric PIN is still guessable at the rates this allows: use a long
-/// random PIN (see the README).
+/// A short PIN would still be guessable at the rates this allows, so
+/// [`pin_guard`] also limits the total for clients that never signed in.
 #[derive(Debug)]
 pub(crate) struct PinLimiter {
     /// Per client: failures counted and the time of the latest one.
@@ -887,6 +897,12 @@ impl PinLimiter {
             }
             self.locked_until = None;
         }
+        self.client_blocked(key, now)
+    }
+
+    /// [`PinLimiter::blocked`] without the global lockout, for a client that
+    /// strangers must not be able to shut out (a known device).
+    pub(crate) fn client_blocked(&mut self, key: &str, now: Instant) -> Option<u64> {
         let (count, last) = self.per_client.get(key).copied()?;
         let age = now.saturating_duration_since(last).as_secs();
         if age >= RATE_LIMIT_WINDOW_SECS {
@@ -899,6 +915,16 @@ impl PinLimiter {
     /// Count one failed PIN attempt by `key`.
     pub(crate) fn record_failure(&mut self, key: &str, now: Instant) {
         self.count_global_failure(now);
+        self.record_client_failure(key, now);
+    }
+
+    /// Failures of `key` that still count.
+    pub(crate) fn failures(&self, key: &str) -> u32 {
+        self.per_client.get(key).map_or(0, |(count, _)| *count)
+    }
+
+    /// Count one failed attempt by `key` without touching the global budget.
+    pub(crate) fn record_client_failure(&mut self, key: &str, now: Instant) {
         if !self.per_client.contains_key(key) && self.per_client.len() >= RATE_LIMIT_MAX_TRACKED {
             self.per_client.retain(|_, (_, last)| {
                 now.saturating_duration_since(*last).as_secs() < RATE_LIMIT_WINDOW_SECS
@@ -1059,37 +1085,27 @@ fn client_ip_key(
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// `Some(seconds to wait)` while `ip_key` may not try a PIN (its own budget is
-/// spent, or the dashboard as a whole is backing off), else `None`.
-fn pin_retry_after(ip_key: &str) -> Option<u64> {
-    PIN_LIMITER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .blocked(ip_key, Instant::now())
-}
-
-/// Counts one failed PIN attempt for `ip_key`.
-fn record_pin_failure(ip_key: &str) {
-    PIN_LIMITER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .record_failure(ip_key, Instant::now());
-}
-
-/// Forgets the failed attempts of `ip_key` after a correct PIN.
-fn clear_pin_failures(ip_key: &str) {
-    PIN_LIMITER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .record_success(ip_key);
-}
-
 /// The `429` answer for a PIN attempt refused by the limiter.
 fn too_many_pin_attempts(retry_after_secs: u64) -> Response {
     (
         StatusCode::TOO_MANY_REQUESTS,
         [(header::RETRY_AFTER, retry_after_secs.to_string())],
         "Too many failed attempts. Try again later.",
+    )
+        .into_response()
+}
+
+/// The `429` answer while only known devices may try the PIN.
+fn known_devices_only() -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        format!(
+            "Too many wrong PINs. Only browsers that have signed in before can sign in now. \
+             On the server, set MENTISDB_DASHBOARD_PIN to at least {} characters, or delete {} \
+             from the data directory, and restart.",
+            pin_guard::STRONG_PIN_CHARS,
+            pin_guard::GUARD_FILE
+        ),
     )
         .into_response()
 }
@@ -1115,21 +1131,25 @@ async fn handle_login(
     );
     let ip_key = ip_key_owned.as_str();
 
-    // Check rate limit before PIN comparison.
-    if let Some(retry_after) = pin_retry_after(ip_key) {
-        return too_many_pin_attempts(retry_after);
-    }
+    let device = headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(pin_guard::device_token);
 
-    let pin_matches = state
-        .dashboard_pin
-        .as_deref()
-        .map(|required| {
-            subtle::ConstantTimeEq::ct_eq(form.pin.as_bytes(), required.as_bytes()).into()
-        })
-        .unwrap_or(true); // No PIN configured → any submission succeeds.
+    let pin_matches = match state.dashboard_pin.as_deref() {
+        // No PIN configured → any submission succeeds.
+        None => true,
+        Some(required) => {
+            match pin_guard::check_pin(&state.mentisdb_dir, ip_key, device, &form.pin, required) {
+                PinCheck::Accepted => true,
+                PinCheck::Wrong => false,
+                PinCheck::Wait(seconds) => return too_many_pin_attempts(seconds),
+                PinCheck::KnownDevicesOnly => return known_devices_only(),
+            }
+        }
+    };
 
     if pin_matches {
-        clear_pin_failures(ip_key);
         // Issue a random session token so the PIN itself is never stored in
         // the browser cookie.
         let session_token = Uuid::new_v4().to_string();
@@ -1148,23 +1168,24 @@ async fn handle_login(
         } else {
             ""
         };
+        let mut cookies = vec![format!(
+            "mentisdb_session={session_token}; Path=/; HttpOnly{secure_attr}; SameSite=Strict"
+        )];
+        if state.dashboard_pin.is_some() {
+            cookies.push(format!(
+                "{}={}; Path=/dashboard; Max-Age={}; HttpOnly{secure_attr}; SameSite=Strict",
+                pin_guard::DEVICE_COOKIE,
+                pin_guard::remember_device(&state.mentisdb_dir, device),
+                pin_guard::DEVICE_COOKIE_MAX_AGE_SECS
+            ));
+        }
         (
             StatusCode::SEE_OTHER,
-            [
-                (
-                    header::SET_COOKIE,
-                    format!(
-                        "mentisdb_session={}; Path=/; HttpOnly{secure_attr}; SameSite=Strict",
-                        session_token
-                    ),
-                ),
-                (header::LOCATION, "/dashboard".to_string()),
-            ],
-            "",
+            [(header::LOCATION, "/dashboard")],
+            axum::response::AppendHeaders(cookies.into_iter().map(|c| (header::SET_COOKIE, c))),
         )
             .into_response()
     } else {
-        record_pin_failure(ip_key);
         Redirect::to("/dashboard/login?error=1").into_response()
     }
 }
@@ -4418,8 +4439,10 @@ fn validate_port(_name: &str, value: &str) -> Result<(), String> {
 /// Startup trims `MENTISDB_DASHBOARD_PIN` and treats an empty result as "no
 /// PIN", so a blank PIN would restart as an open dashboard and one with
 /// leading or trailing whitespace would load as a different PIN than the
-/// operator typed. Both are refused (inner spaces are fine). An empty value
-/// never reaches this check: it means "unchanged".
+/// operator typed. Both are refused (inner spaces are fine), and so is a PIN
+/// shorter than [`pin_guard::MIN_PIN_CHARS`]. A shorter one that is already
+/// configured keeps working. An empty value never reaches this check: it means
+/// "unchanged".
 fn validate_pin(_name: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         Err("a PIN made only of whitespace would leave the dashboard open after a restart".into())
@@ -4428,6 +4451,12 @@ fn validate_pin(_name: &str, value: &str) -> Result<(), String> {
             "a PIN must not start or end with whitespace: the daemon trims it when it starts"
                 .into(),
         )
+    } else if value.chars().count() < pin_guard::MIN_PIN_CHARS {
+        Err(format!(
+            "a PIN needs at least {} characters ({} or more is much safer)",
+            pin_guard::MIN_PIN_CHARS,
+            pin_guard::STRONG_PIN_CHARS
+        ))
     } else {
         Ok(())
     }
