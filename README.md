@@ -175,8 +175,9 @@ published ports to work), and a fresh daemon has no authentication. Therefore:
   or VPN in front. Never publish `9471`/`9472` to the open internet as-is.
 - For any access beyond the host, set `MENTISDB_BEARER_TOKEN_ACCESS=true` and create
   tokens: `docker exec mentisdb mentisdb bearertoken create --global admin`.
-- Set `MENTISDB_DASHBOARD_PIN` in the container's environment (the Settings screen cannot set
-  the first one through a published port), and list the hostnames you reach the dashboard by in
+- Set `MENTISDB_DASHBOARD_PIN` in the container's environment (the Settings screen refuses the
+  first one through a published port in the usual setups, but some configurations can look
+  local, so set it before publishing), and list the hostnames you reach the dashboard by in
   `MENTISDB_DASHBOARD_ALLOWED_HOSTS` (the dashboard rejects unknown `Host` headers, and
   browsers calling REST or MCP must name an allowed host too; see
   [Host allowlist](#host-allowlist)).
@@ -1953,16 +1954,18 @@ Dashboard API rules (0.10.9):
 - **Skills need the PIN to change.** With no PIN the dashboard shows global skills but refuses
   (`403`) to upload, deprecate, revoke or delete any, because agents follow them as
   instructions. This closes the dashboard only: the `mentisdb skill` commands, REST and MCP are
-  unchanged and are guarded by bearer tokens, so turn `MENTISDB_BEARER_TOKEN_ACCESS` on if
-  anyone else can reach the daemon.
+  unchanged, and by default (bearer tokens off) REST and MCP still accept skill uploads,
+  deprecations, revocations and deletions from any peer that can reach them. Turn
+  `MENTISDB_BEARER_TOKEN_ACCESS` on before exposing those ports.
 - **The first PIN is set on the machine itself.** The Settings screen saves a first PIN only
-  over a loopback connection whose `Host` names loopback and that carries no `Forwarded`, `Via`,
-  `X-Forwarded-*` or `X-Real-IP` header. From another machine, in Docker or behind a proxy, set
-  `MENTISDB_DASHBOARD_PIN` in the environment or the `.env` file and restart. A reverse proxy
-  that forwards to `127.0.0.1` with a loopback `Host` and adds none of those headers, or a
-  container port published on the host, looks local: set the PIN before exposing the dashboard
-  that way. While the daemon holds a private chain, Settings changes are refused without a PIN
-  even locally, so the first PIN goes in the environment or `.env` then too.
+  over a loopback connection whose `Host` names loopback and that carries none of these headers:
+  `Forwarded`, `Via`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+  `X-Forwarded-Port` or `X-Real-IP`.
+  Some reverse-proxy configurations can still appear local (a plain `proxy_pass` to `127.0.0.1`,
+  for one), so set `MENTISDB_DASHBOARD_PIN` in the environment or the `.env` file, and restart,
+  before exposing the dashboard through a proxy or a published container port. While the daemon
+  holds a private chain, Settings changes are refused without a PIN even locally, so the first
+  PIN goes in the environment or `.env` then too.
 - **PIN brute-force limiting** covers the login form and the `Authorization: Bearer <pin>`
   path alike, in three layers. (1) Per client: 5 failures in 5 minutes block that client; an
   IPv6 client is one client per `/64` (a single customer owns a whole `/64`, so rotating

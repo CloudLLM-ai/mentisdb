@@ -60,10 +60,10 @@
 
     <h3>1. A dashboard in the style of 32-bit RPGs</h3>
     <p>
-      Blue windows, a side menu with a pointing hand, and a help line at the bottom. Your
+      Blue windows, a side menu with a pointing hand, and a contextual help line. Your
       chains are save files and your agents are a party, with portraits. The PIN prompt is a
       title screen. Every screen and function is still there, and the arrow keys and Enter
-      work in the lists. The 3D memory view follows the style: flat shaded blocks on a tiled
+      work in the menu, the lists and the agent cards. The 3D memory view follows the style: flat shaded blocks on a tiled
       floor, drawn at low resolution with 15-bit color.
     </p>
     <p>
@@ -82,16 +82,18 @@
     </p>
     <p>
       This closes the dashboard only. The <code>mentisdb skill</code> commands, REST and MCP are
-      unchanged, and on a default daemon, with bearer tokens off, anyone who can reach those
-      ports can still change skills. They are guarded by bearer tokens: turn on
-      <code>MENTISDB_BEARER_TOKEN_ACCESS</code> if others can reach your daemon.
+      unchanged, so by default (bearer tokens off) REST and MCP still accept skill changes from
+      anyone who can reach those ports. Turn on <code>MENTISDB_BEARER_TOKEN_ACCESS</code>
+      before exposing them.
     </p>
     <p>
       The first PIN is stricter too. Whoever picked it from another machine took over the
       dashboard after the next restart, so it is now saved only for a connection from the
-      machine itself: loopback, a loopback host name, and no forwarding headers. A reverse proxy
-      that forwards to <code>127.0.0.1</code> without adding such headers, or a container port
-      published on the host, looks local. <strong>Set <code>MENTISDB_DASHBOARD_PIN</code> in the
+      machine itself: loopback, a loopback host name, and none of the headers
+      <code>Forwarded</code>, <code>Via</code>, <code>X-Forwarded-For</code>,
+      <code>X-Forwarded-Host</code>, <code>X-Forwarded-Proto</code>, <code>X-Forwarded-Port</code>
+      or <code>X-Real-IP</code>. Some reverse-proxy configurations can still appear local.
+      <strong>Set <code>MENTISDB_DASHBOARD_PIN</code> in the
       environment or the <code>.env</code> file before exposing the dashboard through a proxy or
       container port</strong>, and also when the daemon holds a private chain, because Settings
       changes are refused without a PIN then, even locally.
@@ -106,18 +108,19 @@
 
     <h3>Upgrading</h3>
     <p>
-      No data migration. Restart the daemon after upgrading. The dashboard's own HTTP API is
-      stricter: skill changes return <code>403</code> without a PIN, saving a first PIN from a
-      caller that is not local returns <code>403</code>, and <code>/dashboard/api/version</code>
-      has a new <code>pin_set</code> field. The
+      No data migration. Restart the daemon after upgrading. The dashboard's own HTTP API
+      changes: skill changes return <code>403</code> without a PIN, saving a first PIN from a
+      caller that is not local returns <code>403</code> (and the settings list marks it
+      locked), and <code>/dashboard/api/version</code> has a new <code>pin_set</code> field. The
       <a href="mentisdb-0.13.1.62-release-notes.md">release notes</a> have the details.
     </p>
     <pre><code>cargo install mentisdb --locked --force</code></pre>
     <p>
-      With Docker, pulling the image does not change a running container: recreate it
-      (<code>docker compose pull &amp;&amp; docker compose up -d</code>, or remove the container and
-      run it again with the same volume, environment and ports from
-      <code>ghcr.io/cloudllm-ai/mentisdb:0.13.1.62</code>), then check that the dashboard shows
+      With Docker, pulling an image does not change a running container: recreate it. With
+      Compose, change <code>image:</code> to <code>ghcr.io/cloudllm-ai/mentisdb:0.13.1.62</code>,
+      then run <code>docker compose pull &amp;&amp; docker compose up -d</code>. Otherwise pull the
+      image, <code>docker stop</code> the container, <code>docker rm</code> it and run the new
+      image with the same volume, environment and ports. Then check that the dashboard shows
       <code>v0.13.1</code>.
     </p>
   </article>

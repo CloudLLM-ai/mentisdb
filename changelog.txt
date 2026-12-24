@@ -4,20 +4,23 @@
     deprecate, revoke or delete them. Those dashboard routes now answer `403` until
     `MENTISDB_DASHBOARD_PIN` is set; reading global skills works as before, and the Skills
     screen says it is read only. This closes the dashboard only: the `mentisdb skill`
-    commands, REST and MCP are unchanged and are guarded by bearer tokens, so turn
-    `MENTISDB_BEARER_TOKEN_ACCESS` on if anyone else can reach the daemon
+    commands, REST and MCP are unchanged, and by default (bearer tokens off) REST and MCP
+    still accept skill uploads, deprecations, revocations and deletions from any peer that
+    can reach them. Turn `MENTISDB_BEARER_TOKEN_ACCESS` on before exposing those ports
     (`tests/dashboard_private_skills_tests.rs`, `tests/open_daemon_skills_tests.rs`).
   - fix(security): a dashboard without a PIN saves its first PIN only from the machine the
-    daemon runs on: the connection comes from loopback, `Host` names loopback, and no
-    `Forwarded`, `Via`, `X-Forwarded-*` or `X-Real-IP` header is present. Whoever chose it
-    from elsewhere controlled the dashboard after the next restart. A reverse proxy that
-    forwards to `127.0.0.1` without adding those headers, or a container port published on
-    the host, looks local: set `MENTISDB_DASHBOARD_PIN` in the environment or the `.env` file
-    before exposing the dashboard that way, and likewise while the daemon holds a private
-    chain (Settings changes are then refused without a PIN even locally). Changing a PIN after
-    signing in works from anywhere. For scripts: dashboard skill POST and DELETE now return
-    `403` without a PIN, `POST /dashboard/api/settings` with a first PIN returns `403` for
-    callers that are not local, and `GET /dashboard/api/version` gains `pin_set`
+    daemon runs on: the connection comes from loopback, `Host` names loopback, and none of
+    `Forwarded`, `Via`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+    `X-Forwarded-Port` or `X-Real-IP` is present. Whoever chose it from elsewhere controlled
+    the dashboard after the next restart. Some reverse-proxy configurations can still appear
+    local (a plain `proxy_pass` to `127.0.0.1`, for one): set `MENTISDB_DASHBOARD_PIN` in the
+    environment or the `.env` file before exposing the dashboard through a proxy or a
+    published container port. The same goes while the daemon holds a private chain (Settings
+    changes are then refused without a PIN even locally). Changing a PIN after signing in
+    works from anywhere. Dashboard API changes for scripts: skill POST and DELETE return
+    `403` without a PIN; `POST /dashboard/api/settings` with a first PIN returns `403` for
+    callers that are not local, and `GET /dashboard/api/settings` marks the PIN setting
+    locked for them; `GET /dashboard/api/version` gains `pin_set`
     (`tests/dashboard_first_pin_tests.rs`).
   - fix(dashboard): a correct PIN no longer bounces back to the sign-in page. Browsers may
     send each cookie in its own Cookie header over HTTP/2, and the dashboard read only the
