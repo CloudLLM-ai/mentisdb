@@ -1117,8 +1117,9 @@ fn client_ip_key(
 /// keep out visitors relayed by a reverse proxy on the same machine, which
 /// connects from loopback itself. A proxy that forwards to the daemon with a
 /// loopback `Host` and adds none of these headers (a plain `proxy_pass` to
-/// `127.0.0.1`, or a container port published on the host) cannot be told
-/// apart, so the PIN has to be set before the dashboard is exposed that way. Anything unknown is not local.
+/// `127.0.0.1`, or a container port published on the host, depending on the
+/// network configuration) cannot be told apart, so the PIN has to be set before
+/// the dashboard is exposed that way. Anything unknown is not local.
 struct LocalVisitor(bool);
 
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for LocalVisitor {

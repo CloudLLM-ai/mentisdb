@@ -46,6 +46,14 @@ fn skill(name: &str) -> String {
     format!("---\nname: {name}\ndescription: about {name}\n---\n\n# {name}\n\nBody of {name}.\n")
 }
 
+/// A successful MCP tool call: the body parsed, has no JSON-RPC error, and its
+/// result is not an error result.
+fn assert_tool_succeeded(what: &str, body: &Value) {
+    assert!(body.is_object(), "{what}: not JSON: {body}");
+    assert!(body["error"].is_null(), "{what}: {body}");
+    assert_eq!(body["result"]["isError"], json!(false), "{what}: {body}");
+}
+
 fn tool(name: &str, arguments: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
            "params": {"name": name, "arguments": arguments}})
@@ -101,16 +109,16 @@ async fn test_a_default_daemon_lets_a_remote_peer_change_global_skills_over_rest
     );
     let (status, body) = from_stranger(&mcp, "POST", "/", Some(upload)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["error"].is_null(), "{body}");
+    assert_tool_succeeded("upload", &body);
     for name in ["mentisdb_deprecate_skill", "mentisdb_revoke_skill"] {
         let change = tool(name, json!({"skill_id": "planted-too", "reason": "test"}));
         let (status, body) = from_stranger(&mcp, "POST", "/", Some(change)).await;
         assert_eq!(status, StatusCode::OK, "{name}: {body}");
-        assert!(body["error"].is_null(), "{name}: {body}");
+        assert_tool_succeeded(name, &body);
     }
     let delete = tool("mentisdb_delete_skill", json!({"skill_id": "planted-too"}));
     let (status, body) = from_stranger(&mcp, "POST", "/", Some(delete)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["error"].is_null(), "{body}");
+    assert_tool_succeeded("delete", &body);
     let _ = std::fs::remove_dir_all(&dir);
 }

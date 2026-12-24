@@ -324,7 +324,7 @@ fn session_cookie(reply: &Reply) -> String {
         .to_string()
 }
 
-/// Over HTTP/2 a browser sends each cookie in its own `Cookie` header, the
+/// Over HTTP/2 a browser may send each cookie in its own `Cookie` header, the
 /// longer path first: `mentisdb_device` (Path=/dashboard) comes before
 /// `mentisdb_session` (Path=/), and a cookie of another dashboard on the same
 /// host (cookies ignore the port) can come first too. Every header counts, or a
