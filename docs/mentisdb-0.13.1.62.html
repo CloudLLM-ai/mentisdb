@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MentisDB 0.13.1.62 — A dashboard from the 32-bit era, and a safer one</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      line-height: 1.7;
+      color: #1a1a2e;
+      background: #fafafa;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+    header { margin-bottom: 3rem; border-bottom: 1px solid #e0e0e0; padding-bottom: 1.5rem; }
+    header h1 { font-size: 1.8rem; font-weight: 700; }
+    header h1 a { color: #1a1a2e; text-decoration: none; }
+    header p { color: #666; margin-top: 0.25rem; font-size: 0.95rem; }
+    article { margin-bottom: 3rem; }
+    article h2 { font-size: 1.4rem; margin-bottom: 0.5rem; }
+    article h3 { font-size: 1.15rem; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #333; }
+    article .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
+    article p { margin-bottom: 1rem; }
+    article ul { margin-left: 1.5rem; margin-bottom: 1rem; }
+    article li { margin-bottom: 0.4rem; }
+    article code { background: #f0f0f0; padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.9em; }
+    article pre { background: #f5f5f5; padding: 1rem; border-radius: 4px; overflow-x: auto; margin-bottom: 1rem; }
+    article pre code { background: none; padding: 0; }
+    article table { border-collapse: collapse; margin-bottom: 1rem; font-size: 0.9rem; width: 100%; }
+    article th, article td { border-bottom: 1px solid #e0e0e0; padding: 0.35rem 0.5rem; text-align: left; }
+    article figure { margin: 0 0 1.25rem; }
+    article img { width: 100%; height: auto; display: block; border-radius: 6px; }
+    article figcaption { color: #666; font-size: 0.85rem; margin-top: 0.4rem; }
+    a { color: #4361ee; }
+    .callout { background: #eef2ff; border-left: 3px solid #4361ee; border-radius: 0 4px 4px 0; padding: 1rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+    </nav>
+    <h1><a href="index.html">MentisDB Blog</a></h1>
+    <p>Durable memory for AI agents</p>
+  </header>
+
+  <article>
+    <h2>MentisDB 0.13.1.62 &mdash; A dashboard from the 32-bit era, and a safer one</h2>
+    <div class="meta">December 24, 2026</div>
+
+    <p>
+      The dashboard has a new look: the menus of a 32-bit role-playing game, the same as on
+      mentisdb.com. This release also closes a hole on dashboards that have no PIN, and fixes
+      a bug that sent people back to the sign-in page after typing the right PIN. Upgrade if
+      anyone but you can reach your dashboard, and read what it does not cover.
+    </p>
+
+    <h3>1. A dashboard in the style of 32-bit RPGs</h3>
+    <p>
+      Blue windows, a side menu with a pointing hand, and a help line at the bottom. Your
+      chains are save files and your agents are a party, with portraits. The PIN prompt is a
+      title screen. Every screen and function is still there, and the arrow keys and Enter
+      work in the lists. The 3D memory view follows the style: flat shaded blocks on a tiled
+      floor, drawn at low resolution with 15-bit color.
+    </p>
+    <p>
+      Not everyone wants the scanlines. <em>CRT</em> and <em>Motion</em> switch the effects off
+      (<em>CRT</em> also gives a sharp 3D view), the browser remembers your choice, and the
+      reduced-motion setting of your system turns motion off by itself. The fonts are inside
+      the MentisDB program; nothing is loaded from the internet.
+    </p>
+
+    <h3>2. A dashboard without a PIN no longer changes skills</h3>
+    <p>
+      Skills are instructions that agents load. On a dashboard with no PIN, anyone who could
+      reach its port could upload, deprecate, revoke or delete them. Those actions now answer
+      <code>403</code> until you set <code>MENTISDB_DASHBOARD_PIN</code>. Reading skills works as
+      before, and the Skills screen says it is read only.
+    </p>
+    <p>
+      This closes the dashboard only. The <code>mentisdb skill</code> commands, REST and MCP are
+      unchanged, and on a default daemon, with bearer tokens off, anyone who can reach those
+      ports can still change skills. They are guarded by bearer tokens: turn on
+      <code>MENTISDB_BEARER_TOKEN_ACCESS</code> if others can reach your daemon.
+    </p>
+    <p>
+      The first PIN is stricter too. Whoever picked it from another machine took over the
+      dashboard after the next restart, so it is now saved only for a connection from the
+      machine itself: loopback, a loopback host name, and no forwarding headers. A reverse proxy
+      that forwards to <code>127.0.0.1</code> without adding such headers, or a container port
+      published on the host, looks local. <strong>Set <code>MENTISDB_DASHBOARD_PIN</code> in the
+      environment or the <code>.env</code> file before exposing the dashboard through a proxy or
+      container port</strong>, and also when the daemon holds a private chain, because Settings
+      changes are refused without a PIN then, even locally.
+    </p>
+
+    <h3>3. The right PIN keeps you signed in</h3>
+    <p>
+      Browsers may send each cookie on its own line over HTTP/2, and the dashboard looked at only
+      the first one, so it could miss that you had signed in. It reads them all now, also when
+      another dashboard on the same host, such as MentisChat, has cookies there.
+    </p>
+
+    <h3>Upgrading</h3>
+    <p>
+      No data migration. Restart the daemon after upgrading. The dashboard's own HTTP API is
+      stricter: skill changes return <code>403</code> without a PIN, saving a first PIN from a
+      caller that is not local returns <code>403</code>, and <code>/dashboard/api/version</code>
+      has a new <code>pin_set</code> field. The
+      <a href="mentisdb-0.13.1.62-release-notes.md">release notes</a> have the details.
+    </p>
+    <pre><code>cargo install mentisdb --locked --force</code></pre>
+    <p>
+      With Docker, pulling the image does not change a running container: recreate it
+      (<code>docker compose pull &amp;&amp; docker compose up -d</code>, or remove the container and
+      run it again with the same volume, environment and ports from
+      <code>ghcr.io/cloudllm-ai/mentisdb:0.13.1.62</code>), then check that the dashboard shows
+      <code>v0.13.1</code>.
+    </p>
+  </article>
+</body>
+</html>
