@@ -70,10 +70,8 @@ async fn test_a_default_daemon_lets_a_remote_peer_change_global_skills_over_rest
         "the default is no bearer tokens"
     );
     let rest = rest_router(config.clone());
-    let (mcp, _events) = standard_mcp_router(
-        config,
-        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-    );
+    let (mcp, _events) =
+        standard_mcp_router(config, std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
 
     let (status, body) = from_stranger(
         &rest,

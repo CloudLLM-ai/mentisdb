@@ -202,10 +202,10 @@ fn the_arrow_keys_also_walk_the_agent_cards() {
 #[test]
 fn the_chain_list_is_requested_once_on_load() {
     assert!(INDEX.contains("_chainsRequested = true;"));
-    assert!(INDEX.contains(
-        "if (!_chainsRequested) api('/dashboard/api/chains').then(showTotals)"
-    ));
-    let route_call = INDEX.find("    route();\n    // The chain list loads").expect("route first");
+    assert!(INDEX.contains("if (!_chainsRequested) api('/dashboard/api/chains').then(showTotals)"));
+    let route_call = INDEX
+        .find("    route();\n    // The chain list loads")
+        .expect("route first");
     let totals = INDEX.find("if (!_chainsRequested)").unwrap();
     assert!(route_call < totals);
 }
