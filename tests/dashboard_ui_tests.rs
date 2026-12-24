@@ -1,0 +1,172 @@
+//! The dashboard's look: the embedded style sheet and fonts over the real
+//! router, and the rules the pages keep (nothing from another host, one theme
+//! for both pages, switches that work before the first paint). How it looks
+//! needs a browser and is checked by hand.
+
+#![cfg(feature = "server")]
+
+pub use mentisdb::access;
+pub use mentisdb::audience;
+pub use mentisdb::auth;
+pub use mentisdb::operator;
+pub use mentisdb::search;
+pub use mentisdb::{
+    chain_storage_filename, deregister_chain, load_registered_chains, AgentStatus,
+    BinaryStorageAdapter, ManagedVectorProviderKind, MentisDb, PublicKeyAlgorithm,
+    RankedSearchGraph, RankedSearchHit, RankedSearchQuery, SkillFormat, SkillRegistry, SkillUpload,
+    StorageAdapterKind, Thought, ThoughtInput, ThoughtQuery, ThoughtRelation, ThoughtRelationKind,
+    ThoughtRole, ThoughtType,
+};
+
+#[path = "../src/dashboard.rs"]
+mod dashboard_impl;
+
+mod dashboard_cov_common;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use dashboard_cov_common::{protected_with, Fixture};
+use dashboard_impl::ui::UI_ASSETS;
+use tower::util::ServiceExt;
+
+const ASSETS: &str = "/dashboard/assets/ui";
+const INDEX: &str = include_str!("../src/dashboard_static/index.html");
+const LOGIN: &str = include_str!("../src/dashboard_static/login.html");
+const THEME: &str = include_str!("../src/dashboard_static/ui/theme.css");
+const VIEWER: &str = include_str!("../src/dashboard_static/graph3d/graph3d.css");
+
+async fn get(fx: &Fixture, path: &str, headers: &[(&str, &str)]) -> axum::response::Response {
+    let mut request = Request::get(path);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request.body(Body::empty()).unwrap();
+    fx.app.clone().oneshot(request).await.unwrap()
+}
+
+fn header_of<'a>(response: &'a axum::response::Response, name: &str) -> &'a str {
+    response
+        .headers()
+        .get(name)
+        .map_or("", |value| value.to_str().unwrap())
+}
+
+/// The `url(...)` targets of a style sheet, without quotes.
+fn urls(css: &str) -> Vec<&str> {
+    css.split("url(")
+        .skip(1)
+        .map(|rest| match rest.chars().next().unwrap() {
+            quote @ ('"' | '\'') => rest[1..].split(quote).next().unwrap(),
+            _ => rest.split(')').next().unwrap(),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn theme_files_reach_the_sign_in_page_without_a_pin() {
+    let fx = protected_with(|_| {});
+    for embedded in &UI_ASSETS {
+        let response = get(&fx, &format!("{ASSETS}/{}", embedded.path), &[]).await;
+        assert_eq!(response.status(), StatusCode::OK, "{}", embedded.path);
+        let expected = match embedded.path.rsplit('.').next().unwrap() {
+            "css" => "text/css; charset=utf-8",
+            "woff2" => "font/woff2",
+            _ => "text/plain; charset=utf-8",
+        };
+        assert_eq!(header_of(&response, "content-type"), expected);
+        assert_eq!(header_of(&response, "x-content-type-options"), "nosniff");
+        assert!(header_of(&response, "content-security-policy").starts_with("default-src 'self';"));
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body, embedded.body);
+    }
+}
+
+/// Being outside the PIN opens nothing else: other paths, other hosts and the
+/// 3D view's files answer as before.
+#[tokio::test]
+async fn theme_route_serves_only_its_own_files() {
+    let fx = protected_with(|_| {});
+    let css = format!("{ASSETS}/theme.css");
+    let first = get(&fx, &css, &[]).await;
+    let tag = header_of(&first, "etag").to_string();
+    assert!(!tag.is_empty());
+    let again = get(&fx, &css, &[("if-none-match", &tag)]).await;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    for path in [
+        "nope.css",
+        "../index.html",
+        "%2e%2e/index.html",
+        "fonts/README.md",
+    ] {
+        let status = get(&fx, &format!("{ASSETS}/{path}"), &[]).await.status();
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let foreign = get(&fx, &css, &[("host", "evil.example")]).await;
+    assert!(foreign.status().is_client_error());
+    let viewer = get(&fx, "/dashboard/assets/graph3d/view.js", &[]).await;
+    assert_eq!(viewer.status(), StatusCode::SEE_OTHER);
+}
+
+#[test]
+fn styles_load_only_embedded_files_and_every_font_has_its_licence() {
+    for url in urls(THEME) {
+        if url.starts_with("data:image/") {
+            continue;
+        }
+        let path = url.trim_start_matches("./");
+        assert!(UI_ASSETS.iter().any(|a| a.path == path), "{url}");
+    }
+    assert!(urls(VIEWER).is_empty());
+    assert!(!THEME.contains("@import"));
+    for font in UI_ASSETS.iter().filter(|a| a.path.ends_with(".woff2")) {
+        assert!(font.body.starts_with(b"wOF2"), "{}", font.path);
+        assert!(THEME.contains(font.path), "{} is never used", font.path);
+        let family = font.path["fonts/".len()..].split('-').next().unwrap();
+        let licence = format!("fonts/OFL-{}.txt", family.to_lowercase());
+        let text = UI_ASSETS
+            .iter()
+            .find(|a| a.path == licence)
+            .expect(&licence);
+        let text = std::str::from_utf8(text.body).unwrap();
+        assert!(text.contains("SIL OPEN FONT LICENSE"), "{licence}");
+    }
+}
+
+/// A variable that nothing defines silently drops the whole declaration.
+#[test]
+fn every_css_variable_in_use_is_defined() {
+    // `--c` is a color the viewer's script sets on single elements.
+    let defined = |name: &str| name == "--c" || THEME.contains(&format!("{name}:"));
+    for (file, text) in [
+        ("index", INDEX),
+        ("login", LOGIN),
+        ("theme", THEME),
+        ("viewer", VIEWER),
+    ] {
+        for rest in text.split("var(").skip(1) {
+            let name = rest.split([')', ',']).next().unwrap().trim();
+            let local = text.contains(&format!("{name}:"));
+            assert!(local || defined(name), "{file} uses {name}");
+        }
+    }
+}
+
+#[test]
+fn both_pages_share_the_theme_and_the_display_switches() {
+    for (name, html) in [("index", INDEX), ("login", LOGIN)] {
+        let link = html.find("/dashboard/assets/ui/theme.css").expect(name);
+        let early = html.find("dataset.crt").expect(name);
+        let body = html.find("<body").expect(name);
+        assert!(link < body && early < body, "{name} would flash unstyled");
+        assert!(!html.contains("<style"), "{name} has its own styles");
+        for key in ["mentis-crt", "mentis-motion", "prefers-reduced-motion"] {
+            assert!(html.contains(key), "{name} lacks {key}");
+        }
+        for switch in ["data-display=\"crt\"", "data-display=\"motion\""] {
+            assert!(html.contains(switch), "{name} lacks {switch}");
+        }
+    }
+    assert!(LOGIN.contains(r#"name="pin""#) && LOGIN.contains(r#"action="/dashboard/login""#));
+}

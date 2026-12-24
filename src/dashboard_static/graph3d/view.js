@@ -16,6 +16,8 @@ const MAX_HITS = 200;
 /** Seconds without input before the ambient motion stops altogether. */
 const SLEEP_AFTER = 45;
 const AMBIENT_FPS = 30;
+/** Drawn pixels per CSS pixel while the CRT is on. */
+const RETRO_RATIO = 0.5;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -71,9 +73,18 @@ class GraphView {
     this.stop = new AbortController();
     this.orbit = new OrbitCamera();
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    this.reduced = motion.matches;
-    this.orbit.instant = this.reduced;
-    motion.addEventListener('change', e => { this.reduced = this.orbit.instant = e.matches; this.wake(); }, { signal: this.stop.signal });
+    // The dashboard's CRT and Motion switches are data attributes of <html>.
+    const display = () => {
+      const { crt, motion: wanted } = document.documentElement.dataset;
+      this.reduced = this.orbit.instant = motion.matches || wanted === 'off';
+      this.retro = crt !== 'off';
+    };
+    display();
+    const changed = () => { display(); this.resize(); };
+    motion.addEventListener('change', changed, { signal: this.stop.signal });
+    const switches = new MutationObserver(changed);
+    switches.observe(document.documentElement, { attributes: true, attributeFilter: ['data-crt', 'data-motion'] });
+    this.stop.signal.addEventListener('abort', () => switches.disconnect());
     this.hidden = { types: new Set(), kinds: new Set(), agents: new Set() };
     this.selected = null;
     this.walk = null;
@@ -950,9 +961,9 @@ class GraphView {
   drawMarks() {
     const { context, w, h } = this.drawable(this.dom.marks), xs = this.mode === 'time' ? this.layout.time : this.layout.order;
     const at = i => (xs[i] / (xs[xs.length - 1] || 1)) * (w - 2);
-    if (this.hits && !this.walk) { context.fillStyle = '#e6edf3'; for (const i of this.hits.list) context.fillRect(at(i), 0, 1.5, 6); }
+    if (this.hits && !this.walk) { context.fillStyle = '#f0f4ff'; for (const i of this.hits.list) context.fillRect(at(i), 0, 1.5, 6); }
     if (this.walk) {
-      context.fillStyle = 'rgba(13,17,23,0.62)';
+      context.fillStyle = 'rgba(6,10,32,0.66)';
       context.fillRect(0, 0, w, h);
       for (const step of this.walk.steps.slice(1)) for (const i of step) { context.fillStyle = this.laneOf(i).color; context.fillRect(at(i), 4, 2, h - 8); }
       context.fillStyle = '#ffffff';
@@ -967,7 +978,9 @@ class GraphView {
     const { clientWidth: w, clientHeight: h } = this.dom.stage;
     if (!w || !h) return;
     this.trackWidth = 0;
-    this.scene.resize(w, h, Math.min(devicePixelRatio || 1, 2) * this.quality);
+    // With the CRT on, one drawn pixel covers a block of 2 by 2 on the page.
+    this.scene.resize(w, h, this.retro ? RETRO_RATIO : Math.min(devicePixelRatio || 1, 2) * this.quality, this.retro);
+    this.dom.canvas.classList.toggle('g3d-pixels', this.retro);
     this.orbit.aspect = w / h;
     if (this.model) { this.applyBounds(); this.drawHistory(); }
     this.dirty = true;
@@ -1133,7 +1146,7 @@ class GraphView {
         const own = spots.filter(s => s.lane.family === family), mid = own[Math.floor(own.length / 2)];
         put(family.label, family.color, mid.x, own.reduce((a, s) => a + s.y, 0) / own.length, 'g3d-lane g3d-familyname', mid.before);
       }
-    } else for (const s of spots) put(s.lane.type, s.lane.color, s.x, s.y, 'g3d-lane', s.before);
+    } else for (const s of spots) put(s.lane.type.replace(/([a-z])([A-Z])/g, '$1 $2'), s.lane.color, s.x, s.y, 'g3d-lane', s.before);
 
     // Index and date ticks along the front edge.
     const { now } = this.orbit, span = this.orbit.visibleWidth(), front = layout.depth / 2 + 2.6;
@@ -1150,12 +1163,18 @@ class GraphView {
         if (!p || p.x < lastX + 112 || p.x > width - 54 || p.y > height - 84 || p.y < 70) return;
         lastX = p.x;
         const day = dateTime(model.time[i]);
-        this.put(n++, 'g3d-tick', `${this.indexOf(i)}  ${span / STEP < 60 ? day.slice(5) : day.slice(0, 10)}`, '#8b949e', p.x, p.y);
+        this.put(n++, 'g3d-tick', `${this.indexOf(i)}  ${span / STEP < 60 ? day.slice(5) : day.slice(0, 10)}`, '#c9d3f5', p.x, p.y);
       };
       if (this.mode === 'order') {
         const offset = (step - (model.from % step)) % step;
         for (let i = offset + Math.max(0, Math.ceil((first - offset) / step)) * step; i <= last; i += step) tick(i);
       } else for (let x = Math.max(0, now.x - span); x <= now.x + span; x += span / 9) { const i = indexAtX(xs, x); if (Math.abs(xs[i] - x) < span / 9) tick(i); }
+    }
+
+    // The hand points at the selected thought.
+    if (this.selected != null) {
+      const p = scene.project(scene.localOf(this.selected, v)), edge = scene.project(scene.localOf(this.selected, v).setY(layout.y[this.selected] + scene.half[this.selected]));
+      if (p && edge && p.y > 60 && p.y < height - 90) this.put(n++, 'g3d-hand', '', '#ffffff', p.x - Math.max(4, Math.hypot(p.x - edge.x, p.y - edge.y)), p.y);
     }
 
     // The match a search is standing on.

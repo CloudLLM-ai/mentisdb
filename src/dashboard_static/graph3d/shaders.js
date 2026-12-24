@@ -18,6 +18,15 @@ const COMMON = /* glsl */ `
   uniform vec2 uFog;        // start, end
   uniform float uCrowd;     // share of the overlay light left when tens of thousands overlap
   uniform float uDensity;   // 1 up close .. 0 when thousands are in view
+  uniform float uRetro;     // 1 while the CRT is on
+  uniform vec2 uScreen;     // drawn pixels
+
+  // Whole-pixel corners, as on hardware without subpixel precision.
+  vec4 snap(vec4 clip) {
+    if (uRetro < 0.5 || clip.w <= 0.0) return clip;
+    vec2 half_ = uScreen * 0.5;
+    return vec4(floor(clip.xy / clip.w * half_ + 0.5) / half_ * clip.w, clip.zw);
+  }
 
   float localX(vec2 x) { vec2 d = x - uOrigin; return mix(d.x, d.y, uMix) * uXs; }
 
@@ -35,11 +44,12 @@ const COMMON = /* glsl */ `
 `;
 
 const SKY = /* glsl */ `
-  // The page background (#0d1117) with a faint cool band at the horizon.
+  // The dashboard's banded sky: blue at the horizon, in hard steps to navy.
   vec3 sky(vec3 dir) {
-    float band = exp(-abs(dir.y + 0.02) * 7.0);
-    vec3 base = vec3(0.00402, 0.00561, 0.00857);
-    return base * (0.80 + 0.20 * smoothstep(-0.9, 0.1, dir.y)) + vec3(0.0050, 0.0095, 0.0190) * band;
+    float up = floor(clamp(dir.y / 0.42, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+    float down = floor(clamp(-dir.y / 0.30, 0.0, 1.0) * 6.0 + 0.5) / 6.0;
+    vec3 horizon = vec3(0.0075, 0.0225, 0.1100);
+    return dir.y > 0.0 ? mix(horizon, vec3(0.0018, 0.0030, 0.0160), up) : mix(horizon, vec3(0.0024, 0.0042, 0.0210), down);
   }
   float fogAmount(float d) { return smoothstep(uFog.x, uFog.y, d); }
 `;
@@ -83,6 +93,9 @@ export const BLOCK_VERTEX = /* glsl */ `
     vPixels = px * vec2(size, wide);
     vPick = uint(aPlace.w) + 1u;
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    #ifndef PICK
+      gl_Position = snap(gl_Position);
+    #endif
   }
 `;
 
@@ -96,53 +109,35 @@ export const BLOCK_FRAGMENT = /* glsl */ `
   flat in float vHover;
   layout(location = 0) out highp vec4 outColor;
 
-  float middle(vec3 v) { return v.x + v.y + v.z - min(v.x, min(v.y, v.z)) - max(v.x, max(v.y, v.z)); }
-
   void main() {
     vec3 toCamera = cameraPosition - vWorld;
     float dist = length(toCamera);
     vec3 ray = -toCamera / dist;
     float small = min(vHalf.x, vHalf.y);
 
-    // A flat box shaded as if its edges were rounded.
-    float radius = small * 0.34;
-    vec3 over = max(abs(vLocal) - (vHalf - radius), 0.0);
-    vec3 n = normalize(over * sign(vLocal) + vNormal * 1e-4);
-
     vec3 toEdge = vHalf - abs(vLocal) + abs(vNormal) * 1e3;
     float edge = min(toEdge.x, min(toEdge.y, toEdge.z));
     float aa = fwidth(edge) + 1e-5;
     float line = 1.0 - smoothstep(small * 0.045, small * 0.045 + aa * 1.5, edge);
 
-    // Look into the block: the far edges and a glowing core, seen by refraction.
-    vec3 inside = refract(ray, n, 0.78);
-    vec3 exits = (sign(inside) * vHalf - vLocal) / (inside + sign(inside) * 1e-5);
-    vec3 back = vLocal + inside * min(exits.x, min(exits.y, exits.z));
-    float farEdge = 1.0 - smoothstep(0.0, small * 0.20, middle(vHalf - abs(back)));
-    float along = max(dot(-vLocal, inside), 0.0);
-    vec3 nearest = (vLocal + inside * along) / vHalf;
-    float core = exp(-dot(nearest, nearest) * 3.4);
-
-    vec3 light = normalize(vec3(-0.35, 0.85, 0.45));
-    float diffuse = max(dot(n, light), 0.0);
-    float fresnel = pow(1.0 - max(dot(n, -ray), 0.0), 3.0);
-    float shine = pow(max(dot(n, normalize(light - ray)), 0.0), 70.0);
-
-    vec3 glass = vColor * (0.10 + 0.30 * diffuse) + vec3(0.004, 0.006, 0.010);
-    glass += vColor * core * 0.95 + vColor * farEdge * 0.22;
-    glass += mix(vColor, vec3(0.75, 0.85, 1.0), 0.4) * fresnel * 0.50;
-    glass += vColor * line * 0.60 + vec3(shine) * 0.55;
+    // One flat tone per face, lit from the upper left; the front carries a gem inlay.
+    float tone = vNormal.y > 0.5 ? 1.0 : vNormal.y < -0.5 ? 0.16 : abs(vNormal.z) > 0.5 ? 0.52 : 0.30;
+    vec3 on = abs(vLocal / vHalf) * (1.0 - abs(vNormal));
+    float inlay = 1.0 - step(0.62, on.x + on.y + on.z), heart = 1.0 - step(0.30, on.x + on.y + on.z);
+    vec3 pale = mix(vColor, vec3(1.0), 0.45);
+    vec3 solid = vColor * tone * (0.78 - 0.30 * inlay) + pale * tone * heart * 0.55;
+    solid = mix(solid, pale * (0.30 + 0.70 * tone), line * 0.85);
 
     // Superseded: an empty, hatched shell with no core.
     float hatch = abs(fract((vLocal.x - vLocal.y + vLocal.z) / (small * 0.62)) - 0.5);
     float stripes = smoothstep(0.34, 0.42, hatch);
     vec3 grey = mix(vec3(dot(vColor, vec3(0.3, 0.5, 0.2))), vColor, 0.28);
-    vec3 shell = grey * (0.05 + 0.07 * diffuse + 0.10 * stripes + 0.40 * line + 0.18 * fresnel + 0.10 * farEdge);
+    vec3 shell = grey * (0.04 + 0.07 * tone + 0.12 * stripes + 0.45 * line);
 
     // Below a few pixels only color and light are left.
     float near = smoothstep(5.0, 20.0, vPixels.x) * smoothstep(2.0, 6.0, vPixels.y);
-    vec3 flatColor = vColor * (0.42 + 0.42 * diffuse) * mix(0.5, 1.0, uCrowd);
-    vec3 color = mix(mix(flatColor, glass, near), mix(grey * (0.14 + 0.10 * diffuse), shell, near), vState.w);
+    vec3 flatColor = vColor * (0.35 + 0.45 * tone) * mix(0.5, 1.0, uCrowd);
+    vec3 color = mix(mix(flatColor, solid, near), mix(grey * (0.12 + 0.12 * tone), shell, near), vState.w);
     color = mix(vec3(0.02, 0.027, 0.04), color, vState.y);
 
     float lit = focus(vState.x, vState.z);
@@ -152,7 +147,7 @@ export const BLOCK_FRAGMENT = /* glsl */ `
     // The selected thought itself, and search hits, get a bright rim.
     float chosen = uSelected * (vState.x == 0.0 ? 1.0 : 0.0);
     float hit = uSearch * vState.z * (1.0 - uSelected);
-    color += vec3(0.85, 0.93, 1.0) * max(chosen, hit * 0.55) * (line * 1.1 + fresnel * 0.7);
+    color += vec3(0.85, 0.93, 1.0) * max(chosen, hit * 0.55) * (line * 1.1 + 0.12);
     color = mix(color, back0, fogAmount(dist) * (1.0 - 0.75 * chosen));
     outColor = vec4(color, 1.0);
   }
@@ -517,15 +512,20 @@ export const FLOOR_FRAGMENT = /* glsl */ `
     float a = 1.0 - smoothstep(width * w, (width + 1.0) * w, d);
     return a * (1.0 - smoothstep(0.25, 0.7, w));
   }
+  // Two-tone tiles, averaged over the pixel so that far ones melt instead of flickering.
+  float tiles(vec2 p) {
+    vec2 w = fwidth(p) + 1e-4;
+    vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
+    return 0.5 - 0.5 * i.x * i.y;
+  }
   void main() {
     vec3 look = vWorld - cameraPosition;
     float dist = length(look);
     float gx = vWorld.x / uGrid.x + uGrid.y;
     float gz = vWorld.z / uGrid.z;
-    float a = lines(gx, 0.4) * 0.040 * uGrid.w + lines(gx * 0.2, 0.5) * 0.060 * uGrid.w;
-    a += lines(gz, 0.4) * 0.030;
+    float a = lines(gx * 0.2, 0.5) * 0.050 * uGrid.w + tiles(vec2(gx, gz)) * 0.075 * mix(0.4, 1.0, uGrid.w);
     float fade = 1.0 - smoothstep(uFog.x * 0.5, uFog.y * 0.92, dist);
-    vec3 color = vec3(0.20, 0.33, 0.52);
+    vec3 color = vec3(0.10, 0.24, 0.95);
     // A soft sheen where the floor meets the light.
     float sheen = pow(1.0 - abs(look.y) / dist, 4.0) * 0.010;
     outColor = vec4(color * (a * 0.55 + sheen) * fade, 0.0);
@@ -546,7 +546,16 @@ export const SKY_FRAGMENT = /* glsl */ `
   ${SKY}
   in vec3 vRay;
   layout(location = 0) out highp vec4 outColor;
-  void main() { outColor = vec4(sky(normalize(vRay)), 1.0); }
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  void main() {
+    vec3 ray = normalize(vRay);
+    vec3 color = sky(ray);
+    // A few square stars above the horizon.
+    vec2 cell = vec2(atan(ray.z, ray.x) * 40.0, ray.y * 40.0), at = fract(cell) - 0.5;
+    float pick = hash(floor(cell));
+    float star = step(0.955, pick) * step(max(abs(at.x), abs(at.y)), 0.05) * step(0.06, ray.y);
+    outColor = vec4(color + vec3(0.35, 0.55, 0.9) * star * (pick - 0.93) * 12.0, 1.0);
+  }
 `;
 
 // ── Post-processing: bloom and output ────────────────────────────────────────
@@ -600,7 +609,7 @@ export const UP_FRAGMENT = /* glsl */ `
 
 export const OUTPUT_FRAGMENT = /* glsl */ `
   uniform sampler2D uSource, uBloom;
-  uniform float uGlow;
+  uniform float uGlow, uRetro;
   in vec2 vUv;
   layout(location = 0) out highp vec4 outColor;
   // Identity up to 0.6, then a soft shoulder that keeps the hue.
@@ -619,6 +628,13 @@ export const OUTPUT_FRAGMENT = /* glsl */ `
     vec2 q = vUv - 0.5;
     color *= 1.0 - dot(q, q) * 0.35;
     color = encode(tone(color));
+    if (uRetro > 0.5) {
+      // 15-bit color with a 4 by 4 ordered dither.
+      ivec2 at = ivec2(gl_FragCoord.xy) & 3, x = at ^ at.yy;
+      int rank = ((x.x & 1) << 3) | ((at.y & 1) << 2) | (x.x & 2) | ((at.y & 2) >> 1);
+      outColor = vec4(floor(color * 31.0 + (float(rank) + 0.5) / 16.0) / 31.0, 1.0);
+      return;
+    }
     // Dithering hides the steps of a dark 8-bit gradient.
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     outColor = vec4(color + (noise - 0.5) / 255.0, 1.0);

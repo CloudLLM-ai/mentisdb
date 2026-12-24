@@ -1,4 +1,13 @@
 UNRELEASED
+  - feat(dashboard): the dashboard now looks and works like the menus of a 32-bit role-playing
+    game, matching mentisdb.com: blue windows, a side menu with a pointing hand, a help line,
+    chains as save files, agents as a party with portraits, and a title screen for the PIN.
+    Every screen and function is still there. The arrow keys and Enter also work in the lists.
+    The 3D view follows: flat shaded blocks on a tiled floor, at low resolution with 15-bit
+    color. "CRT" and "Motion" switch the effects off, the first one also for a sharp 3D view;
+    the browser remembers both, and reduced motion in the system settings turns motion off.
+    The fonts are embedded (SIL Open Font License); nothing is fetched from elsewhere
+    (`tests/dashboard_ui_tests.rs`).
   - fix(security): a dashboard without a PIN no longer changes skills. Agents load global
     skills as instructions, and anyone who could reach the port could upload, deprecate,
     revoke or delete them. Those routes now answer `403` until `MENTISDB_DASHBOARD_PIN` is

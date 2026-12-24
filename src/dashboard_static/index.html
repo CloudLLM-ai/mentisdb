@@ -4,482 +4,42 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MentisDB Dashboard</title>
-  <style>
-    /* === Reset & Base === */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { font-size: 14px; }
-    body {
-      background: #0d1117;
-      color: #e6edf3;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-      line-height: 1.6;
-      min-height: 100vh;
-    }
-    h1, h2, h3, h4 { font-weight: 600; line-height: 1.3; }
-    h1 { font-size: 1.75rem; }
-    h2 { font-size: 1.4rem; }
-    h3 { font-size: 1.15rem; }
-    a { color: #58a6ff; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; font-size: 0.85em; }
-
-    /* === Nav === */
-    nav {
-      background: #161b22;
-      border-bottom: 1px solid #30363d;
-      padding: 0 24px;
-      height: 56px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      position: sticky;
-      top: 0;
-      z-index: 100;
-    }
-    .nav-brand { font-size: 1.2rem; font-weight: 700; color: #e6edf3; letter-spacing: -0.5px; user-select: none; }
-    .nav-links { display: flex; flex-wrap: wrap; gap: 4px; }
-    .nav-links a {
-      color: #8b949e;
-      padding: 6px 14px;
-      border-radius: 6px;
-      font-size: 0.9rem;
-      transition: background 0.15s, color 0.15s;
-    }
-    .nav-links a:hover { background: #21262d; color: #e6edf3; text-decoration: none; }
-    .nav-links a.active { color: #e6edf3; background: #21262d; }
-
-    /* === Main === */
-    #app { padding: 24px; max-width: 1400px; margin: 0 auto; }
-
-    /* === Cards === */
-    .card {
-      background: #161b22;
-      border: 1px solid #30363d;
-      border-radius: 6px;
-      padding: 16px;
-      margin-bottom: 16px;
-    }
-    .card-title {
-      font-size: 0.9rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: #8b949e;
-      margin-bottom: 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid #30363d;
-    }
-
-    /* === Tables === */
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th {
-      color: #58a6ff;
-      text-align: left;
-      padding: 8px 12px;
-      border-bottom: 1px solid #30363d;
-      font-weight: 600;
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      white-space: nowrap;
-    }
-    td { padding: 8px 12px; border-bottom: 1px solid #1c2128; vertical-align: middle; }
-    tr:last-child td { border-bottom: none; }
-    tbody tr.clickable:hover { background: #1c2128; cursor: pointer; }
-
-    /* === Badges === */
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 12px;
-      font-size: 0.73rem;
-      font-weight: 600;
-      white-space: nowrap;
-      line-height: 1.6;
-    }
-    .badge-blue   { background: rgba(88,166,255,0.15);   color: #58a6ff; border: 1px solid rgba(88,166,255,0.3); }
-    .badge-yellow { background: rgba(227,179,65,0.15);   color: #e3b341; border: 1px solid rgba(227,179,65,0.3); }
-    .badge-red    { background: rgba(248,81,73,0.15);    color: #f85149; border: 1px solid rgba(248,81,73,0.3); }
-    .badge-purple { background: rgba(188,140,255,0.15);  color: #bc8cff; border: 1px solid rgba(188,140,255,0.3); }
-    .badge-green  { background: rgba(63,185,80,0.15);    color: #3fb950; border: 1px solid rgba(63,185,80,0.3); }
-    .badge-orange { background: rgba(255,123,114,0.15);  color: #ff7b72; border: 1px solid rgba(255,123,114,0.3); }
-    .badge-amber  { background: rgba(255,159,10,0.15);   color: #ff9f0a; border: 1px solid rgba(255,159,10,0.3); }
-    .badge-gray   { background: rgba(139,148,158,0.15);  color: #8b949e; border: 1px solid rgba(139,148,158,0.3); }
-
-    /* === Buttons === */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 6px 14px;
-      border-radius: 6px;
-      font-size: 0.85rem;
-      font-weight: 500;
-      cursor: pointer;
-      border: 1px solid transparent;
-      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
-      line-height: 1.4;
-      font-family: inherit;
-    }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-primary   { background: #1f6feb; color: #fff; border-color: #1f6feb; }
-    .btn-primary:hover:not(:disabled)   { background: #388bfd; border-color: #388bfd; }
-    .btn-secondary { background: transparent; color: #e6edf3; border-color: #30363d; }
-    .btn-secondary:hover:not(:disabled) { background: #21262d; border-color: #8b949e; }
-    .btn-danger    { background: transparent; color: #f85149; border-color: rgba(248,81,73,0.5); }
-    .btn-danger:hover:not(:disabled)    { background: rgba(248,81,73,0.12); border-color: #f85149; }
-    .btn-success   { background: transparent; color: #3fb950; border-color: rgba(63,185,80,0.5); }
-    .btn-success:hover:not(:disabled)   { background: rgba(63,185,80,0.12); border-color: #3fb950; }
-    .btn-sm { padding: 3px 10px; font-size: 0.8rem; }
-
-    /* === Status pills (used by Bearer Tokens "Current" badge) === */
-    .status-pill {
-      display: inline-block;
-      padding: 2px 10px;
-      border-radius: 10px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      line-height: 1.6;
-      white-space: nowrap;
-    }
-    .status-pill-ok    { background: rgba(63,185,80,0.15);  color: #3fb950; border: 1px solid rgba(63,185,80,0.35); }
-    .status-pill-muted { background: rgba(139,148,158,0.15); color: #8b949e; border: 1px solid rgba(139,148,158,0.35); }
-    .status-pill-err   { background: rgba(248,81,73,0.15);  color: #f85149; border: 1px solid rgba(248,81,73,0.35); }
-    .visually-hidden   { position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden; }
-
-    /* === Forms === */
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 0.82rem; color: #8b949e; margin-bottom: 4px; font-weight: 600; }
-    input[type="text"], textarea, select {
-      width: 100%;
-      background: #0d1117;
-      border: 1px solid #30363d;
-      border-radius: 6px;
-      color: #e6edf3;
-      padding: 7px 10px;
-      font-size: 0.9rem;
-      font-family: inherit;
-      transition: border-color 0.15s;
-      outline: none;
-    }
-    input[type="text"]:focus, textarea:focus, select:focus { border-color: #58a6ff; }
-    textarea { min-height: 80px; resize: vertical; }
-    select { cursor: pointer; appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238b949e'/%3E%3C/svg%3E");
-      background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px; }
-    select option { background: #161b22; }
-
-    /* === Spinner === */
-    .spinner-wrap { display: flex; justify-content: center; align-items: center; padding: 56px; }
-    .spinner {
-      width: 34px; height: 34px;
-      border: 3px solid #21262d;
-      border-top-color: #58a6ff;
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* === States === */
-    .error-state {
-      color: #f85149; padding: 20px; text-align: center;
-      background: rgba(248,81,73,0.08); border-radius: 6px;
-      border: 1px solid rgba(248,81,73,0.2); font-size: 0.9rem;
-    }
-    .empty-state { color: #8b949e; padding: 28px; text-align: center; font-size: 0.9rem; }
-
-    /* === Inline feedback === */
-    .feedback {
-      display: inline-flex; align-items: center;
-      margin-left: 10px; font-size: 0.82rem;
-      opacity: 0; transition: opacity 0.25s;
-    }
-    .feedback.show { opacity: 1; }
-    .feedback-ok  { color: #3fb950; }
-    .feedback-err { color: #f85149; }
-
-    /* === Page layout helpers === */
-    .page-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
-    .page-header h1 { flex: 1; }
-    .back-link {
-      display: inline-flex; align-items: center; gap: 6px;
-      color: #8b949e; font-size: 0.88rem; margin-bottom: 14px;
-    }
-    .back-link:hover { color: #58a6ff; text-decoration: none; }
-    .section-label {
-      font-size: 0.72rem; text-transform: uppercase;
-      letter-spacing: 0.8px; color: #8b949e; font-weight: 700;
-      margin: 16px 0 8px;
-    }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-    @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
-
-    /* === Filter bar === */
-    .filter-bar {
-      display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap;
-      margin-bottom: 14px; padding: 12px 14px;
-      background: #161b22; border: 1px solid #30363d; border-radius: 6px;
-    }
-    .filter-item { display: flex; flex-direction: column; gap: 4px; }
-    .filter-item label { font-size: 0.78rem; color: #8b949e; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
-    .filter-item select { width: auto; min-width: 70px; }
-
-    .search-note {
-      margin: 0 0 12px;
-      color: #8b949e;
-      font-size: 0.84rem;
-    }
-    .ranked-hit-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 6px;
-    }
-    .ranked-hit-meta .badge {
-      font-size: 0.68rem;
-    }
-    .bundle-stack {
-      display: grid;
-      gap: 12px;
-      margin-top: 16px;
-    }
-    .bundle-card {
-      background: #161b22;
-      border: 1px solid #30363d;
-      border-radius: 8px;
-      padding: 14px;
-    }
-    .bundle-card h3 {
-      font-size: 0.96rem;
-      margin-bottom: 8px;
-    }
-    .bundle-seed-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 8px;
-    }
-    .bundle-support-list {
-      display: grid;
-      gap: 8px;
-      margin-top: 12px;
-    }
-    .bundle-support-item {
-      background: #0d1117;
-      border: 1px solid #30363d;
-      border-radius: 6px;
-      padding: 10px 12px;
-    }
-    .bundle-support-item.clickable:hover {
-      background: #1c2128;
-      cursor: pointer;
-    }
-
-    /* === Multi-select dropdown === */
-    .ms-wrap { position: relative; }
-    .ms-btn {
-      background: #0d1117; border: 1px solid #30363d; color: #e6edf3;
-      padding: 7px 30px 7px 10px; border-radius: 6px; font-size: 0.88rem;
-      cursor: pointer; white-space: nowrap; position: relative;
-      min-width: 170px; text-align: left; transition: border-color 0.15s;
-      font-family: inherit;
-    }
-    .ms-btn::after { content: '▾'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #8b949e; font-size: 0.8rem; }
-    .ms-btn:hover { border-color: #8b949e; }
-    .ms-panel {
-      position: absolute; top: calc(100% + 4px); left: 0;
-      background: #161b22; border: 1px solid #30363d; border-radius: 6px;
-      padding: 8px; z-index: 300; min-width: 270px; max-height: 420px;
-      overflow-y: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.55);
-    }
-    .ms-panel.hidden { display: none; }
-    .type-group { margin-bottom: 6px; }
-    .type-group-hdr {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 4px 6px; margin-bottom: 3px; border-radius: 4px;
-    }
-    .tg-actions { display: flex; gap: 4px; }
-    .tg-actions button {
-      font-size: 0.7rem; background: none; border: none; cursor: pointer;
-      padding: 1px 5px; border-radius: 3px; font-family: inherit;
-      transition: background 0.1s;
-    }
-    .tg-actions button:hover { background: rgba(255,255,255,0.1); }
-    .type-cb-row {
-      display: flex; align-items: center; gap: 7px;
-      padding: 3px 6px; border-radius: 4px; cursor: pointer;
-    }
-    .type-cb-row:hover { background: #21262d; }
-    .type-cb-row input[type="checkbox"] { width: auto; margin: 0; accent-color: #58a6ff; cursor: pointer; flex-shrink: 0; }
-    .type-cb-row span { font-size: 0.85rem; color: #e6edf3; }
-    .selected-types { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; min-height: 4px; }
-    .search-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-    .search-subtle { color: #8b949e; font-size: 0.76rem; line-height: 1.35; }
-    .search-support-list { margin: 4px 0 0; padding-left: 18px; }
-    .search-support-list li { margin-bottom: 3px; color: #c9d1d9; font-size: 0.83rem; }
-
-    /* === Pagination === */
-    .pagination { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
-    .pagination-info { color: #8b949e; font-size: 0.83rem; }
-
-    /* === Modal === */
-    .modal-overlay {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.72);
-      z-index: 1000; display: flex; align-items: flex-start;
-      justify-content: center; padding: 32px 16px; overflow-y: auto;
-    }
-    .modal-overlay.hidden { display: none; }
-    #migration-banner.hidden, #security-banner.hidden { display: none; }
-    .modal {
-      background: #161b22; border: 1px solid #30363d; border-radius: 8px;
-      width: 100%; max-width: 700px; position: relative; margin: auto;
-      box-shadow: 0 16px 48px rgba(0,0,0,0.6);
-    }
-    .modal-hdr {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 14px 20px; border-bottom: 1px solid #30363d;
-    }
-    .modal-hdr h3 { font-size: 0.95rem; font-weight: 600; color: #8b949e; }
-    .modal-close {
-      background: none; border: none; color: #8b949e; cursor: pointer;
-      font-size: 1.3rem; padding: 2px 8px; border-radius: 4px; line-height: 1;
-    }
-    .modal-close:hover { color: #e6edf3; background: #21262d; }
-    .modal-body { padding: 20px; }
-    .modal-body pre {
-      background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
-      padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word;
-      max-height: 280px; overflow-y: auto; font-size: 0.83rem; color: #e6edf3;
-      font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-      line-height: 1.5;
-    }
-    dl.t-fields { display: grid; grid-template-columns: 130px 1fr; gap: 5px 12px; align-items: start; }
-    dl.t-fields dt { color: #8b949e; font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding-top: 3px; }
-    dl.t-fields dd { color: #e6edf3; font-size: 0.88rem; word-break: break-word; }
-    .field-label { font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #8b949e; margin: 16px 0 6px; }
-
-    /* === Skill tabs === */
-    .tab-bar { display: flex; gap: 0; border-bottom: 1px solid #30363d; margin-bottom: 16px; }
-    .tab-btn {
-      background: none; border: none; border-bottom: 2px solid transparent;
-      color: #8b949e; padding: 8px 18px; cursor: pointer; font-size: 0.88rem;
-      transition: color 0.15s, border-color 0.15s; margin-bottom: -1px; font-family: inherit;
-    }
-    .tab-btn.active { color: #58a6ff; border-bottom-color: #58a6ff; }
-    .tab-btn:hover:not(.active) { color: #e6edf3; }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; }
-
-    /* === Rendered Markdown === */
-    .md-render { color: #c9d1d9; line-height: 1.7; font-size: 0.92rem; }
-    .md-render h1 { font-size: 1.5rem; border-bottom: 1px solid #30363d; padding-bottom: 8px; margin: 0 0 16px; color: #e6edf3; }
-    .md-render h2 { font-size: 1.2rem; margin: 20px 0 10px; color: #e6edf3; }
-    .md-render h3 { font-size: 1rem; margin: 16px 0 8px; color: #e6edf3; }
-    .md-render p { margin-bottom: 12px; }
-    .md-render ul, .md-render ol { margin: 6px 0 12px 24px; }
-    .md-render li { margin-bottom: 4px; }
-    .md-render code { background: rgba(88,166,255,0.1); color: #79c0ff; padding: 1px 5px; border-radius: 3px; font-size: 0.83em; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
-    .md-render pre { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 12px; overflow-x: auto; margin: 0 0 14px; }
-    .md-render pre code { background: none; color: #e6edf3; padding: 0; font-size: 0.85rem; }
-    .md-render blockquote { border-left: 3px solid #30363d; padding-left: 14px; color: #8b949e; margin: 12px 0; font-style: italic; }
-    .md-render hr { border: none; border-top: 1px solid #30363d; margin: 18px 0; }
-    .md-render strong { color: #e6edf3; font-weight: 600; }
-    .md-render em { font-style: italic; }
-    .md-render a { color: #58a6ff; }
-    .md-render table { margin-bottom: 14px; }
-
-    /* === Diff viewer === */
-    .diff-wrap { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 8px; overflow-x: auto; max-height: 500px; overflow-y: auto; }
-    .diff-line { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; font-size: 0.81rem; padding: 1px 6px; white-space: pre; line-height: 1.5; }
-    .diff-add  { background: rgba(63,185,80,0.1);  color: #3fb950; }
-    .diff-del  { background: rgba(248,81,73,0.1);  color: #f85149; }
-    .diff-hunk { background: rgba(188,140,255,0.06); color: #bc8cff; }
-    .diff-ctx  { color: #6e7681; }
-
-    /* === KV pairs === */
-    .kv { display: flex; gap: 8px; margin-bottom: 7px; align-items: flex-start; }
-    .kv-k { color: #8b949e; font-size: 0.82rem; font-weight: 600; min-width: 90px; flex-shrink: 0; padding-top: 1px; }
-    .kv-v { color: #e6edf3; font-size: 0.88rem; word-break: break-all; }
-
-    /* === Settings === */
-    .settings-table td { vertical-align: middle; }
-    .settings-table .st-name { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; font-size: 0.85em; color: #58a6ff; }
-    .settings-table .st-desc { color: #8b949e; font-size: 0.84rem; line-height: 1.4; }
-    .settings-table .st-default { color: #8b949e; font-size: 0.82rem; }
-    .settings-table input[type="text"], .settings-table input[type="number"] {
-      background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px;
-      padding: 5px 8px; font-size: 0.88rem; font-family: inherit; width: 100%; box-sizing: border-box;
-    }
-    .settings-table input[type="text"]:focus, .settings-table input[type="number"]:focus { outline: none; border-color: #58a6ff; }
-    .settings-table input.changed { border-color: #f0883e; }
-    .settings-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
-    .settings-msg { font-size: 0.88rem; color: #8b949e; }
-    .settings-msg.ok { color: #3fb950; }
-    .settings-msg.err { color: #f85149; }
-    .token-tools { margin-top: 0; }
-    .token-form { display: grid; grid-template-columns: minmax(220px, 1fr) auto auto; gap: 10px; align-items: center; margin: 10px 0 12px; }
-    .token-form input {
-      background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;
-      padding:6px 10px;font-size:0.88rem;min-width:220px;
-    }
-    .token-form input:focus { outline: none; border-color: #58a6ff; }
-    .token-scope-options { display:flex;align-items:center;gap:6px;flex-wrap:wrap; }
-    .token-scope-option {
-      display:inline-flex;align-items:center;gap:6px;border:1px solid #30363d;
-      border-radius:6px;padding:6px 10px;background:#0d1117;color:#c9d1d9;
-      font-size:0.88rem;cursor:pointer;white-space:nowrap;
-    }
-    .token-scope-option input { min-width:0;width:auto;margin:0;accent-color:#58a6ff; }
-    .token-chain-picker {
-      background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;
-      padding:0;width:100%;max-height:220px;overflow:auto;box-sizing:border-box;
-      grid-column:1 / -1;
-    }
-    .token-chain-picker.disabled { opacity:0.55; }
-    .token-chain-table { width:100%;border-collapse:collapse;table-layout:fixed; }
-    .token-chain-table td { border-bottom:1px solid #21262d;padding:0;vertical-align:top; }
-    .token-chain-table tr:last-child td { border-bottom:0; }
-    .token-chain-option {
-      display:flex;align-items:center;gap:8px;padding:9px 10px;font-size:0.84rem;
-      white-space:nowrap;cursor:pointer;min-width:0;
-    }
-    .token-chain-option input { min-width:0;width:auto;margin:0;accent-color:#58a6ff; }
-    .token-chain-option .mono { overflow:hidden;text-overflow:ellipsis; }
-    .token-secret { position:relative;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:10px 44px 10px 10px;margin:10px 0;color:#e6edf3;font-size:0.84rem;word-break:break-all; }
-    .token-secret-copy {
-      position:absolute;top:8px;right:8px;background:#161b22;border:1px solid #30363d;
-      border-radius:6px;color:#8b949e;cursor:pointer;font-size:0.9rem;line-height:1;
-      width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;
-    }
-    .token-secret-copy:hover { color:#e6edf3;border-color:#58a6ff; }
-    @media (max-width: 600px) {
-      nav { height: auto; min-height: 56px; flex-wrap: wrap; padding: 8px 12px; gap: 4px; }
-      #app { padding: 12px; }
-      .modal, .modal-overlay > div { max-width: calc(100vw - 32px) !important; box-sizing: border-box; }
-      #cl-bootstrap-modal > div { max-width: calc(100vw - 24px) !important; box-sizing: border-box; }
-    }
-    @media (max-width: 760px) {
-      .token-form { grid-template-columns: 1fr; }
-      .token-form input { width:100%;box-sizing:border-box; }
-    }
-  </style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 199.886248 128.469965' preserveAspectRatio='xMidYMid meet'%3E%3Cg transform='translate(-0.085383,128.826667) scale(0.100000,-0.100000)' fill='%2330f0cc' stroke='none'%3E%3Cpath d='M305 1273 c-122 -44 -214 -127 -268 -241 l-32 -67 -3 -287 c-3 -236 -1 -298 12 -348 55 -214 268 -354 488 -322 130 20 158 40 563 412 l370 340 3 -203 2 -203 34 -33 c32 -31 36 -32 63 -19 l28 13 3 332 2 331 -32 11 c-36 13 -17 27 -213 -155 -71 -66 -222 -205 -335 -310 -113 -104 -244 -224 -290 -268 -111 -103 -150 -121 -260 -121 -68 0 -94 4 -131 23 -61 30 -121 90 -151 149 -23 47 -23 54 -23 343 0 290 0 296 23 340 30 57 75 105 131 137 52 31 166 43 234 23 58 -16 97 -48 343 -279 l205 -194 47 46 46 47 -79 72 c-44 40 -154 142 -244 227 -203 190 -246 214 -391 218 -72 3 -107 -1 -145 -14z'/%3E%3Cpath d='M1420 1268 c-81 -29 -79 -27 -243 -178 l-137 -125 42 -42 c23 -24 45 -43 48 -43 3 0 61 52 130 116 151 140 194 164 300 164 127 0 224 -62 279 -179 26 -55 26 -60 29 -308 3 -213 1 -262 -13 -310 -44 -149 -172 -242 -319 -231 -94 8 -139 34 -270 156 -66 62 -123 112 -128 112 -11 0 -88 -70 -88 -80 0 -4 57 -61 128 -125 89 -82 146 -127 189 -147 171 -81 363 -49 496 83 64 64 110 151 127 238 13 72 13 492 -1 566 -24 132 -119 254 -245 316 -60 30 -78 34 -163 37 -80 2 -107 -1 -161 -20z'/%3E%3Cpath d='M448 984 l-28 -15 0 -325 0 -325 36 -15 c36 -15 37 -15 65 12 l29 28 0 214 0 214 101 -93 c55 -52 125 -116 156 -143 l55 -49 44 44 44 45 -172 160 c-95 89 -198 184 -228 212 -30 28 -59 51 -65 51 -5 0 -22 -7 -37 -15z'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/dashboard/assets/ui/theme.css">
+  <script>
+    // CRT and motion, chosen on an earlier visit: set before the first paint.
+    try {
+      const root = document.documentElement;
+      root.dataset.crt = localStorage.getItem('mentis-crt') || 'on';
+      root.dataset.motion = localStorage.getItem('mentis-motion') || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'on');
+    } catch (_) {}
+  </script>
 </head>
 <body>
   <nav>
-    <div class="nav-brand" id="nav-brand" style="cursor:pointer" title="MentisDB — Durable semantic memory for AI agents. Click to go to Chains."><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 199.886248 128.469965' preserveAspectRatio='xMidYMid meet'%3E%3Cg transform='translate(-0.085383,128.826667) scale(0.100000,-0.100000)' fill='%23ffffff' stroke='none'%3E%3Cpath d='M305 1273 c-122 -44 -214 -127 -268 -241 l-32 -67 -3 -287 c-3 -236 -1 -298 12 -348 55 -214 268 -354 488 -322 130 20 158 40 563 412 l370 340 3 -203 2 -203 34 -33 c32 -31 36 -32 63 -19 l28 13 3 332 2 331 -32 11 c-36 13 -17 27 -213 -155 -71 -66 -222 -205 -335 -310 -113 -104 -244 -224 -290 -268 -111 -103 -150 -121 -260 -121 -68 0 -94 4 -131 23 -61 30 -121 90 -151 149 -23 47 -23 54 -23 343 0 290 0 296 23 340 30 57 75 105 131 137 52 31 166 43 234 23 58 -16 97 -48 343 -279 l205 -194 47 46 46 47 -79 72 c-44 40 -154 142 -244 227 -203 190 -246 214 -391 218 -72 3 -107 -1 -145 -14z'/%3E%3Cpath d='M1420 1268 c-81 -29 -79 -27 -243 -178 l-137 -125 42 -42 c23 -24 45 -43 48 -43 3 0 61 52 130 116 151 140 194 164 300 164 127 0 224 -62 279 -179 26 -55 26 -60 29 -308 3 -213 1 -262 -13 -310 -44 -149 -172 -242 -319 -231 -94 8 -139 34 -270 156 -66 62 -123 112 -128 112 -11 0 -88 -70 -88 -80 0 -4 57 -61 128 -125 89 -82 146 -127 189 -147 171 -81 363 -49 496 83 64 64 110 151 127 238 13 72 13 492 -1 566 -24 132 -119 254 -245 316 -60 30 -78 34 -163 37 -80 2 -107 -1 -161 -20z'/%3E%3Cpath d='M448 984 l-28 -15 0 -325 0 -325 36 -15 c36 -15 37 -15 65 12 l29 28 0 214 0 214 101 -93 c55 -52 125 -116 156 -143 l55 -49 44 44 44 45 -172 160 c-95 89 -198 184 -228 212 -30 28 -59 51 -65 51 -5 0 -22 -7 -37 -15z'/%3E%3C/g%3E%3C/svg%3E" width="40" height="26" alt="MentisDB" style="vertical-align:middle;margin-right:6px"> MentisDB <span id="nav-version" style="font-size:0.7rem;font-weight:400;color:#8b949e;margin-left:4px"></span></div>
+    <button type="button" class="nav-brand" id="nav-brand" title="MentisDB: durable semantic memory for AI agents. Go to Chains."><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 199.886248 128.469965' preserveAspectRatio='xMidYMid meet'%3E%3Cg transform='translate(-0.085383,128.826667) scale(0.100000,-0.100000)' fill='%2330f0cc' stroke='none'%3E%3Cpath d='M305 1273 c-122 -44 -214 -127 -268 -241 l-32 -67 -3 -287 c-3 -236 -1 -298 12 -348 55 -214 268 -354 488 -322 130 20 158 40 563 412 l370 340 3 -203 2 -203 34 -33 c32 -31 36 -32 63 -19 l28 13 3 332 2 331 -32 11 c-36 13 -17 27 -213 -155 -71 -66 -222 -205 -335 -310 -113 -104 -244 -224 -290 -268 -111 -103 -150 -121 -260 -121 -68 0 -94 4 -131 23 -61 30 -121 90 -151 149 -23 47 -23 54 -23 343 0 290 0 296 23 340 30 57 75 105 131 137 52 31 166 43 234 23 58 -16 97 -48 343 -279 l205 -194 47 46 46 47 -79 72 c-44 40 -154 142 -244 227 -203 190 -246 214 -391 218 -72 3 -107 -1 -145 -14z'/%3E%3Cpath d='M1420 1268 c-81 -29 -79 -27 -243 -178 l-137 -125 42 -42 c23 -24 45 -43 48 -43 3 0 61 52 130 116 151 140 194 164 300 164 127 0 224 -62 279 -179 26 -55 26 -60 29 -308 3 -213 1 -262 -13 -310 -44 -149 -172 -242 -319 -231 -94 8 -139 34 -270 156 -66 62 -123 112 -128 112 -11 0 -88 -70 -88 -80 0 -4 57 -61 128 -125 89 -82 146 -127 189 -147 171 -81 363 -49 496 83 64 64 110 151 127 238 13 72 13 492 -1 566 -24 132 -119 254 -245 316 -60 30 -78 34 -163 37 -80 2 -107 -1 -161 -20z'/%3E%3Cpath d='M448 984 l-28 -15 0 -325 0 -325 36 -15 c36 -15 37 -15 65 12 l29 28 0 214 0 214 101 -93 c55 -52 125 -116 156 -143 l55 -49 44 44 44 45 -172 160 c-95 89 -198 184 -228 212 -30 28 -59 51 -65 51 -5 0 -22 -7 -37 -15z'/%3E%3C/g%3E%3C/svg%3E" alt=""><span>Mentis<b>DB</b></span></button>
     <div class="nav-links">
       <a href="#chains"   id="nav-chains" title="Browse all memory chains, their thoughts, and search indices">Chains</a>
       <a href="#agents"   id="nav-agents" title="View all agents that have written to any chain">Agents</a>
       <a href="#skills"   id="nav-skills" title="Browse and manage agent skills and instructions">Skills</a>
       <a href="#bearer-tokens" id="nav-bearer-tokens" title="Manage MCP bearer-token access and scoped tokens">Bearer Tokens</a>
-      <a href="#settings" id="nav-settings" style="color:#f0883e" title="Configure daemon environment variables and hot-reload settings">Settings</a>
+      <a href="#settings" id="nav-settings" title="Configure daemon environment variables and hot-reload settings">Settings</a>
+    </div>
+    <dl class="hud" aria-label="Totals">
+      <div><dt>Chains</dt><dd id="hud-chains">-</dd></div>
+      <div><dt>Thoughts</dt><dd id="hud-thoughts">-</dd></div>
+      <div><dt>Time</dt><dd id="hud-time">-</dd></div>
+      <div><dt>Version</dt><dd id="nav-version">-</dd></div>
+    </dl>
+    <div class="retro-dock" role="group" aria-label="Display options">
+      <button type="button" class="retro-toggle" data-display="crt" title="Turn the CRT scanlines, and the low resolution of the 3D view, on or off"><span class="lamp" aria-hidden="true"></span>CRT</button>
+      <button type="button" class="retro-toggle" data-display="motion" title="Turn animations on or off"><span class="lamp" aria-hidden="true"></span>Motion</button>
     </div>
   </nav>
-  <div id="security-banner" class="hidden" role="alert"
-       style="padding:8px 16px;background:#b62324;color:#fff;font-size:0.85rem"></div>
-  <div id="migration-banner" class="hidden" role="status" aria-live="polite"
-       style="padding:8px 16px;background:#9e6a03;color:#fff;font-size:0.85rem"></div>
+  <div id="security-banner" class="hidden banner banner-danger" role="alert"></div>
+  <div id="migration-banner" class="hidden banner banner-notice" role="status" aria-live="polite"></div>
+  <!-- Says what the control under the pointer or the focus does, as its tooltip would. -->
+  <div class="help-line" aria-hidden="true"><b id="help-place"></b><span id="help-text"></span></div>
   <main id="app"></main>
 
   <!-- Modal -->
@@ -494,23 +54,20 @@
   </div>
 
   <!-- Agent Memory Export Modal -->
-  <div id="mem-export-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;overflow-y:auto;padding:24px 16px">
-    <div style="max-width:760px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <h3 style="margin:0;color:#e6edf3">📄 Export Agent Memory</h3>
-        <button id="mem-export-close" style="background:none;border:none;color:#8b949e;font-size:1.4rem;cursor:pointer;line-height:1">&times;</button>
+  <div id="mem-export-overlay" class="overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="window dialog" style="max-width:760px">
+      <div class="modal-hdr">
+        <h3>Export Agent Memory</h3>
+        <button id="mem-export-close" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap">
-        <label style="color:#8b949e;font-size:0.88rem;white-space:nowrap">Chain:</label>
-        <select id="mem-export-chain" style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:5px 10px;font-size:0.88rem"></select>
+        <label style="color:var(--text-3);font-size:0.88rem;white-space:nowrap">Chain:</label>
+        <select id="mem-export-chain"></select>
         <button id="mem-export-generate" class="btn btn-primary btn-sm">Generate</button>
         <span id="mem-export-fb" class="feedback"></span>
       </div>
       <div id="mem-export-content" style="display:none">
-        <textarea id="mem-export-text" readonly
-          style="width:100%;box-sizing:border-box;height:400px;background:#0d1117;color:#c9d1d9;
-                 border:1px solid #30363d;border-radius:6px;padding:12px;font-family:monospace;
-                 font-size:0.82rem;resize:vertical;line-height:1.5"></textarea>
+        <textarea id="mem-export-text" readonly class="source" style="height:400px"></textarea>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
           <button id="mem-export-copy" class="btn btn-secondary btn-sm">⎘ Copy</button>
           <button id="mem-export-save" class="btn btn-primary btn-sm">⬇ Save As…</button>
@@ -521,28 +78,27 @@
   </div>
 
   <!-- Copy Agent to Chain Modal -->
-  <div id="copy-chain-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;overflow-y:auto;padding:24px 16px">
-    <div style="max-width:540px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <h3 style="margin:0;color:#e6edf3">📋 Copy Agent to Chain</h3>
-        <button id="copy-chain-close" style="background:none;border:none;color:#8b949e;font-size:1.4rem;cursor:pointer;line-height:1">&times;</button>
+  <div id="copy-chain-overlay" class="overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="window dialog" style="max-width:540px">
+      <div class="modal-hdr">
+        <h3>Copy Agent to Chain</h3>
+        <button id="copy-chain-close" class="modal-close" aria-label="Close">&times;</button>
       </div>
-      <p id="copy-chain-desc" style="color:#8b949e;font-size:0.88rem;margin:0 0 16px"></p>
-      <div id="copy-chain-no-targets" style="display:none;color:#f0883e;font-size:0.88rem;margin-bottom:16px">
-        ⚠️ This agent already exists on every other known chain, or no other chains exist. Nothing to copy to.
+      <p id="copy-chain-desc" style="color:var(--text-3);font-size:0.88rem;margin:0 0 16px"></p>
+      <div id="copy-chain-no-targets" style="display:none;color:var(--orange);font-size:0.88rem;margin-bottom:16px">
+        ! This agent already exists on every other known chain, or no other chains exist. Nothing to copy to.
       </div>
       <div id="copy-chain-form">
         <div class="form-group">
           <label>Target chain</label>
-          <select id="copy-chain-select" style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:5px 10px;font-size:0.88rem;width:100%"></select>
+          <select id="copy-chain-select"></select>
         </div>
-        <div style="background:#1c2128;border:1px solid #f0883e44;border-radius:6px;padding:12px;margin-bottom:16px;font-size:0.82rem;color:#f0883e">
-          ⚠️ All memories will be copied as new append-only entries on the target chain. This action cannot be undone. The agent must not already have thoughts on the target chain — copying to a chain where the agent is already present is blocked to avoid diverged histories.
+        <div style="background:var(--well);border:1px solid var(--orange);border-radius:6px;padding:12px;margin-bottom:16px;font-size:0.82rem;color:var(--orange)">
+          ! All memories will be copied as new append-only entries on the target chain. This action cannot be undone. The agent must not already have thoughts on the target chain — copying to a chain where the agent is already present is blocked to avoid diverged histories.
         </div>
         <div class="form-group">
           <label>Type the target chain name to confirm</label>
-          <input type="text" id="copy-chain-confirm" placeholder="chain name…" autocomplete="off"
-            style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+          <input type="text" id="copy-chain-confirm" placeholder="chain name…" autocomplete="off">
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <button id="copy-chain-go" class="btn btn-primary btn-sm" disabled>Copy Memories</button>
@@ -553,24 +109,20 @@
   </div>
 
   <!-- Import MEMORY.md Modal -->
-  <div id="import-md-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;overflow-y:auto;padding:24px 16px">
-    <div style="max-width:640px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <h3 style="margin:0;color:#e6edf3">📥 Import MEMORY.md</h3>
-        <button id="import-md-close" style="background:none;border:none;color:#8b949e;font-size:1.4rem;cursor:pointer;line-height:1">&times;</button>
+  <div id="import-md-overlay" class="overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="window dialog" style="max-width:640px">
+      <div class="modal-hdr">
+        <h3>Import MEMORY.md</h3>
+        <button id="import-md-close" class="modal-close" aria-label="Close">&times;</button>
       </div>
-      <p id="import-md-desc" style="color:#8b949e;font-size:0.88rem;margin:0 0 14px"></p>
+      <p id="import-md-desc" style="color:var(--text-3);font-size:0.88rem;margin:0 0 14px"></p>
       <div class="form-group">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Default Agent ID <span style="color:#484f58">(applied when a thought has no agent)</span></label>
-        <input type="text" id="import-md-agent" placeholder="agent-id…" autocomplete="off"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Default Agent ID <span style="color:var(--text-3)">(applied when a thought has no agent)</span></label>
+        <input type="text" id="import-md-agent" placeholder="agent-id…" autocomplete="off">
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">MEMORY.md content</label>
-        <textarea id="import-md-text" placeholder="Paste MEMORY.md content here…"
-          style="width:100%;box-sizing:border-box;height:320px;background:#0d1117;color:#c9d1d9;
-                 border:1px solid #30363d;border-radius:6px;padding:12px;font-family:monospace;
-                 font-size:0.82rem;resize:vertical;line-height:1.5"></textarea>
+        <label>MEMORY.md content</label>
+        <textarea id="import-md-text" placeholder="Paste MEMORY.md content here…" class="source" style="height:320px"></textarea>
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
         <button id="import-md-go" class="btn btn-primary btn-sm">Import</button>
@@ -582,40 +134,33 @@
   <!-- ================================================================ -->
   <!-- ADD AGENT OVERLAY                                                -->
   <!-- ================================================================ -->
-  <div id="add-agent-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;overflow-y:auto;padding:24px 16px">
-    <div style="max-width:560px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <h3 style="margin:0;color:#e6edf3">🤖 Add Agent</h3>
-        <button id="add-agent-close" style="background:none;border:none;color:#8b949e;font-size:1.4rem;cursor:pointer;line-height:1">&times;</button>
+  <div id="add-agent-overlay" class="overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="window dialog" style="max-width:560px">
+      <div class="modal-hdr">
+        <h3>Add Agent</h3>
+        <button id="add-agent-close" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <div class="form-group">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Memory Chain <span style="color:#f85149">*</span></label>
-        <select id="add-agent-chain"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Memory Chain <span style="color:var(--coral)">*</span></label>
+        <select id="add-agent-chain">
           <option value="">Loading chains…</option>
         </select>
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Agent ID <span style="color:#f85149">*</span></label>
-        <input type="text" id="add-agent-id" placeholder="e.g. orion, my-rust-agent" autocomplete="off"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Agent ID <span style="color:var(--coral)">*</span></label>
+        <input type="text" id="add-agent-id" placeholder="e.g. orion, my-rust-agent" autocomplete="off">
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Display Name <span style="color:#484f58">(optional)</span></label>
-        <input type="text" id="add-agent-name" placeholder="e.g. Orion" autocomplete="off"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Display Name <span style="color:var(--text-3)">(optional)</span></label>
+        <input type="text" id="add-agent-name" placeholder="e.g. Orion" autocomplete="off">
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Owner <span style="color:#484f58">(optional)</span></label>
-        <input type="text" id="add-agent-owner" placeholder="e.g. @alice" autocomplete="off"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Owner <span style="color:var(--text-3)">(optional)</span></label>
+        <input type="text" id="add-agent-owner" placeholder="e.g. @alice" autocomplete="off">
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Description <span style="color:#484f58">(optional)</span></label>
-        <textarea id="add-agent-desc" placeholder="Describe this agent's role and capabilities…"
-          style="width:100%;box-sizing:border-box;height:100px;background:#0d1117;color:#c9d1d9;
-                 border:1px solid #30363d;border-radius:6px;padding:10px;font-family:inherit;
-                 font-size:0.88rem;resize:vertical;line-height:1.5"></textarea>
+        <label>Description <span style="color:var(--text-3)">(optional)</span></label>
+        <textarea id="add-agent-desc" placeholder="Describe this agent's role and capabilities…" style="height:100px"></textarea>
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
         <button id="add-agent-go" class="btn btn-primary btn-sm">Add Agent</button>
@@ -627,36 +172,30 @@
   <!-- ================================================================ -->
   <!-- UPLOAD SKILL OVERLAY                                             -->
   <!-- ================================================================ -->
-  <div id="upload-skill-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;overflow-y:auto;padding:24px 16px">
-    <div style="max-width:680px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <h3 style="margin:0;color:#e6edf3">📤 Upload Skill</h3>
-        <button id="upload-skill-close" style="background:none;border:none;color:#8b949e;font-size:1.4rem;cursor:pointer;line-height:1">&times;</button>
+  <div id="upload-skill-overlay" class="overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="window dialog" style="max-width:680px">
+      <div class="modal-hdr">
+        <h3>Upload Skill</h3>
+        <button id="upload-skill-close" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <div class="form-group">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Agent ID <span style="color:#f85149">*</span></label>
-        <input type="text" id="upload-skill-agent" placeholder="agent-id" autocomplete="off"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Agent ID <span style="color:var(--coral)">*</span></label>
+        <input type="text" id="upload-skill-agent" placeholder="agent-id" autocomplete="off">
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Skill ID <span style="color:#484f58">(optional — leave blank to auto-derive from name)</span></label>
-        <input type="text" id="upload-skill-id" placeholder="leave blank to auto-derive from name" autocomplete="off"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:100%;box-sizing:border-box">
+        <label>Skill ID <span style="color:var(--text-3)">(optional — leave blank to auto-derive from name)</span></label>
+        <input type="text" id="upload-skill-id" placeholder="leave blank to auto-derive from name" autocomplete="off">
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Format</label>
-        <select id="upload-skill-format"
-          style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:0.88rem;width:auto">
+        <label>Format</label>
+        <select id="upload-skill-format" style="width:auto">
           <option value="markdown" selected>markdown</option>
           <option value="json">json</option>
         </select>
       </div>
       <div class="form-group" style="margin-top:12px">
-        <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Content <span style="color:#f85149">*</span></label>
-        <textarea id="upload-skill-content" placeholder="Paste skill Markdown or JSON here…"
-          style="width:100%;box-sizing:border-box;height:320px;background:#0d1117;color:#c9d1d9;
-                 border:1px solid #30363d;border-radius:6px;padding:12px;font-family:monospace;
-                 font-size:0.82rem;resize:vertical;line-height:1.5"></textarea>
+        <label>Content <span style="color:var(--coral)">*</span></label>
+        <textarea id="upload-skill-content" placeholder="Paste skill Markdown or JSON here…" class="source" style="height:320px"></textarea>
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
         <button id="upload-skill-go" class="btn btn-primary btn-sm">Upload Skill</button>
@@ -668,13 +207,13 @@
   <!-- ================================================================ -->
   <!-- EDIT SKILL OVERLAY                                               -->
   <!-- ================================================================ -->
-  <div id="edit-skill-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;overflow-y:auto;padding:24px 16px">
-    <div style="max-width:780px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <h3 style="margin:0;color:#e6edf3">✏️ Edit Skill</h3>
-        <button id="edit-skill-close" style="background:none;border:none;color:#8b949e;font-size:1.4rem;cursor:pointer;line-height:1">&times;</button>
+  <div id="edit-skill-overlay" class="overlay" role="dialog" aria-modal="true" style="display:none">
+    <div class="window dialog" style="max-width:780px">
+      <div class="modal-hdr">
+        <h3>Edit Skill</h3>
+        <button id="edit-skill-close" class="modal-close" aria-label="Close">&times;</button>
       </div>
-      <div id="edit-skill-loading" style="color:#8b949e;font-size:0.88rem;padding:20px;text-align:center">
+      <div id="edit-skill-loading" style="color:var(--text-3);font-size:0.88rem;padding:20px;text-align:center">
         Loading skill content…
       </div>
       <div id="edit-skill-form" style="display:none">
@@ -684,11 +223,8 @@
           <div class="kv"><span class="kv-k">Format</span><span class="kv-v" id="edit-skill-format-display"></span></div>
         </div>
         <div class="form-group">
-          <label style="color:#8b949e;font-size:0.85rem;display:block;margin-bottom:4px">Skill Content</label>
-          <textarea id="edit-skill-content" placeholder="Skill Markdown or JSON content…"
-            style="width:100%;box-sizing:border-box;height:420px;background:#0d1117;color:#c9d1d9;
-                   border:1px solid #30363d;border-radius:6px;padding:12px;font-family:monospace;
-                   font-size:0.82rem;resize:vertical;line-height:1.5"></textarea>
+          <label>Skill Content</label>
+          <textarea id="edit-skill-content" placeholder="Skill Markdown or JSON content…" class="source" style="height:420px"></textarea>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
           <button id="edit-skill-save" class="btn btn-primary btn-sm">Save New Version</button>
@@ -700,14 +236,14 @@
   </div>
 
   <!-- Static modals (always in DOM so Branch/Delete/Merge work from any page) -->
-  <div id="cl-bootstrap-modal" style="display:none">
-    <div class="card" style="border-color:#388bfd;margin-bottom:16px">
-      <div class="card-title">Bootstrap New Chain</div>
-      <div class="form-group"><label title="Unique identifier for this memory chain — used in all API calls">Chain Key <span style="color:#f85149">*</span></label><input type="text" id="cl-ck" placeholder="e.g. my-project-brain" title="Pick a descriptive name like 'customer-support-brain' or 'project-alpha'"></div>
-      <div class="form-group"><label title="The first thought that seeds this chain's memory">Initial Memory Content <span style="color:#f85149">*</span></label><textarea id="cl-content" placeholder="Describe what this chain is for..." title="This content becomes the genesis thought that all future thoughts link to"></textarea></div>
-      <div class="form-group"><label title="The agent identity that creates this first thought">Agent ID <span style="color:#8b949e;font-weight:400">(optional)</span></label><input type="text" id="cl-agent" placeholder="system" title="Defaults to 'system' if left blank"></div>
-      <div class="form-group"><label title="Comma-separated labels for filtering and searching">Tags <span style="color:#8b949e;font-weight:400">(comma-separated, optional)</span></label><input type="text" id="cl-tags" placeholder="project, memory" title="Tags make thoughts discoverable through filtered searches"></div>
-      <div class="form-group"><label title="Comma-separated semantic concepts for categorization">Concepts <span style="color:#8b949e;font-weight:400">(comma-separated, optional)</span></label><input type="text" id="cl-concepts" placeholder="context, bootstrap" title="Concepts help agents understand the thematic domain of this chain"></div>
+  <div id="cl-bootstrap-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Bootstrap New Chain" style="display:none">
+    <div class="window dialog" style="max-width:640px">
+      <div class="modal-hdr"><h3>Bootstrap New Chain</h3></div>
+      <div class="form-group"><label title="Unique identifier for this memory chain — used in all API calls">Chain Key <span style="color:var(--coral)">*</span></label><input type="text" id="cl-ck" placeholder="e.g. my-project-brain" title="Pick a descriptive name like 'customer-support-brain' or 'project-alpha'"></div>
+      <div class="form-group"><label title="The first thought that seeds this chain's memory">Initial Memory Content <span style="color:var(--coral)">*</span></label><textarea id="cl-content" placeholder="Describe what this chain is for..." title="This content becomes the genesis thought that all future thoughts link to"></textarea></div>
+      <div class="form-group"><label title="The agent identity that creates this first thought">Agent ID <span style="color:var(--text-3);font-weight:400">(optional)</span></label><input type="text" id="cl-agent" placeholder="system" title="Defaults to 'system' if left blank"></div>
+      <div class="form-group"><label title="Comma-separated labels for filtering and searching">Tags <span style="color:var(--text-3);font-weight:400">(comma-separated, optional)</span></label><input type="text" id="cl-tags" placeholder="project, memory" title="Tags make thoughts discoverable through filtered searches"></div>
+      <div class="form-group"><label title="Comma-separated semantic concepts for categorization">Concepts <span style="color:var(--text-3);font-weight:400">(comma-separated, optional)</span></label><input type="text" id="cl-concepts" placeholder="context, bootstrap" title="Concepts help agents understand the thematic domain of this chain"></div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <button class="btn btn-primary btn-sm" id="cl-bootstrap-submit" title="Create the new chain with a genesis thought">Bootstrap</button>
         <button class="btn btn-secondary btn-sm" id="cl-bootstrap-cancel" title="Close this form without creating a chain">Cancel</button>
@@ -720,11 +256,11 @@
   <div id="cl-delete-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="modal" style="max-width:540px">
       <div class="modal-hdr">
-        <h3 style="color:#f85149">⚠ Delete Chain</h3>
+        <h3 style="color:var(--coral)">⚠ Delete Chain</h3>
         <button class="modal-close" id="cl-del-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <p style="color:#c9d1d9;margin-bottom:14px">You are about to permanently delete chain <strong id="cl-del-name" style="color:#f85149"></strong>. All memories stored in this chain will be lost forever and cannot be recovered.</p>
+        <p style="color:var(--text-2);margin-bottom:14px">You are about to permanently delete chain <strong id="cl-del-name" style="color:var(--coral)"></strong>. All memories stored in this chain will be lost forever and cannot be recovered.</p>
         <div class="form-group"><label title="Type the exact chain key to prevent accidental deletion">Type the chain key to confirm deletion</label><input type="text" id="cl-del-confirm" placeholder="" title="Type the exact chain key shown above to unlock the delete button"></div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <button class="btn btn-danger btn-sm" id="cl-del-submit" disabled title="Permanently delete this chain and all its data — cannot be undone">Delete Forever</button>
@@ -739,24 +275,24 @@
   <div id="cl-merge-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="modal" style="max-width:560px">
       <div class="modal-hdr">
-        <h3 style="color:#58a6ff">⇢ Merge Chain Into Another</h3>
+        <h3 style="color:var(--brand)">⇢ Merge Chain Into Another</h3>
         <button class="modal-close" id="cl-mrg-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <p style="color:#c9d1d9;margin-bottom:6px">
-          All thoughts from <strong id="cl-mrg-src" style="color:#58a6ff"></strong>
+        <p style="color:var(--text-2);margin-bottom:6px">
+          All thoughts from <strong id="cl-mrg-src" style="color:var(--brand)"></strong>
           will be copied into the selected target chain. Agent identities will be
           remapped automatically to the closest match in the target chain.
         </p>
-        <p style="color:#f85149;font-size:0.85rem;margin-bottom:14px">
-          ⚠ After copying, <strong id="cl-mrg-src2" style="color:#f85149"></strong> will be permanently deleted and cannot be recovered.
+        <p style="color:var(--coral);font-size:0.85rem;margin-bottom:14px">
+          ⚠ After copying, <strong id="cl-mrg-src2" style="color:var(--coral)"></strong> will be permanently deleted and cannot be recovered.
         </p>
         <div class="form-group" style="margin-bottom:14px">
           <label title="Select the destination chain to receive all copied thoughts">Merge into target chain</label>
           <select id="cl-mrg-target" class="filter-select" title="All thoughts will be copied into this chain and agents remapped automatically"></select>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.5)" id="cl-mrg-submit" title="Copy all thoughts into the target chain, then delete the source chain permanently">Merge &amp; Delete Source</button>
+          <button class="btn btn-sm" id="cl-mrg-submit" title="Copy all thoughts into the target chain, then delete the source chain permanently">Merge &amp; Delete Source</button>
           <button class="btn btn-secondary btn-sm" id="cl-mrg-cancel" title="Close without merging">Cancel</button>
           <span id="cl-mrg-fb" class="feedback"></span>
         </div>
@@ -768,13 +304,13 @@
   <div id="cl-branch-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="modal" style="max-width:620px">
       <div class="modal-hdr">
-        <h3 style="color:#58a6ff">⑂ Branch Chain</h3>
+        <h3 style="color:var(--brand)">⑂ Branch Chain</h3>
         <button class="modal-close" id="cl-br-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <p style="color:#c9d1d9;margin-bottom:6px">
+        <p style="color:var(--text-2);margin-bottom:6px">
           Create a new chain that diverges from a specific thought on
-          <strong id="cl-br-src" style="color:#58a6ff"></strong>.
+          <strong id="cl-br-src" style="color:var(--brand)"></strong>.
           The branch chain will have a genesis thought with a <code>BranchesFrom</code> relation
           pointing back to the fork point. Searches on the branch will transparently include
           results from the parent chain.
@@ -789,7 +325,7 @@
         </div>
         <div id="cl-br-thoughts" style="margin-bottom:14px;max-height:200px;overflow-y:auto" title="Recent thoughts from the parent chain — click one to auto-fill the UUID above"></div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.5)" id="cl-br-submit" title="Create the branch chain with a genesis thought linked to the parent">Create Branch</button>
+          <button class="btn btn-sm" id="cl-br-submit" title="Create the branch chain with a genesis thought linked to the parent">Create Branch</button>
           <button class="btn btn-secondary btn-sm" id="cl-br-cancel" title="Close without creating a branch">Cancel</button>
           <span id="cl-br-fb" class="feedback"></span>
         </div>
@@ -1014,7 +550,8 @@
 
   function typeBadge(t) {
     const c = TYPE_COLOR[t] || 'gray';
-    return `<span class="badge badge-${c}">${esc(t)}</span>`;
+    // The badge face has no lower case, so FactLearned needs its space.
+    return `<span class="badge badge-${c}">${esc(String(t ?? '').replace(/([a-z])([A-Z])/g, '$1 $2'))}</span>`;
   }
 
   function entityTypeBadge(et) {
@@ -1047,20 +584,20 @@
     document.getElementById('cl-br-fb').className = 'feedback';
     document.getElementById('cl-branch-modal').classList.remove('hidden');
     const container = document.getElementById('cl-br-thoughts');
-    container.innerHTML = '<div style="color:#8b949e;font-size:0.85rem">Loading thoughts…</div>';
+    container.innerHTML = '<div style="color:var(--text-3);font-size:0.85rem">Loading thoughts…</div>';
     api(`/dashboard/api/chains/${encodeURIComponent(ck)}/thoughts?per_page=20&order=desc`)
       .then(data => {
         const thoughts = data.thoughts || [];
-        if (!thoughts.length) { container.innerHTML = '<div style="color:#8b949e;font-size:0.85rem">No thoughts found</div>'; return; }
+        if (!thoughts.length) { container.innerHTML = '<div style="color:var(--text-3);font-size:0.85rem">No thoughts found</div>'; return; }
         container.innerHTML = thoughts.map(t => {
           const preview = esc((t.content || '').slice(0, 80));
-          return `<div class="clickable" style="padding:4px 8px;border-radius:4px;margin-bottom:2px;font-size:0.85rem;cursor:pointer;border:1px solid rgba(88,166,255,0.2)" data-act="fill-branch-thought" data-id="${esc(t.id)}">
-            <span class="mono" style="color:#58a6ff">${esc(t.id)}</span>
-            <span style="color:#8b949e;margin-left:8px">${preview}</span>
+          return `<div class="clickable" style="padding:4px 8px;border-radius:4px;margin-bottom:2px;font-size:0.85rem;cursor:pointer;border:1px solid var(--edge-mid)" data-act="fill-branch-thought" data-id="${esc(t.id)}">
+            <span class="mono" style="color:var(--brand)">${esc(t.id)}</span>
+            <span style="color:var(--text-3);margin-left:8px">${preview}</span>
           </div>`;
         }).join('');
       })
-      .catch(() => { container.innerHTML = '<div style="color:#f85149;font-size:0.85rem">Failed to load thoughts</div>'; });
+      .catch(() => { container.innerHTML = '<div style="color:var(--coral);font-size:0.85rem">Failed to load thoughts</div>'; });
   };
 
   window._openDeleteChain = function(ck) {
@@ -1291,7 +828,7 @@
   }
 
   function spinner(el) { el.innerHTML = '<div class="spinner-wrap"><div class="spinner"></div></div>'; }
-  function errBox(el, msg) { el.innerHTML = `<div class="error-state">⚠️ ${esc(msg)}</div>`; }
+  function errBox(el, msg) { el.innerHTML = `<div class="error-state">! ${esc(msg)}</div>`; }
 
   function formatBytes(bytes) {
     if (bytes === 0 || bytes == null) return '0 B';
@@ -1387,6 +924,31 @@
     });
   }
 
+  // A small mirrored sprite drawn from the agent's id: the same agent has the
+  // same face everywhere. Only numbers and fixed colors reach the markup.
+  const PORTRAIT_COLORS = ['#30f0cc', '#ffc83c', '#ff8a9d', '#7cc7ff', '#c3a6ff', '#5ef08a', '#ffab6b'];
+  function portrait(agentId) {
+    let seed = 2166136261;
+    for (const ch of String(agentId)) seed = Math.imul(seed ^ ch.codePointAt(0), 16777619) >>> 0;
+    const next = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
+    for (let i = 0; i < 4; i++) next();
+    const color = PORTRAIT_COLORS[Math.floor(next() * PORTRAIT_COLORS.length)];
+    let body = '', shade = '';
+    for (let y = 0; y < 10; y++) {
+      // Wide at the middle, narrow at the top and the feet.
+      const reach = [2, 3, 4, 5, 5, 5, 4, 5, 4, 3][y];
+      for (let x = 0; x < reach; x++) {
+        if (x > 1 && next() < 0.36) continue;
+        const cells = `M${6 + x} ${y + 1}h1v1h-1zM${5 - x} ${y + 1}h1v1h-1z`;
+        body += cells;
+        if (y > 5 || next() < 0.18) shade += cells;
+      }
+    }
+    const eye = 1 + Math.floor(next() * 2), row = 4 + Math.floor(next() * 2);
+    const eyes = `M${6 + eye} ${row}h1v2h-1zM${5 - eye} ${row}h1v2h-1z`;
+    return `<span class="portrait" aria-hidden="true"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="${body}" fill="${color}"/><path d="${shade}" fill="#040818" fill-opacity="0.3"/><path d="${eyes}" fill="#040818"/></svg></span>`;
+  }
+
   function agentListAnchorId(chainKey) {
     return `agent-chain-${encodeURIComponent(chainKey)}`;
   }
@@ -1416,8 +978,8 @@
       ? `<ul style="margin:4px 0 0 0;padding-left:18px">${
           relArr.map(rel => {
             const relChainKey = rel.chain_key || _modalChainKey || '';
-            const chain = rel.chain_key ? ` <span style="color:#8b949e">(chain: ${esc(rel.chain_key)})</span>` : '';
-            return `<li style="margin-bottom:2px">${esc(rel.kind)} → <button class="rel-thought-link mono" style="font-size:0.78rem;background:none;border:none;color:#58a6ff;cursor:pointer;padding:0;text-decoration:underline" data-rel-thought-id="${esc(rel.target_id)}" data-rel-chain-key="${esc(relChainKey)}">${esc(rel.target_id)}</button>${chain}</li>`;
+            const chain = rel.chain_key ? ` <span style="color:var(--text-3)">(chain: ${esc(rel.chain_key)})</span>` : '';
+            return `<li style="margin-bottom:2px">${esc(rel.kind)} → <button class="rel-thought-link mono text-btn"  data-rel-thought-id="${esc(rel.target_id)}" data-rel-chain-key="${esc(relChainKey)}">${esc(rel.target_id)}</button>${chain}</li>`;
           }).join('')
         }</ul>`
       : null;
@@ -1429,26 +991,26 @@
     const searchSupport = searchMeta && Array.isArray(searchMeta.supportPreview) ? searchMeta.supportPreview : [];
     const searchTermsHtml = searchTerms.length
       ? searchTerms.slice(0, 8).map(term => `<span class="badge badge-blue">${esc(term)}</span>`).join(' ')
-      : '<span style="color:#484f58">none</span>';
+      : '<span style="color:var(--text-3)">none</span>';
     const searchSourcesHtml = searchSources.length
       ? searchSources.slice(0, 8).map(source => `<span class="badge badge-gray">${esc(source)}</span>`).join(' ')
-      : '<span style="color:#484f58">none</span>';
+      : '<span style="color:var(--text-3)">none</span>';
     const searchRelationsHtml = searchRelations.length
       ? searchRelations.map(kind => `<span class="badge badge-purple">${esc(kind)}</span>`).join(' ')
-      : '<span style="color:#484f58">none</span>';
+      : '<span style="color:var(--text-3)">none</span>';
     const searchSupportHtml = searchSupport.length
       ? `<ul class="search-support-list">${searchSupport.map(text => `<li>${esc(text.length > 180 ? `${text.slice(0, 180)}…` : text)}</li>`).join('')}</ul>`
-      : '<span style="color:#484f58">none</span>';
+      : '<span style="color:var(--text-3)">none</span>';
     const searchMetaHtml = searchMeta
       ? `
         <div class="field-label" style="margin-top:16px">Search Context</div>
         <dl class="t-fields">
           <dt>Rank</dt><dd>${esc(String(searchMeta.rank ?? '—'))}</dd>
-          <dt>Backend</dt><dd>${searchMeta.backend ? `<span class="badge badge-gray">${esc(searchMeta.backend)}</span>` : '<span style="color:#484f58">—</span>'}</dd>
-          <dt>Total Score</dt><dd>${searchScore ? `<code class="mono">${esc(normalizeSearchMetaNumber(searchScore.total))}</code>` : '<span style="color:#484f58">—</span>'}</dd>
+          <dt>Backend</dt><dd>${searchMeta.backend ? `<span class="badge badge-gray">${esc(searchMeta.backend)}</span>` : '<span style="color:var(--text-3)">—</span>'}</dd>
+          <dt>Total Score</dt><dd>${searchScore ? `<code class="mono">${esc(normalizeSearchMetaNumber(searchScore.total))}</code>` : '<span style="color:var(--text-3)">—</span>'}</dd>
           <dt>Components</dt><dd>${searchScore
             ? `<span class="search-subtle">lexical ${esc(normalizeSearchMetaNumber(searchScore.lexical))} · graph ${esc(normalizeSearchMetaNumber(searchScore.graph))} · relation ${esc(normalizeSearchMetaNumber(searchScore.relation))}</span>`
-            : '<span style="color:#484f58">—</span>'}
+            : '<span style="color:var(--text-3)">—</span>'}
           </dd>
           <dt>Matched Terms</dt><dd>${searchTermsHtml}</dd>
           <dt>Match Sources</dt><dd>${searchSourcesHtml}</dd>
@@ -1465,14 +1027,14 @@
         <dt>ID</dt>     <dd class="mono" style="font-size:0.8rem;word-break:break-all">${esc(thought.id || thought.thought_id || '—')}</dd>
         <dt>Hash</dt>   <dd class="mono" style="font-size:0.8rem;word-break:break-all;display:flex;align-items:center;gap:8px">
           <span id="modal-hash-val">${esc(thought.hash || thought.thought_hash || '—')}</span>
-          ${(thought.hash||thought.thought_hash) ? `<button data-act="copy-hash" data-hash="${esc(thought.hash||thought.thought_hash)}" title="Copy hash" style="background:none;border:1px solid #30363d;border-radius:4px;color:#8b949e;cursor:pointer;font-size:0.75rem;padding:1px 6px;flex-shrink:0">⎘</button>` : ''}
+          ${(thought.hash||thought.thought_hash) ? `<button data-act="copy-hash" data-hash="${esc(thought.hash||thought.thought_hash)}" title="Copy hash" style="background:none;border:1px solid var(--edge-mid);border-radius:4px;color:var(--text-3);cursor:pointer;font-size:0.75rem;padding:1px 6px;flex-shrink:0">⎘</button>` : ''}
         </dd>
         <dt>Type</dt>   <dd>${typeBadge(thought.thought_type)}${entityTypeBadge(thought.entity_type)}</dd>
-        <dt>Role</dt>   <dd>${thought.role ? `<span class="badge badge-gray">${esc(thought.role)}</span>` : '<span style="color:#484f58">—</span>'}</dd>
+        <dt>Role</dt>   <dd>${thought.role ? `<span class="badge badge-gray">${esc(thought.role)}</span>` : '<span style="color:var(--text-3)">—</span>'}</dd>
         <dt>Agent</dt>  <dd class="mono" style="font-size:0.82rem">${esc(thought.agent_id || '—')}</dd>
         <dt>Created</dt><dd>${esc(fmtDate(thought.timestamp||thought.created_at))}</dd>
-        <dt>Tags</dt>   <dd>${tags     || '<span style="color:#484f58">none</span>'}</dd>
-        <dt>Concepts</dt><dd>${concepts || '<span style="color:#484f58">none</span>'}</dd>
+        <dt>Tags</dt>   <dd>${tags     || '<span style="color:var(--text-3)">none</span>'}</dd>
+        <dt>Concepts</dt><dd>${concepts || '<span style="color:var(--text-3)">none</span>'}</dd>
         ${refsHtml ? `<dt>References</dt><dd>${refsHtml}</dd>` : ''}
         ${relHtml  ? `<dt>Relations</dt><dd>${relHtml}</dd>` : ''}
       </dl>
@@ -1480,7 +1042,7 @@
       <div class="field-label" style="margin-top:16px">Content</div>
       <pre>${esc(thought.content || '')}</pre>
       <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.4)" data-act="branch-modal" data-thought="${esc(thought.id || thought.thought_id || '')}">⑂ Branch from this thought</button>
+        <button class="btn btn-sm" data-act="branch-modal" data-thought="${esc(thought.id || thought.thought_id || '')}">⑂ Branch from this thought</button>
       </div>
     `;
 
@@ -1537,7 +1099,7 @@
   function renderSettingsList() {
     const app = document.getElementById('app');
     app.innerHTML = `
-      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div class="page-header">
         <h1 title="Configure daemon environment variables — changes are persisted to a .env file">Settings</h1>
       </div>
       <div class="card"><div id="st-body"></div></div>
@@ -1559,7 +1121,7 @@
                 if (s.kind === 'boolean') {
                   const checked = (s.value || s.default_value).toLowerCase();
                   const isChecked = ['1','true','yes','on'].includes(checked);
-                  control = `<input type="checkbox" id="${inputId}" data-idx="${idx}" ${isChecked ? 'checked' : ''} style="width:auto;margin:0;accent-color:#58a6ff" title="Toggle this boolean setting">`;
+                  control = `<input type="checkbox" id="${inputId}" data-idx="${idx}" ${isChecked ? 'checked' : ''} style="width:auto;margin:0;accent-color:var(--brand)" title="Toggle this boolean setting">`;
                 } else if (s.kind === 'number') {
                   control = `<input type="number" step="any" id="${inputId}" data-idx="${idx}" value="${esc(s.value || s.default_value)}" placeholder="${esc(s.default_value)}" title="Enter a numeric value">`;
                 } else {
@@ -1570,18 +1132,18 @@
                   control = control.replace('<input ', '<input disabled ');
                 }
                 const pinLock = s.locked && s.name === 'MENTISDB_DASHBOARD_PIN';
-                const lockNote = pinLock ? ' <span style="color:#d29922;font-size:0.78rem" title="Whoever chooses the first PIN controls this dashboard, so it cannot be set from another machine.">(locked: open the dashboard at localhost on the machine the daemon runs on, or edit the .env file there)</span>' : s.locked ? ' <span style="color:#d29922;font-size:0.78rem" title="This setting changes what the daemon exposes or how it authenticates, so it can only be changed on a dashboard protected by a PIN.">(locked: set MENTISDB_DASHBOARD_PIN and sign in, or edit the .env file by hand)</span>' : '';
+                const lockNote = pinLock ? ' <span style="color:var(--amber);font-size:0.78rem" title="Whoever chooses the first PIN controls this dashboard, so it cannot be set from another machine.">(locked: open the dashboard at localhost on the machine the daemon runs on, or edit the .env file there)</span>' : s.locked ? ' <span style="color:var(--amber);font-size:0.78rem" title="This setting changes what the daemon exposes or how it authenticates, so it can only be changed on a dashboard protected by a PIN.">(locked: set MENTISDB_DASHBOARD_PIN and sign in, or edit the .env file by hand)</span>' : '';
                 return `
                   <tr>
-                    <td class="st-name" title="${esc(s.name)} — ${esc(s.description.substring(0, 120))}">${esc(s.name)}</td>
+                    <td class="st-name" title="${esc(s.name)} — ${esc(s.description.substring(0, 120))}">${esc(s.name).replaceAll('_', '_<wbr>')}</td>
                     <td>${control}</td>
                     <td class="st-default">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                        <span style="color:#8b949e">${esc(s.default_value || '—')}</span>
+                        <span style="color:var(--text-3)">${esc(s.default_value || '—')}</span>
                         <button class="btn btn-sm" data-reset="${idx}" ${s.locked ? 'disabled' : ''} title="Restore the default value for this setting">Reset</button>
                       </div>
                     </td>
-                    <td class="st-desc">${esc(s.description)}${lockNote}${s.hot_reload ? ' <span style="color:#3fb950;font-size:0.78rem" title="This change takes effect immediately without restarting">(hot-reload)</span>' : ' <span style="color:#f0883e;font-size:0.78rem" title="This change requires a daemon restart to take effect">(restart required)</span>'}</td>
+                    <td class="st-desc">${esc(s.description)}${lockNote}${s.hot_reload ? ' <span style="color:var(--green);font-size:0.78rem" title="This change takes effect immediately without restarting">(hot-reload)</span>' : ' <span style="color:var(--orange);font-size:0.78rem" title="This change requires a daemon restart to take effect">(restart required)</span>'}</td>
                   </tr>
                 `;
               }).join('')}
@@ -1652,7 +1214,7 @@
         });
         applyBtn.disabled = true;
         const msgEl = document.getElementById('st-msg');
-        msgEl.innerHTML = `<span style="color:#8b949e">Applying ${changedNames.length} change${changedNames.length > 1 ? 's' : ''}:</span><br><code style="color:#e6edf3;font-size:0.82rem">${esc(changedNames.join(', '))}</code>`;
+        msgEl.innerHTML = `<span style="color:var(--text-3)">Applying ${changedNames.length} change${changedNames.length > 1 ? 's' : ''}:</span><br><code style="color:var(--text);font-size:0.82rem">${esc(changedNames.join(', '))}</code>`;
         msgEl.className = 'settings-msg';
         api('/dashboard/api/settings', {
           method: 'POST',
@@ -1671,12 +1233,12 @@
 
           let detail = '';
           if (hotReloaded.length) {
-            detail += `<br><span style="color:#3fb950;font-size:0.82rem">✓ Hot-reloaded: ${esc(hotReloaded.join(', '))}</span>`;
+            detail += `<br><span style="color:var(--green);font-size:0.82rem">✓ Hot-reloaded: ${esc(hotReloaded.join(', '))}</span>`;
           }
           if (restartNeeded.length) {
-            detail += `<br><span style="color:#f0883e;font-size:0.82rem">⚠ Restart required: ${esc(restartNeeded.join(', '))}</span>`;
+            detail += `<br><span style="color:var(--orange);font-size:0.82rem">⚠ Restart required: ${esc(restartNeeded.join(', '))}</span>`;
           }
-          msgEl.innerHTML = `<span style="color:#e6edf3">${esc(r.message || 'Saved.')}</span>${detail}`;
+          msgEl.innerHTML = `<span style="color:var(--text)">${esc(r.message || 'Saved.')}</span>${detail}`;
           msgEl.className = 'settings-msg ok';
           _settingsDirty.clear();
           document.querySelectorAll('.settings-table input.changed').forEach(el => el.classList.remove('changed'));
@@ -1735,18 +1297,18 @@
   function renderBearerTokensPage() {
     const app = document.getElementById('app');
     app.innerHTML = `
-      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div class="page-header">
         <h1 title="Manage MCP bearer-token authentication and scoped access">Bearer Tokens</h1>
       </div>
       <div class="card">
         <div class="section-label" style="margin:0 0 6px">MCP Access Control</div>
-        <div style="color:#8b949e;font-size:0.88rem;line-height:1.4;margin-bottom:14px">
+        <div style="color:var(--text-3);font-size:0.88rem;line-height:1.4;margin-bottom:14px">
           Require bearer tokens for remote MCP HTTP and HTTPS clients. Every
           method exposed by mentisdb (MCP <em>and</em> REST) checks the
           <code>Authorization: Bearer &lt;token&gt;</code> header when access is
           enabled.
         </div>
-        <fieldset id="bt-access-fieldset" style="border:0;padding:0;margin:0;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <fieldset id="bt-access-fieldset" style="border:0;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <legend class="visually-hidden" style="position:absolute;left:-9999px">Bearer-token access mode</legend>
           <div class="token-scope-options" id="bt-access-options" role="radiogroup" aria-label="Bearer-token access">
             <label class="token-scope-option" id="bt-access-enabled-label" title="Require Authorization: Bearer <token> on every MCP and REST request">
@@ -1758,9 +1320,9 @@
               <span>Disabled</span>
             </label>
           </div>
-          <div id="bt-access-current-wrap" style="display:flex;align-items:center;gap:6px;color:#8b949e;font-size:0.88rem">
+          <div id="bt-access-current-wrap" style="display:flex;align-items:center;gap:6px;color:var(--text-3);font-size:0.88rem">
             <span>Current:</span>
-            <span id="bt-access-current" class="status-pill status-pill-muted" style="font-weight:600">Loading…</span>
+            <span id="bt-access-current" class="status-pill status-pill-muted" style="font-weight:700">Loading…</span>
           </div>
           <div id="bt-access-action" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"></div>
         </fieldset>
@@ -1777,7 +1339,7 @@
   function bearerTokenToolsHtml() {
     return `
       <div class="token-tools">
-        <h3 style="margin:0 0 6px;color:#e6edf3;font-size:1rem">Token Registry</h3>
+        <h3 style="margin:0 0 6px;color:var(--text);font-size:1rem">Token Registry</h3>
         <div class="token-form">
           <input type="text" id="bt-alias" placeholder="alias, e.g. codex-laptop" autocomplete="off" title="Use letters, numbers, dash, underscore, or dot">
           <div id="bt-scope" class="token-scope-options" title="Choose whether this token can access every chain or selected chains">
@@ -1791,8 +1353,8 @@
             </label>
           </div>
           <button class="btn btn-primary btn-sm" id="bt-create" title="Create a bearer token and reveal the secret once">Create Token</button>
-          <div id="bt-chain-picker" class="token-chain-picker" title="Select one or more chains this token can access">
-            <span style="color:#8b949e;font-size:0.84rem">Loading chains...</span>
+          <div id="bt-chain-picker" class="token-chain-picker" style="grid-column:1 / -1" title="Select one or more chains this token can access">
+            <span style="color:var(--text-3);font-size:0.84rem">Loading chains...</span>
           </div>
           <span id="bt-msg" class="settings-msg"></span>
         </div>
@@ -1884,7 +1446,7 @@
         currentEl.className = 'status-pill ' + (enabled ? 'status-pill-ok' : 'status-pill-muted');
         actionEl.innerHTML = '';
         if (r && r.restart_required) {
-          msg.innerHTML = `<span style="color:#f0883e">⚠ Change saved to <code>.env</code> but the daemon must be restarted before <strong>${esc(enabled ? 'Enabled' : 'Disabled')}</strong> takes effect.</span>`;
+          msg.innerHTML = `<span style="color:var(--orange)">⚠ Change saved to <code>.env</code> but the daemon must be restarted before <strong>${esc(enabled ? 'Enabled' : 'Disabled')}</strong> takes effect.</span>`;
           const btn = document.createElement('button');
           btn.className = 'btn btn-danger btn-sm';
           btn.textContent = 'Restart Daemon';
@@ -1892,13 +1454,13 @@
           btn.addEventListener('click', () => restartBearerTokenDaemon());
           actionEl.appendChild(btn);
         } else {
-          msg.innerHTML = `<span style="color:#3fb950">✓ Applied immediately — ${esc(enabled ? 'Bearer tokens are now required on all MCP and REST endpoints.' : 'Bearer tokens are no longer required; the daemon is open.')}</span>`;
+          msg.innerHTML = `<span style="color:var(--green)">✓ Applied immediately — ${esc(enabled ? 'Bearer tokens are now required on all MCP and REST endpoints.' : 'Bearer tokens are no longer required; the daemon is open.')}</span>`;
         }
         msg.className = 'settings-msg ok';
       })
       .catch(err => {
         revert();
-        msg.innerHTML = `<span style="color:#f85149">${esc(err.message || 'Save failed.')}</span>`;
+        msg.innerHTML = `<span style="color:var(--coral)">${esc(err.message || 'Save failed.')}</span>`;
         msg.className = 'settings-msg err';
       })
       .finally(() => {
@@ -1918,12 +1480,12 @@
     msg.className = 'settings-msg';
     api('/dashboard/api/restart', { method: 'POST' })
       .then(r => {
-        msg.innerHTML = `<span style="color:#3fb950">✓ ${esc(r.message || 'Restart scheduled.')}</span>`;
+        msg.innerHTML = `<span style="color:var(--green)">✓ ${esc(r.message || 'Restart scheduled.')}</span>`;
         msg.className = 'settings-msg ok';
         actionEl.innerHTML = '';
       })
       .catch(err => {
-        msg.innerHTML = `<span style="color:#f85149">${esc(err.message || 'Restart failed.')}</span>`;
+        msg.innerHTML = `<span style="color:var(--coral)">${esc(err.message || 'Restart failed.')}</span>`;
         msg.className = 'settings-msg err';
         if (btn) btn.disabled = false;
       });
@@ -1962,7 +1524,7 @@
     if (_chainListCache.length) {
       renderBearerTokenChainOptions(_chainListCache);
     } else {
-      picker.innerHTML = '<span style="color:#8b949e;font-size:0.84rem">Loading chains...</span>';
+      picker.innerHTML = '<span style="color:var(--text-3);font-size:0.84rem">Loading chains...</span>';
     }
     api('/dashboard/api/chains')
       .then(chains => {
@@ -1970,7 +1532,7 @@
         renderBearerTokenChainOptions(_chainListCache);
       })
       .catch(err => {
-        picker.innerHTML = `<span style="color:#f85149;font-size:0.84rem">${esc(err.message || 'Failed to load chains')}</span>`;
+        picker.innerHTML = `<span style="color:var(--coral);font-size:0.84rem">${esc(err.message || 'Failed to load chains')}</span>`;
       });
   }
 
@@ -1982,7 +1544,7 @@
       .filter(Boolean)
       .sort((a, b) => String(a).localeCompare(String(b)));
     if (!sorted.length) {
-      picker.innerHTML = '<div style="padding:10px;color:#8b949e;font-size:0.84rem">No chains available</div>';
+      picker.innerHTML = '<div style="padding:10px;color:var(--text-3);font-size:0.84rem">No chains available</div>';
       return;
     }
     const columnCount = Math.max(1, Math.min(3, Math.floor((picker.clientWidth || 720) / 240)));
@@ -2100,7 +1662,7 @@
         secretEl.innerHTML = `
           <div class="token-secret">
             <button class="token-secret-copy" id="bt-copy-secret" title="Copy token to clipboard" aria-label="Copy token to clipboard">⎘</button>
-            <div style="color:#8b949e;margin-bottom:4px">Token secret shown once:</div>
+            <div style="color:var(--text-3);margin-bottom:4px">Token secret shown once:</div>
             <code>${esc(result.token)}</code>
           </div>`;
         document.getElementById('bt-copy-secret')?.addEventListener('click', () => copyBearerTokenSecret(result.token));
@@ -2192,6 +1754,7 @@
     if (bsForm) bsForm.style.display = 'none';
     if (_ddCloseH) { document.removeEventListener('click', _ddCloseH); _ddCloseH = null; }
     updateNav();
+    showHelp(null);
     const hash  = window.location.hash.slice(1) || 'chains';
     const parts = hash.split('/');
     if (parts[0] === 'graph' && parts[1]) { renderGraph(decodeURIComponent(parts[1]), parts[2] ? decodeURIComponent(parts[2]) : null); return; }
@@ -2209,6 +1772,71 @@
     else                                                     renderChainList();
   }
   window.addEventListener('hashchange', route);
+
+  // =====================================================================
+  // MENU SCREEN: display options, totals, help line, keyboard
+  // =====================================================================
+  document.querySelectorAll('[data-display]').forEach(btn => {
+    const name = btn.dataset.display, root = document.documentElement;
+    const show = () => btn.setAttribute('aria-pressed', String(root.dataset[name] !== 'off'));
+    show();
+    btn.addEventListener('click', () => {
+      root.dataset[name] = root.dataset[name] === 'off' ? 'on' : 'off';
+      try { localStorage.setItem('mentis-' + name, root.dataset[name]); } catch (_) {}
+      show();
+    });
+  });
+
+  function showTotals(chains) {
+    const list = Array.isArray(chains) ? chains : [];
+    document.getElementById('hud-chains').textContent = list.length.toLocaleString('en-US');
+    document.getElementById('hud-thoughts').textContent = list.reduce((n, c) => n + (c.thought_count || 0), 0).toLocaleString('en-US');
+  }
+
+  function showTime() {
+    const now = new Date();
+    document.getElementById('hud-time').textContent = [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, '0')).join(':');
+    setTimeout(showTime, 60000 - now % 60000 + 50);
+  }
+  showTime();
+
+  // Section: its name, the line for its list, the line for one item of it.
+  const HELP_PLACES = {
+    chains: ['Chains', 'Choose a memory chain to read its thoughts.', 'Choose a thought to read it in full.'],
+    agents: ['Agents', 'Choose an agent to see its keys, its status and its thoughts.', 'Edit this agent, manage its keys, or read what it wrote.'],
+    'agent-thoughts': ['Agents', '', 'Every thought of this agent on the chain.'],
+    skills: ['Skills', 'Choose a skill to read it or compare its versions.', 'Read this skill, its source, or what changed between versions.'],
+    'bearer-tokens': ['Tokens', 'Who may call this daemon, and on which chains.'],
+    settings: ['Settings', 'Changes are saved to the .env file of the daemon.'],
+  };
+  function showHelp(target) {
+    const [section, item] = (location.hash.slice(1) || 'chains').split('/');
+    const [place, list, one] = HELP_PLACES[section] || HELP_PLACES.chains;
+    // #agents/<chain> is still the list, scrolled to that chain.
+    const about = item && one && !(section === 'agents' && location.hash.split('/').length < 3) ? one : list;
+    const titled = target && target.closest ? target.closest('[title]') : null;
+    document.getElementById('help-place').textContent = place;
+    document.getElementById('help-text').textContent = (titled && titled.title) || about;
+  }
+  document.addEventListener('mouseover', e => showHelp(e.target));
+  document.addEventListener('focusin', e => showHelp(e.target));
+
+  // Rows that open something can be reached and opened from the keyboard, and
+  // the arrow keys move the hand through the menu and through a table.
+  new MutationObserver(() => {
+    document.querySelectorAll('tr.clickable:not([tabindex])').forEach(row => { row.tabIndex = 0; });
+  }).observe(document.getElementById('app'), { childList: true, subtree: true });
+  document.addEventListener('keydown', e => {
+    const at = document.activeElement;
+    if (!at || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const row = at.matches('tr.clickable'), item = at.matches('.nav-links a');
+    if (row && e.key === 'Enter') { e.preventDefault(); at.click(); return; }
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!step || !(row || item)) return;
+    const stops = Array.from(at.parentElement.children).filter(n => n.matches(row ? 'tr.clickable' : 'a'));
+    e.preventDefault();
+    stops[(stops.indexOf(at) + step + stops.length) % stops.length].focus();
+  });
   window.addEventListener('load', () => {
     document.getElementById('nav-brand').addEventListener('click', () => { location.hash = 'chains'; });
     dashboardInfo()
@@ -2222,6 +1850,7 @@
         banner.classList.toggle('hidden', warnings.length === 0);
       })
       .catch(() => {});
+    api('/dashboard/api/chains').then(showTotals).catch(() => {});
     route();
   });
 
@@ -2285,9 +1914,9 @@
   function renderChainList() {
     const app = document.getElementById('app');
     app.innerHTML = `
-      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div class="page-header">
         <h1 title="All memory chains with their thought counts, agents, and index sizes">Memory Chains</h1>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div class="page-actions">
           <button class="btn btn-secondary" id="cl-refresh-btn" title="Refresh counts from server">↺ Refresh</button>
           <button class="btn btn-primary" id="cl-bootstrap-btn" title="Create a new empty memory chain with a genesis thought">＋ Bootstrap New Chain</button>
         </div>
@@ -2309,6 +1938,9 @@
       window._chainBootstrapWired = true;
       document.getElementById('cl-bootstrap-cancel').addEventListener('click', () => {
         document.getElementById('cl-bootstrap-modal').style.display = 'none';
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') document.getElementById('cl-bootstrap-modal').style.display = 'none';
       });
       document.getElementById('cl-bootstrap-submit').addEventListener('click', () => {
         const fb  = document.getElementById('cl-bootstrap-fb');
@@ -2340,6 +1972,7 @@
       .then(chains => {
         if (!chains || !chains.length) { el.innerHTML = '<div class="empty-state">No chains found. Bootstrap one above!</div>'; return; }
         _chainListCache = chains;
+        showTotals(chains);
 
         // Summary stats
         const totalSize = chains.reduce((s, c) => s + (c.storage_size || 0), 0);
@@ -2354,31 +1987,31 @@
         const totalEdgesSize = chains.reduce((s, c) => s + (c.auto_edges_size || 0), 0);
 
         el.innerHTML = `
-          <div class="summary-bar" style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;background:#161b22;border:1px solid #30363d;border-radius:8px">
-            <div title="Combined on-disk size of all chain files and their indices"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Size</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(formatBytes(totalSize))}</div></div>
-            <div title="Total number of committed thoughts across all chains"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Thoughts</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(String(totalThoughts))}</div></div>
-            <div title="Total number of unique agent identities across all chains"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Agents</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(String(totalAgents))}</div></div>
-            <div title="Average bytes per thought across all chains"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Avg Thought Size</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(formatBytes(avgThoughtSize))}</div></div>
-            <div title="Total on-disk size of the main chain files (.tcbin) containing thoughts, relations, and graph structure"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Chain</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(formatBytes(totalChainSize))}</div></div>
-            <div title="Total on-disk size of vector embedding sidecars used for semantic/vector similarity search"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Semantic</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(formatBytes(totalSemanticSize))}</div></div>
-            <div title="Total on-disk size of implicit-edge overlay sidecars (.auto_edges.bin) — precomputed cosine-similarity graph used to expand BFS search"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Edges</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(formatBytes(totalEdgesSize))}</div></div>
-            <div title="Total estimated RAM used by in-memory BM25 text-search indices — rebuilt from chain files when loaded"><span style="color:#f0883e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Lexical (RAM)</span><div style="color:#f0883e;font-size:1.1rem;font-weight:600">${esc(formatBytes(totalLexicalSize))}</div></div>
+          <div class="summary-bar">
+            <div title="Combined on-disk size of all chain files and their indices"><span class="stat-k">Total Size</span><div class="stat-v">${esc(formatBytes(totalSize))}</div></div>
+            <div title="Total number of committed thoughts across all chains"><span class="stat-k">Total Thoughts</span><div class="stat-v">${esc(String(totalThoughts))}</div></div>
+            <div title="Total number of unique agent identities across all chains"><span class="stat-k">Total Agents</span><div class="stat-v">${esc(String(totalAgents))}</div></div>
+            <div title="Average bytes per thought across all chains"><span class="stat-k">Avg Thought Size</span><div class="stat-v">${esc(formatBytes(avgThoughtSize))}</div></div>
+            <div title="Total on-disk size of the main chain files (.tcbin) containing thoughts, relations, and graph structure"><span class="stat-k">Total Chain</span><div class="stat-v">${esc(formatBytes(totalChainSize))}</div></div>
+            <div title="Total on-disk size of vector embedding sidecars used for semantic/vector similarity search"><span class="stat-k">Total Semantic</span><div class="stat-v">${esc(formatBytes(totalSemanticSize))}</div></div>
+            <div title="Total on-disk size of implicit-edge overlay sidecars (.auto_edges.bin) — precomputed cosine-similarity graph used to expand BFS search"><span class="stat-k">Total Edges</span><div class="stat-v">${esc(formatBytes(totalEdgesSize))}</div></div>
+            <div title="Total estimated RAM used by in-memory BM25 text-search indices — rebuilt from chain files when loaded"><span class="stat-k">Total Lexical (RAM)</span><div class="stat-v" style="color:var(--orange)">${esc(formatBytes(totalLexicalSize))}</div></div>
           </div>
           <div class="table-wrap"><table>
-            <thead><tr><th title="Unique identifier for this memory chain">Chain Key</th><th title="Number of committed thoughts in this chain">Thoughts</th><th title="Number of unique agents that have written to this chain">Agents</th><th title="On-disk size of the main chain file (.tcbin) — stores thoughts, relations, and graph structure">Chain</th><th title="On-disk size of vector embedding sidecars — powers semantic similarity search">Semantic</th><th title="On-disk size of the implicit-edge overlay sidecar (.auto_edges.bin) — cosine-inferred graph used for BFS expansion; shows &mdash; when not yet built">Edges</th><th title="Estimated RAM footprint of the in-memory BM25 text-search index — rebuilt from the chain file when loaded; shows \`—\` when the chain is not in memory" style="color:#f0883e;cursor:help">Lexical (RAM)</th><th></th></tr></thead>
+            <thead><tr><th title="Unique identifier for this memory chain">Chain Key</th><th title="Number of committed thoughts in this chain">Thoughts</th><th title="Number of unique agents that have written to this chain">Agents</th><th title="On-disk size of the main chain file (.tcbin) — stores thoughts, relations, and graph structure">Chain</th><th title="On-disk size of vector embedding sidecars — powers semantic similarity search">Semantic</th><th title="On-disk size of the implicit-edge overlay sidecar (.auto_edges.bin) — cosine-inferred graph used for BFS expansion; shows &mdash; when not yet built">Edges</th><th title="Estimated RAM footprint of the in-memory BM25 text-search index — rebuilt from the chain file when loaded; shows \`—\` when the chain is not in memory" style="color:var(--orange);cursor:help">Lexical (RAM)</th><th></th></tr></thead>
             <tbody>
               ${chains.map(c => `
                 <tr class="clickable" data-act="nav" data-hash="chains/${encodeURIComponent(c.chain_key)}">
-                  <td><span class="mono" style="color:#58a6ff">${esc(c.chain_key)}</span></td>
+                  <td><span class="mono save-file">${esc(c.chain_key)}</span></td>
                   <td>${esc(String(c.thought_count ?? '—'))}</td>
-                  <td data-act="noop"><a href="${agentListHash(c.chain_key)}" class="mono" style="color:#58a6ff;text-decoration:none">${esc(String(c.agent_count  ?? '—'))}</a></td>
-                  <td style="white-space:nowrap;color:#8b949e">${esc(c.storage_size_formatted ?? '—')}</td>
-                  <td style="white-space:nowrap;color:#8b949e">${esc((c.vectors_size_formatted && c.vector_config_size_formatted) ? formatBytes((c.vectors_size || 0) + (c.vector_config_size || 0)) : '—')}</td>
-                  <td style="white-space:nowrap;color:#8b949e">${esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—')}</td>
-                  <td style="white-space:nowrap;color:#f0883e">${esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—')}</td>
-                  <td data-act="noop" style="white-space:nowrap">
-                    <button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.4);margin-right:6px" title="Create a new chain that branches from this one — inherits all existing thoughts" data-act="branch" data-chain="${esc(c.chain_key)}">Branch…</button>
-                    <button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.4);margin-right:6px" title="Copy all thoughts from this chain into another existing chain" data-act="merge" data-chain="${esc(c.chain_key)}">Merge into…</button>
+                  <td data-act="noop"><a href="${agentListHash(c.chain_key)}" class="mono" style="color:var(--brand);text-decoration:none">${esc(String(c.agent_count  ?? '—'))}</a></td>
+                  <td style="white-space:nowrap;color:var(--text-3)">${esc(c.storage_size_formatted ?? '—')}</td>
+                  <td style="white-space:nowrap;color:var(--text-3)">${esc((c.vectors_size_formatted && c.vector_config_size_formatted) ? formatBytes((c.vectors_size || 0) + (c.vector_config_size || 0)) : '—')}</td>
+                  <td style="white-space:nowrap;color:var(--text-3)">${esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—')}</td>
+                  <td style="white-space:nowrap;color:var(--orange)">${esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—')}</td>
+                  <td data-act="noop" class="row-actions">
+                    <button class="btn btn-sm" title="Create a new chain that branches from this one — inherits all existing thoughts" data-act="branch" data-chain="${esc(c.chain_key)}">Branch…</button>
+                    <button class="btn btn-sm" title="Copy all thoughts from this chain into another existing chain" data-act="merge" data-chain="${esc(c.chain_key)}">Merge into…</button>
                     <button class="btn btn-danger btn-sm" title="Permanently delete this chain and all its sidecar files — this cannot be undone" data-act="delete-chain" data-chain="${esc(c.chain_key)}">Delete</button>
                   </td>
                 </tr>
@@ -2457,12 +2090,12 @@
           <div class="card-title">Access</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
             <span class="badge ${isPrivate ? 'badge-green' : 'badge-gray'}">${isPrivate ? 'private' : 'public'}</span>
-            <span style="color:#8b949e">${policy.seq === null || policy.seq === undefined ? 'no governance record yet (public from the first thought)' : 'record #' + esc(String(policy.seq))}</span>
+            <span style="color:var(--text-3)">${policy.seq === null || policy.seq === undefined ? 'no governance record yet (public from the first thought)' : 'record #' + esc(String(policy.seq))}</span>
             ${bad ? `<span class="badge badge-red">${esc(String(bad))} rejected record(s)</span>` : ''}
             <button class="btn btn-secondary btn-sm" id="ex-access-mode">${isPrivate ? 'Make public' : 'Make private'}</button>
           </div>
-          <p style="color:#8b949e;margin:0 0 8px 0;font-size:0.85rem">${isPrivate ? 'Writes need a signature by an allowed key; what is written while private is readable only by allowed keys.' : 'Anyone can write unsigned and read. Making it private starts a private segment.'}</p>
-          ${policy.keys_root ? `<div class="mono" style="font-size:0.8rem;color:#8b949e;word-break:break-all">keys root ${esc(policy.keys_root)}</div>` : ''}
+          <p style="color:var(--text-3);margin:0 0 8px 0;font-size:0.85rem">${isPrivate ? 'Writes need a signature by an allowed key; what is written while private is readable only by allowed keys.' : 'Anyone can write unsigned and read. Making it private starts a private segment.'}</p>
+          ${policy.keys_root ? `<div class="mono" style="font-size:0.8rem;color:var(--text-3);word-break:break-all">keys root ${esc(policy.keys_root)}</div>` : ''}
           ${keys.length ? `<table style="margin-top:10px"><thead><tr><th>Agent</th><th>Key id</th><th>Public key</th><th></th></tr></thead><tbody>${keys.map(k => `<tr><td>${esc(k.agent_id)}</td><td>${esc(k.key_id)}</td><td class="mono" style="word-break:break-all">${esc(k.public_key)}</td><td>${(k.agent_id === operatorKey.agent_id && k.key_id === operatorKey.key_id) ? '<span class="badge badge-blue">operator</span>' : `<button class="btn btn-danger btn-sm" data-access-deny-agent="${esc(k.agent_id)}" data-access-deny-key="${esc(k.key_id)}">Remove</button>`}</td></tr>`).join('')}</tbody></table>` : ''}
           ${isPrivate ? `
           <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -2472,7 +2105,7 @@
             <button class="btn btn-secondary btn-sm" id="ex-access-allow">Allow key</button>
           </div>` : ''}
           <div id="ex-access-feedback" class="feedback" style="margin-top:8px"></div>
-          <p style="color:#8b949e;margin:10px 0 0 0;font-size:0.85rem">Operator only. The same actions are available as <span class="mono">mentisdb chain access set|allow|deny</span>.</p>`;
+          <p style="color:var(--text-3);margin:10px 0 0 0;font-size:0.85rem">Operator only. The same actions are available as <span class="mono">mentisdb chain access set|allow|deny</span>.</p>`;
         const feedback = document.getElementById('ex-access-feedback');
         const send = (op, done) => api(`/dashboard/api/chains/${encodeURIComponent(chainKey)}/access`, {
             method: 'POST',
@@ -2513,7 +2146,7 @@
     if (!panel) return;
     panel.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px">
-        <div class="card-title" style="margin-bottom:0">Vector Sidecars</div>
+        <div class="card-title" style="margin:0;padding:0;border:0">Vector Sidecars</div>
         <button class="btn btn-secondary btn-sm" id="ex-vector-toggle" style="padding:4px 10px;font-size:0.8rem;line-height:1.2">Show</button>
       </div>
       <div id="ex-vector-body"><div class="empty-state">Loading vector sidecars…</div></div>
@@ -2533,13 +2166,13 @@
       .then(data => {
         const sidecars = Array.isArray(data.vector_sidecars) ? data.vector_sidecars : [];
         panelBody.innerHTML = `
-          <p style="color:#8b949e;margin:0 0 12px 0">The daemon uses the built-in local provider by default. Disabling auto-sync keeps the sidecar optional, but new thoughts can make it stale until you sync it again.</p>
+          <p style="color:var(--text-3);margin:0 0 12px 0">The daemon uses the built-in local provider by default. Disabling auto-sync keeps the sidecar optional, but new thoughts can make it stale until you sync it again.</p>
           <div id="ex-vector-feedback" class="feedback" style="margin-bottom:12px"></div>
           ${sidecars.map(status => {
             const freshnessName = vectorFreshnessName(status.freshness);
             const needsSync = !!status.load_error || !status.sidecar_exists || freshnessName !== 'Fresh';
             return `
-              <div style="border:1px solid #30363d;border-radius:10px;padding:14px;margin-bottom:12px">
+              <div class="bundle-support-item" style="margin-bottom:12px">
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
                   <div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
@@ -2548,10 +2181,10 @@
                       ${vectorFreshnessBadge(status)}
                       ${needsSync ? '<span class="badge badge-yellow">Needs sync</span>' : '<span class="badge badge-green">Up to date</span>'}
                     </div>
-                    <div class="mono" style="font-size:0.85rem;color:#8b949e">${esc(status.metadata?.model_id || '—')} · ${esc(String(status.metadata?.dimension || '—'))}d · ${esc(status.metadata?.embedding_version || '—')}</div>
-                    <div style="font-size:0.9rem;color:#8b949e;margin-top:6px">Indexed thoughts: ${esc(String(status.indexed_thought_count ?? 0))} / ${esc(String(status.thought_count ?? 0))}</div>
-                    <div style="font-size:0.82rem;color:#8b949e;margin-top:6px;word-break:break-all">${esc(status.sidecar_path || '')}</div>
-                    ${status.load_error ? `<div style="font-size:0.9rem;color:#f85149;margin-top:6px">${esc(status.load_error)}</div>` : ''}
+                    <div class="mono" style="font-size:0.85rem;color:var(--text-3)">${esc(status.metadata?.model_id || '—')} · ${esc(String(status.metadata?.dimension || '—'))}d · ${esc(status.metadata?.embedding_version || '—')}</div>
+                    <div style="font-size:0.9rem;color:var(--text-3);margin-top:6px">Indexed thoughts: ${esc(String(status.indexed_thought_count ?? 0))} / ${esc(String(status.thought_count ?? 0))}</div>
+                    <div style="font-size:0.82rem;color:var(--text-3);margin-top:6px;word-break:break-all">${esc(status.sidecar_path || '')}</div>
+                    ${status.load_error ? `<div style="font-size:0.9rem;color:var(--coral);margin-top:6px">${esc(status.load_error)}</div>` : ''}
                   </div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     <button class="btn btn-secondary btn-sm" data-vector-toggle="${esc(status.provider_key)}">${status.enabled ? 'Disable auto-sync' : 'Enable auto-sync'}</button>
@@ -2636,11 +2269,11 @@
     const app = document.getElementById('app');
     app.innerHTML = `
       <a href="#chains" class="back-link" title="Return to the chains list">← Back to Chains</a>
-      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <h1 title="Currently viewing this chain's thoughts and search indices">Chain: <span class="mono" style="color:#58a6ff;font-size:1.4rem">${esc(chainKey)}</span></h1>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <a class="btn btn-primary btn-sm" id="ex-graph-btn" href="#graph/${encodeURIComponent(chainKey)}" style="color:#fff;text-decoration:none" title="See this chain in 3D: thoughts in order, lanes per type, and how they link back">3D view</a>
-          <button class="btn btn-secondary btn-sm" id="ex-import-md-btn" title="Import thoughts from a MEMORY.md file into this chain">📥 Import MEMORY.md</button>
+      <div class="page-header">
+        <h1 title="Currently viewing this chain's thoughts and search indices">Chain: <span class="mono" style="color:var(--brand);font-size:1.4rem">${esc(chainKey)}</span></h1>
+        <div class="page-actions">
+          <a class="btn btn-primary btn-sm" id="ex-graph-btn" href="#graph/${encodeURIComponent(chainKey)}" title="See this chain in 3D: thoughts in order, lanes per type, and how they link back">3D view</a>
+          <button class="btn btn-secondary btn-sm" id="ex-import-md-btn" title="Import thoughts from a MEMORY.md file into this chain">Import MEMORY.md</button>
         </div>
       </div>
       <div class="card" id="ex-access-card" style="margin-bottom:16px"></div>
@@ -2703,8 +2336,8 @@
                   <div class="type-group-hdr">
                     <span class="badge badge-${g.color}" style="font-size:0.7rem">${g.label}</span>
                     <div class="tg-actions">
-                      <button data-act="ex-group" data-color="${esc(g.color)}" data-on="1"  style="color:#58a6ff">All</button>
-                      <button data-act="ex-group" data-color="${esc(g.color)}" data-on="0" style="color:#8b949e">Clear</button>
+                      <button data-act="ex-group" data-color="${esc(g.color)}" data-on="1"  style="color:var(--brand)">All</button>
+                      <button data-act="ex-group" data-color="${esc(g.color)}" data-on="0" style="color:var(--text-3)">Clear</button>
                     </div>
                   </div>
                   ${g.types.map(t => `
@@ -2721,7 +2354,7 @@
       </div>
       <div id="ex-sel-row" class="selected-types"></div>
       <div id="ex-search-note" class="search-note"></div>
-      <div id="ex-body"></div>
+      <div id="ex-body" class="card"></div>
       <div id="ex-bundles"></div>
       <div id="ex-page" class="pagination"></div>
     `;
@@ -3026,8 +2659,8 @@
               ${thoughts.map((t, i) => {
                 const meta = t.__search && typeof t.__search === 'object' ? t.__search : null;
                 const rankOrIndex = meta && Number.isFinite(meta.rank)
-                  ? `<div class="mono" style="color:#58a6ff;font-size:0.84rem">${esc(String(meta.rank))}</div><div class="search-subtle mono">idx ${esc(String(t.index ?? '—'))}</div>`
-                  : `<span class="mono" style="color:#8b949e;font-size:0.82rem">${esc(String(t.index ?? (activePage-1)*EX.perPage+i+1))}</span>`;
+                  ? `<div class="mono" style="color:var(--brand);font-size:0.84rem">${esc(String(meta.rank))}</div><div class="search-subtle mono">idx ${esc(String(t.index ?? '—'))}</div>`
+                  : `<span class="mono" style="color:var(--text-3);font-size:0.82rem">${esc(String(t.index ?? (activePage-1)*EX.perPage+i+1))}</span>`;
                 const content = (t.content || '').trim();
                 const contentPreview = content.length > 120 ? `${content.slice(0, 120)}…` : content;
                 const scoreBadge = meta && meta.score && Number.isFinite(meta.score.total)
@@ -3052,18 +2685,18 @@
                   <tr class="clickable" data-idx="${i}">
                     <td>${rankOrIndex}</td>
                     <td>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                    <td>${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '<span style="color:#484f58">—</span>'}</td>
+                    <td>${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '<span style="color:var(--text-3)">—</span>'}</td>
                     <td style="font-size:0.82rem">
                       ${t.agent_id
                         ? `<a class="mono" href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(t.agent_id)}" data-act="noop">${esc(t.agent_id)}</a>`
-                        : '<span style="color:#484f58">—</span>'}
+                        : '<span style="color:var(--text-3)">—</span>'}
                     </td>
-                    <td style="max-width:340px;overflow:hidden;color:#c9d1d9">
+                    <td style="max-width:340px;overflow:hidden;color:var(--text-2)">
                       <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(contentPreview)}</div>
                       ${metaLine}
                     </td>
-                    <td style="white-space:nowrap;color:#8b949e;font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
-                    <td style="white-space:nowrap"><button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.4);padding:2px 6px;font-size:0.75rem" title="Branch from this thought" data-act="branch" data-chain="${esc(EX.chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
+                    <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
+                    <td style="white-space:nowrap"><button class="btn btn-sm btn-glyph" title="Branch from this thought" data-act="branch" data-chain="${esc(EX.chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
                   </tr>
                 `;
               }).join('')}
@@ -3098,7 +2731,7 @@
   function renderAgentList(targetChainKey = null) {
     const app = document.getElementById('app');
     app.innerHTML = `
-      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between">
+      <div class="page-header">
         <h1 title="All agents that have written thoughts to any chain">Agents</h1>
         <button class="btn btn-primary btn-sm" id="al-add-btn" title="Manually register a new agent identity">+ Add Agent</button>
       </div>
@@ -3122,13 +2755,8 @@
               <span class="badge badge-blue">Total Agents: —</span>
               <span class="badge badge-purple">Total Thoughts: —</span>
             </div>
-            <div class="card" style="margin-bottom:20px">
-              <div class="table-wrap"><table>
-                <thead><tr><th>Agent ID</th><th>Display Name</th><th>Owner</th><th>Thoughts</th><th>Status</th><th></th></tr></thead>
-                <tbody id="al-tbody-${encodeURIComponent(ck)}">
-                  <tr><td colspan="6"><div class="spinner-wrap"><div class="spinner"></div></div></td></tr>
-                </tbody>
-              </table></div>
+            <div class="party" id="al-party-${encodeURIComponent(ck)}">
+              <div class="spinner-wrap"><div class="spinner"></div></div>
             </div>
           `;
         }).join('');
@@ -3143,9 +2771,9 @@
           const ck = c.chain_key || '';
           api(`/dashboard/api/agents/${encodeURIComponent(ck)}`)
             .then(agents => {
-              const tbody = document.getElementById(`al-tbody-${encodeURIComponent(ck)}`);
+              const party = document.getElementById(`al-party-${encodeURIComponent(ck)}`);
               const badges = document.getElementById(`al-badges-${encodeURIComponent(ck)}`);
-              if (!tbody) return;
+              if (!party) return;
 
               const totalThoughts = agents.reduce((sum, a) => sum + Number(a.thought_count || 0), 0);
               if (badges) {
@@ -3156,24 +2784,27 @@
               }
 
               if (!agents.length) {
-                tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No agents in this chain.</td></tr>';
+                party.innerHTML = '<div class="empty-state">No agents in this chain.</div>';
                 return;
               }
 
-              tbody.innerHTML = agents.filter(a => a != null).map(a => `
-                <tr>
-                  <td class="mono" style="font-size:0.83rem"><a href="#agents/${encodeURIComponent(ck)}/${encodeURIComponent(a.agent_id)}" style="color:#58a6ff;text-decoration:none">${esc(a.agent_id)}</a></td>
-                  <td>${esc(a.display_name || '—')}</td>
-                  <td>${esc(a.agent_owner || a.owner || '—')}</td>
-                  <td>${esc(String(a.thought_count ?? '—'))}</td>
-                  <td>${statusBadge(a.status)}</td>
-                  <td><a class="btn btn-secondary btn-sm" href="#agents/${encodeURIComponent(ck)}/${encodeURIComponent(a.agent_id)}">View</a></td>
-                </tr>
+              // The gauge compares each agent with the busiest one on this chain.
+              const most = Math.max(1, ...agents.map(a => Number(a?.thought_count || 0)));
+              party.innerHTML = agents.filter(a => a != null).map(a => `
+                <a class="party-member" href="#agents/${encodeURIComponent(ck)}/${encodeURIComponent(a.agent_id)}" title="View ${esc(a.agent_id)}: keys, status and thoughts">
+                  ${portrait(a.agent_id)}
+                  <span class="party-info">
+                    <span class="party-top"><span class="party-name">${esc(a.display_name || a.agent_id)}</span>${statusBadge(a.status)}</span>
+                    <span class="party-id mono">${esc(a.agent_id)}</span>
+                    <span class="party-id">Owner: ${esc(a.agent_owner || a.owner || '—')}</span>
+                  </span>
+                  <span class="party-stat"><span>Thoughts</span><span class="gauge"><i style="width:${Math.round(100 * Number(a.thought_count || 0) / most)}%"></i></span><b>${esc(String(a.thought_count ?? '—'))}</b></span>
+                </a>
               `).join('');
             })
             .catch(err => {
-              const tbody = document.getElementById(`al-tbody-${encodeURIComponent(ck)}`);
-              if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="empty-state" style="color:#f85149">${esc(err.message)}</td></tr>`;
+              const party = document.getElementById(`al-party-${encodeURIComponent(ck)}`);
+              if (party) party.innerHTML = `<div class="empty-state" style="color:var(--coral)">${esc(err.message)}</div>`;
             });
         });
       })
@@ -3188,7 +2819,8 @@
     app.innerHTML = `
       <a href="#agents" class="back-link" title="Return to the agents list">← Back to Agents</a>
       <div class="page-header">
-        <h1 title="Agent identity details and metadata">Agent: <span class="mono" style="color:#58a6ff;font-size:1.3rem">${esc(agentId)}</span></h1>
+        ${portrait(agentId)}
+        <h1 title="Agent identity details and metadata">Agent: <span class="mono" style="color:var(--brand);font-size:1.3rem">${esc(agentId)}</span></h1>
       </div>
       <div id="ad-body"><div class="spinner-wrap"><div class="spinner"></div></div></div>
     `;
@@ -3223,7 +2855,7 @@
             <span id="ad-save-fb" class="feedback"></span>
           </div>
 
-          <div style="margin-top:18px;padding-top:14px;border-top:1px solid #30363d">
+          <div class="divided">
             <div class="section-label">Status</div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               ${statusBadge(agent.status)}
@@ -3235,7 +2867,7 @@
             </div>
           </div>
 
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid #30363d">
+          <div class="divided">
             <div class="section-label">Info</div>
             <div class="kv"><span class="kv-k">First seen</span><span class="kv-v">${esc(fmtDate(agent.first_seen_at||agent.created_at))}</span></div>
             <div class="kv"><span class="kv-k">Last seen</span><span class="kv-v">${esc(fmtDate(agent.last_seen_at||agent.updated_at))}</span></div>
@@ -3249,7 +2881,7 @@
         <div class="card">
           <div class="card-title" title="Cryptographic keys used to verify signed thoughts from this agent">Public Keys</div>
           <div id="keys-wrap">${buildKeysTable(agent.public_keys || [])}</div>
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid #30363d">
+          <div class="divided">
             <div class="section-label">Add Key</div>
             <div class="form-group"><label title="Unique identifier for this signing key">Key ID</label><input type="text" id="nk-id" placeholder="e.g. my-key-v1" title="A descriptive name like 'production-v1' or 'laptop-key'"></div>
             <div class="form-group">
@@ -3257,7 +2889,7 @@
               <select id="nk-algo" title="Currently only Ed25519 is supported"><option value="ed25519">ed25519</option></select>
             </div>
             <div class="form-group">
-              <label title="The raw public key bytes for verification">Public Key <span style="color:#484f58;font-weight:400">(64 hex characters, 0x hex, or 32 comma-separated bytes)</span></label>
+              <label title="The raw public key bytes for verification">Public Key <span style="color:var(--text-3);font-weight:400">(64 hex characters, 0x hex, or 32 comma-separated bytes)</span></label>
               <textarea id="nk-bytes" placeholder="9f86d081... (64 hex characters)" title="Registered by the operator (dashboard PIN); no proof of possession needed"></textarea>
             </div>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
@@ -3265,9 +2897,9 @@
               <span id="nk-fb" class="feedback"></span>
             </div>
           </div>
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid #30363d">
+          <div class="divided">
             <div class="section-label">Generate key pair</div>
-            <div style="color:#8b949e;font-size:0.8rem;margin-bottom:10px">Creates an Ed25519 key pair in this browser and registers only the public key. The private key is shown once and never reaches the server.</div>
+            <div style="color:var(--text-3);font-size:0.8rem;margin-bottom:10px">Creates an Ed25519 key pair in this browser and registers only the public key. The private key is shown once and never reaches the server.</div>
             <div class="form-group"><label title="Unique identifier for the new signing key">Key ID</label><input type="text" id="gk-id" placeholder="e.g. my-key-v1" title="A descriptive name like 'production-v1' or 'laptop-key'"></div>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
               <button class="btn btn-primary btn-sm" id="gk-generate" title="Generate an Ed25519 key pair here and register its public key">Generate key pair</button>
@@ -3282,8 +2914,8 @@
         <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <span>Recent Thoughts</span>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button class="btn btn-secondary btn-sm" id="ad-export-btn" title="Export this agent's thoughts as a MEMORY.md file">📄 Export Memory…</button>
-            <button class="btn btn-secondary btn-sm" id="ad-copy-btn" title="Copy this agent's thoughts to another chain">📋 Copy to Chain…</button>
+            <button class="btn btn-secondary btn-sm" id="ad-export-btn" title="Export this agent's thoughts as a MEMORY.md file">Export Memory…</button>
+            <button class="btn btn-secondary btn-sm" id="ad-copy-btn" title="Copy this agent's thoughts to another chain">Copy to Chain…</button>
             <a class="btn btn-secondary btn-sm" href="#agent-thoughts/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}" title="View all thoughts by this agent in a dedicated explorer">All ${esc(agent.display_name || agentId)}'s thoughts on ${esc(chainKey)} →</a>
           </div>
         </div>
@@ -3443,13 +3075,13 @@
             <tbody>
               ${thoughts.map((t,i) => `
                 <tr class="clickable" data-tidx="${i}">
-                  <td class="mono" style="color:#8b949e;font-size:0.81rem">${esc(String(t.index ?? i+1))}</td>
+                  <td class="mono" style="color:var(--text-3);font-size:0.81rem">${esc(String(t.index ?? i+1))}</td>
                   <td>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                  <td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c9d1d9">
+                  <td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)">
                     ${esc((t.content||'').slice(0,120))}${(t.content||'').length>120?'…':''}
                   </td>
-                  <td style="white-space:nowrap;color:#8b949e;font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
-                  <td style="white-space:nowrap"><button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.4);padding:2px 6px;font-size:0.75rem" title="Branch from this thought" data-act="branch" data-chain="${esc(chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
+                  <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
+                  <td style="white-space:nowrap"><button class="btn btn-sm btn-glyph" title="Branch from this thought" data-act="branch" data-chain="${esc(chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -3500,19 +3132,19 @@
           content.style.display = '';
           saveBtn.dataset.filename = _filename;
         })
-        .catch(err => { fb.textContent = err.message; fb.style.color = '#f85149'; })
+        .catch(err => { fb.textContent = err.message; fb.style.color = 'var(--coral)'; })
         .finally(() => { genBtn.disabled = false; genBtn.textContent = 'Generate'; });
     });
 
     copyBtn.addEventListener('click', () => {
       if (!textarea.value) return;
       navigator.clipboard.writeText(textarea.value).then(() => {
-        copyFb.textContent = '✓ Copied!'; copyFb.style.color = '#3fb950';
+        copyFb.textContent = '✓ Copied!'; copyFb.style.color = 'var(--green)';
         setTimeout(() => { copyFb.textContent = ''; }, 2000);
       }).catch(() => {
         textarea.select();
         document.execCommand('copy');
-        copyFb.textContent = '✓ Copied!'; copyFb.style.color = '#3fb950';
+        copyFb.textContent = '✓ Copied!'; copyFb.style.color = 'var(--green)';
         setTimeout(() => { copyFb.textContent = ''; }, 2000);
       });
     });
@@ -3701,18 +3333,18 @@
       main.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
           <a href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}"
-             style="color:#58a6ff;text-decoration:none;font-size:0.9rem">← Back to ${esc(displayName)}</a>
+             style="color:var(--brand);text-decoration:none;font-size:0.9rem">← Back to ${esc(displayName)}</a>
         </div>
-        <div class="page-title">${esc(displayName)}'s thoughts on <span style="color:#58a6ff">${esc(chainKey)}</span></div>
-        <div style="color:#8b949e;font-size:0.88rem;margin-bottom:16px">${total} total thought${total !== 1 ? 's' : ''}</div>
+        <div class="page-title">${esc(displayName)}'s thoughts on <span style="color:var(--brand)">${esc(chainKey)}</span></div>
+        <div style="color:var(--text-3);font-size:0.88rem;margin-bottom:16px">${total} total thought${total !== 1 ? 's' : ''}</div>
 
         <div class="card">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-            <label style="color:#8b949e;font-size:0.85rem">Per page:</label>
+            <label style="color:var(--text-3);font-size:0.85rem">Per page:</label>
             <select id="at-perpage" class="filter-select">
               ${[25,50,100].map(n => `<option value="${n}" ${n===perPage?'selected':''}>${n}</option>`).join('')}
             </select>
-            <label style="color:#8b949e;font-size:0.85rem">Order:</label>
+            <label style="color:var(--text-3);font-size:0.85rem">Order:</label>
             <select id="at-order" class="filter-select">
               <option value="desc" ${order==='desc'?'selected':''}>Newest first</option>
               <option value="asc"  ${order==='asc'?'selected':''}>Oldest first</option>
@@ -3727,21 +3359,21 @@
             <tbody>
               ${thoughts.map((t,i) => `
                 <tr class="clickable" data-tidx="${i}">
-                  <td class="mono" style="color:#8b949e;font-size:0.81rem">${esc(String(t.index ?? ''))}</td>
+                  <td class="mono" style="color:var(--text-3);font-size:0.81rem">${esc(String(t.index ?? ''))}</td>
                   <td>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
                   <td><span class="badge badge-gray">${esc(t.role||'')}</span></td>
-                  <td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c9d1d9">
+                  <td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)">
                     ${esc((t.content||'').slice(0,120))}${(t.content||'').length>120?'…':''}
                   </td>
-                  <td style="white-space:nowrap;color:#8b949e;font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
-                  <td style="white-space:nowrap"><button class="btn btn-sm" style="color:#58a6ff;border-color:rgba(88,166,255,0.4);padding:2px 6px;font-size:0.75rem" title="Branch from this thought" data-act="branch" data-chain="${esc(chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
+                  <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
+                  <td style="white-space:nowrap"><button class="btn btn-sm btn-glyph" title="Branch from this thought" data-act="branch" data-chain="${esc(chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
                 </tr>
               `).join('')}
             </tbody>
           </table></div>
 
           <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;gap:8px">
-            <div style="color:#8b949e;font-size:0.85rem">Page ${page} / ${pages}</div>
+            <div style="color:var(--text-3);font-size:0.85rem">Page ${page} / ${pages}</div>
             <div style="display:flex;gap:8px">
               <button class="btn btn-secondary btn-sm" id="at-prev" ${page<=1?'disabled':''}>← Prev</button>
               <button class="btn btn-secondary btn-sm" id="at-next" ${page>=pages?'disabled':''}>Next →</button>
@@ -3781,7 +3413,7 @@
             <tr>
               <td class="mono" style="font-size:0.83rem">${esc(k.key_id)}</td>
               <td><span class="badge badge-gray">${esc(k.algorithm)}</span>${revoked ? ' <span class="badge badge-red">revoked</span>' : ''}</td>
-              <td class="mono" style="font-size:0.8rem;color:#8b949e" title="${esc(hex)}">${hex ? esc(hex.slice(0, 8) + '…' + hex.slice(-8)) : '—'}</td>
+              <td class="mono" style="font-size:0.8rem;color:var(--text-3)" title="${esc(hex)}">${hex ? esc(hex.slice(0, 8) + '…' + hex.slice(-8)) : '—'}</td>
               <td style="white-space:nowrap">
                 ${hex ? `<button class="btn btn-secondary btn-sm copy-key-btn" data-pub="${esc(hex)}" title="Copy the public key (64 hex characters) to paste into a chain's Access panel or mentisdb chain access allow">Copy</button>` : ''}
                 ${hex && !revoked ? `<button class="btn btn-secondary btn-sm allow-key-btn" data-kid="${esc(k.key_id)}" data-pub="${esc(hex)}" title="Let this key write to, and read, a private chain">Allow on chain…</button>` : ''}
@@ -3826,14 +3458,14 @@
     const panel = document.getElementById('allow-key-panel');
     if (!panel) return;
     panel.innerHTML = `
-      <div style="margin-top:12px;padding:12px;border:1px solid #30363d;border-radius:6px">
+      <div style="margin-top:12px;padding:12px;border:1px solid var(--edge-mid);border-radius:6px">
         <div class="section-label">Allow ${esc(agentId)}/${esc(keyId)} on a private chain</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <select id="ak-chain" style="min-width:180px"><option>Loading chains…</option></select>
           <button class="btn btn-primary btn-sm" id="ak-allow" disabled>Allow</button>
           <button class="btn btn-secondary btn-sm" id="ak-cancel">Cancel</button>
         </div>
-        <div id="ak-status" style="color:#8b949e;font-size:0.85rem;margin-top:8px"></div>
+        <div id="ak-status" style="color:var(--text-3);font-size:0.85rem;margin-top:8px"></div>
         <span id="ak-fb" class="feedback"></span>
       </div>`;
     const select = document.getElementById('ak-chain');
@@ -3907,11 +3539,11 @@
     const warning = el('p', {
       textContent: 'This is the only time this private key will be shown. MentisDB keeps only the public key and cannot recover it. Save it somewhere safe now. Never paste it into a chat or give it to an AI agent.'
     });
-    warning.style.cssText = 'color:#f85149;font-weight:600;margin:0 0 14px';
+    warning.style.cssText = 'color:var(--coral);font-weight:700;margin:0 0 14px';
     const hint = el('p', {
       textContent: 'Browsers save downloads readable by other users of this computer; run `chmod 600 <file>` on macOS or Linux.'
     });
-    hint.style.cssText = 'color:#8b949e;font-size:0.8rem;margin:0 0 16px';
+    hint.style.cssText = 'color:var(--text-3);font-size:0.8rem;margin:0 0 16px';
     const keyBox = el('pre', { textContent: secret });
     keyBox.style.cssText = 'user-select:all;margin:0 0 14px';
     const status = el('span', { className: 'feedback' });
@@ -4016,11 +3648,11 @@
 
   function skillSummaryBar(counts) {
     return `
-      <div id="sl-summary" class="summary-bar" style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;background:#161b22;border:1px solid #30363d;border-radius:8px">
-        <div title="Total skills stored in the registry, including deprecated and revoked"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Total Skills</span><div style="color:#e6edf3;font-size:1.1rem;font-weight:600">${esc(String(counts.total))}</div></div>
-        <div title="Skills currently marked Active and safe to use"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Active</span><div style="color:#3fb950;font-size:1.1rem;font-weight:600">${esc(String(counts.active))}</div></div>
-        <div title="Skills marked Revoked — kept for audit until permanently deleted"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Revoked</span><div style="color:#f85149;font-size:1.1rem;font-weight:600">${esc(String(counts.revoked))}</div></div>
-        <div title="Skills marked Deprecated — still readable, prefer a newer alternative"><span style="color:#8b949e;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.4px">Deprecated</span><div style="color:#d29922;font-size:1.1rem;font-weight:600">${esc(String(counts.deprecated))}</div></div>
+      <div id="sl-summary" class="summary-bar">
+        <div title="Total skills stored in the registry, including deprecated and revoked"><span class="stat-k">Total Skills</span><div class="stat-v">${esc(String(counts.total))}</div></div>
+        <div title="Skills currently marked Active and safe to use"><span class="stat-k">Active</span><div class="stat-v" style="color:var(--green)">${esc(String(counts.active))}</div></div>
+        <div title="Skills marked Revoked — kept for audit until permanently deleted"><span class="stat-k">Revoked</span><div class="stat-v" style="color:var(--coral)">${esc(String(counts.revoked))}</div></div>
+        <div title="Skills marked Deprecated — still readable, prefer a newer alternative"><span class="stat-k">Deprecated</span><div class="stat-v" style="color:var(--amber)">${esc(String(counts.deprecated))}</div></div>
       </div>
     `;
   }
@@ -4036,11 +3668,11 @@
   function renderSkillList() {
     const app = document.getElementById('app');
     app.innerHTML = `
-      <div class="page-header" style="display:flex;align-items:center;justify-content:space-between">
+      <div class="page-header">
         <h1 title="Agent instructions and capabilities stored as versioned documents">Skills</h1>
         <button class="btn btn-primary btn-sm" id="sl-upload-btn" data-skill-change title="Upload a new skill document (Markdown or JSON)">+ Upload Skill</button>
       </div>
-      <div id="sl-lock-note" style="display:none;color:#d29922;margin-bottom:12px"></div>
+      <div id="sl-lock-note" style="display:none;color:var(--amber);margin-bottom:12px"></div>
       <div class="card"><div id="sl-body"></div></div>
     `;
     lockSkillChanges(document.getElementById('sl-lock-note'));
@@ -4062,13 +3694,13 @@
             <tbody>
               ${skills.map(s => `
                 <tr class="clickable" data-act="nav" data-hash="skills/${encodeURIComponent(s.skill_id)}">
-                  <td style="color:#58a6ff;font-weight:600">${esc(s.name || s.skill_id)}</td>
+                  <td style="color:var(--brand);font-weight:700">${esc(s.name || s.skill_id)}</td>
                   <td>${statusBadge(s.status)}</td>
                   <td>${esc(String(s.version_count ?? '—'))}</td>
-                  <td class="mono" style="font-size:0.81rem;color:#8b949e">${esc(s.latest_uploaded_by_agent_id || '—')}</td>
-                  <td style="white-space:nowrap;color:#8b949e;font-size:0.81rem">${esc(fmtDate(s.updated_at))}</td>
+                  <td class="mono" style="font-size:0.81rem;color:var(--text-3)">${esc(s.latest_uploaded_by_agent_id || '—')}</td>
+                  <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(s.updated_at))}</td>
                   <td data-act="noop" style="white-space:nowrap">
-                    <button class="btn btn-secondary btn-sm" data-skill-edit data-skill-id="${esc(s.skill_id)}" data-skill-change title="Edit this skill">✏️ Edit</button>
+                    <button class="btn btn-secondary btn-sm" data-skill-edit data-skill-id="${esc(s.skill_id)}" data-skill-change title="Edit this skill">Edit</button>
                     ${(s.status||'').toLowerCase() === 'revoked' ? `<button class="btn btn-danger btn-sm" data-skill-delete data-skill-id="${esc(s.skill_id)}" data-skill-change title="Permanently delete this revoked skill from the registry">Delete</button>` : ''}
                   </td>
                 </tr>
@@ -4138,7 +3770,7 @@
         ${statusBadge(summary.status)}
         ${versions && versions.length ? `
           <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
-            <label style="font-size:0.82rem;color:#8b949e;white-space:nowrap">Version:</label>
+            <label style="font-size:0.82rem;color:var(--text-3);white-space:nowrap">Version:</label>
             <select id="sd-version" style="width:auto">
               ${versions.map((v,i) => `
                 <option value="${esc(v.version_id)}" ${v.version_id===SD.versionId?'selected':''}>
@@ -4156,16 +3788,16 @@
         `}
       </div>
 
-      <div id="sd-lock-note" style="display:none;color:#d29922;margin-bottom:12px"></div>
+      <div id="sd-lock-note" style="display:none;color:var(--amber);margin-bottom:12px"></div>
 
       <!-- Revoke confirmation panel (hidden by default) -->
-      <div id="sd-revoke-panel" class="card" style="display:none;border:1px solid #f85149;margin-bottom:16px">
-        <div style="color:#f85149;font-weight:600;font-size:1rem;margin-bottom:10px">⚠ Revoke Skill</div>
-        <p style="color:#8b949e;font-size:0.88rem;margin-bottom:12px">
+      <div id="sd-revoke-panel" class="card" style="display:none;border:1px solid var(--coral);margin-bottom:16px">
+        <div style="color:var(--coral);font-weight:700;font-size:1rem;margin-bottom:10px">⚠ Revoke Skill</div>
+        <p style="color:var(--text-3);font-size:0.88rem;margin-bottom:12px">
           Revoking marks this skill as permanently unsafe. The content and version history are preserved for
           auditability, but MCP clients will no longer load this skill as active.
           After revoke you can Delete Permanently to remove it from the registry.<br>
-          To confirm, type the skill ID exactly: <code style="color:#f85149">${esc(skillId)}</code>
+          To confirm, type the skill ID exactly: <code style="color:var(--coral)">${esc(skillId)}</code>
         </p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <input id="sd-revoke-confirm" class="filter-select" type="text" placeholder="Type skill ID to confirm" style="min-width:240px">
@@ -4177,12 +3809,12 @@
       </div>
 
       <!-- Permanent delete confirmation panel (hidden by default) -->
-      <div id="sd-delete-panel" class="card" style="display:none;border:1px solid #f85149;margin-bottom:16px">
-        <div style="color:#f85149;font-weight:600;font-size:1rem;margin-bottom:10px">⚠ Delete Skill Permanently — This cannot be undone</div>
-        <p style="color:#8b949e;font-size:0.88rem;margin-bottom:12px">
+      <div id="sd-delete-panel" class="card" style="display:none;border:1px solid var(--coral);margin-bottom:16px">
+        <div style="color:var(--coral);font-weight:700;font-size:1rem;margin-bottom:10px">⚠ Delete Skill Permanently — This cannot be undone</div>
+        <p style="color:var(--text-3);font-size:0.88rem;margin-bottom:12px">
           This removes the skill and every stored version from the registry. There is no audit row after this.
           The same skill ID can be uploaded again later as a new skill.<br>
-          To confirm, type the skill ID exactly: <code style="color:#f85149">${esc(skillId)}</code>
+          To confirm, type the skill ID exactly: <code style="color:var(--coral)">${esc(skillId)}</code>
         </p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <input id="sd-delete-confirm" class="filter-select" type="text" placeholder="Type skill ID to confirm" style="min-width:240px">
@@ -4370,7 +4002,7 @@
   // MARKDOWN RENDERER
   // =====================================================================
   function mdRender(md) {
-    if (!md) return '<em style="color:#8b949e">No content.</em>';
+    if (!md) return '<em style="color:var(--text-3)">No content.</em>';
 
     function inlineProcess(text) {
       const codes = [];
@@ -4704,7 +4336,7 @@
           contentTA.focus();
         })
         .catch(err => {
-          loadingEl.innerHTML = `<div class="error-state">⚠️ ${esc(err.message)}</div>`;
+          loadingEl.innerHTML = `<div class="error-state">! ${esc(err.message)}</div>`;
         });
     };
 

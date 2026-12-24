@@ -19,38 +19,38 @@ export const FLAG_BROKEN_LINK = 2;
  * shades of it.
  */
 export const FAMILIES = [
-  { key: 'governance', label: 'Governance', color: '#8b949e', types: ['AccessPolicy'] },
-  { key: 'preference', label: 'Preference', color: '#ff9e64', types: ['PreferenceUpdate', 'UserTrait', 'RelationshipUpdate'] },
-  { key: 'knowledge', label: 'Knowledge', color: '#58a6ff', types: ['FactLearned', 'Finding', 'PatternDetected', 'Insight', 'LLMExtracted'] },
-  { key: 'inquiry', label: 'Inquiry', color: '#bc8cff', types: ['Wonder', 'Question', 'Idea', 'Hypothesis', 'Experiment', 'Surprise'] },
-  { key: 'planning', label: 'Planning', color: '#e3b341', types: ['Goal', 'Constraint', 'Plan', 'Subgoal', 'Decision', 'StrategyShift'] },
-  { key: 'action', label: 'Action', color: '#3fb950', types: ['ActionTaken', 'TaskComplete'] },
-  { key: 'state', label: 'State', color: '#39c5cf', types: ['Checkpoint', 'StateSnapshot', 'Handoff', 'Summary'] },
-  { key: 'correction', label: 'Correction', color: '#ff7b72', types: ['Mistake', 'AssumptionInvalidated', 'Correction', 'Reframe', 'LessonLearned'] },
+  { key: 'governance', label: 'Governance', color: '#a9b6e6', types: ['AccessPolicy'] },
+  { key: 'preference', label: 'Preference', color: '#ffab6b', types: ['PreferenceUpdate', 'UserTrait', 'RelationshipUpdate'] },
+  { key: 'knowledge', label: 'Knowledge', color: '#7cc7ff', types: ['FactLearned', 'Finding', 'PatternDetected', 'Insight', 'LLMExtracted'] },
+  { key: 'inquiry', label: 'Inquiry', color: '#c3a6ff', types: ['Wonder', 'Question', 'Idea', 'Hypothesis', 'Experiment', 'Surprise'] },
+  { key: 'planning', label: 'Planning', color: '#ffc83c', types: ['Goal', 'Constraint', 'Plan', 'Subgoal', 'Decision', 'StrategyShift'] },
+  { key: 'action', label: 'Action', color: '#5ef08a', types: ['ActionTaken', 'TaskComplete'] },
+  { key: 'state', label: 'State', color: '#30f0cc', types: ['Checkpoint', 'StateSnapshot', 'Handoff', 'Summary'] },
+  { key: 'correction', label: 'Correction', color: '#ff8a9d', types: ['Mistake', 'AssumptionInvalidated', 'Correction', 'Reframe', 'LessonLearned'] },
 ];
 /** Where a type this file does not know lands, so no thought is ever hidden. */
-export const OTHER_FAMILY = { key: 'other', label: 'Other', color: '#8b949e', types: [] };
+export const OTHER_FAMILY = { key: 'other', label: 'Other', color: '#a9b6e6', types: [] };
 
 /**
  * Relation kinds. `strong` kinds replace their target and stand out; `dash`
  * draws a broken line.
  */
 export const KINDS = {
-  supersedes: { label: 'supersedes', color: '#f0883e', strong: true },
-  corrects: { label: 'corrects', color: '#ff7b72', strong: true },
-  invalidates: { label: 'invalidates', color: '#f85149', strong: true, dash: true },
-  contradicts: { label: 'contradicts', color: '#f778ba', dash: true },
-  supports: { label: 'supports', color: '#3fb950' },
-  derived_from: { label: 'derived from', color: '#58a6ff' },
-  continues_from: { label: 'continues from', color: '#39c5cf' },
-  caused_by: { label: 'caused by', color: '#e3b341' },
-  summarizes: { label: 'summarizes', color: '#a5d6ff' },
-  branches_from: { label: 'branches from', color: '#bc8cff' },
-  references: { label: 'references', color: '#8ba3c7' },
-  related_to: { label: 'related to', color: '#8b949e' },
-  ref: { label: 'ref', color: '#8ba3c7' },
+  supersedes: { label: 'supersedes', color: '#ffab6b', strong: true },
+  corrects: { label: 'corrects', color: '#ff8a9d', strong: true },
+  invalidates: { label: 'invalidates', color: '#ff5c74', strong: true, dash: true },
+  contradicts: { label: 'contradicts', color: '#ff9ae0', dash: true },
+  supports: { label: 'supports', color: '#5ef08a' },
+  derived_from: { label: 'derived from', color: '#7cc7ff' },
+  continues_from: { label: 'continues from', color: '#30f0cc' },
+  caused_by: { label: 'caused by', color: '#ffc83c' },
+  summarizes: { label: 'summarizes', color: '#d5defa' },
+  branches_from: { label: 'branches from', color: '#c3a6ff' },
+  references: { label: 'references', color: '#8fb0ff' },
+  related_to: { label: 'related to', color: '#a9b6e6' },
+  ref: { label: 'ref', color: '#8fb0ff' },
 };
-const OTHER_KIND = { label: 'linked to', color: '#8b949e' };
+const OTHER_KIND = { label: 'linked to', color: '#a9b6e6' };
 
 export function kindInfo(name) {
   return Object.hasOwn(KINDS, name) ? KINDS[name] : { ...OTHER_KIND, label: String(name) };

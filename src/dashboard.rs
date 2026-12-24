@@ -53,6 +53,8 @@ use pin_guard::PinCheck;
 /// binaries that mount this file get it too.
 #[path = "dashboard_graph.rs"]
 pub(crate) mod graph;
+#[path = "dashboard_ui.rs"]
+pub(crate) mod ui;
 
 /// Known devices and the lifetime guess budget behind the dashboard PIN.
 #[path = "dashboard_pin.rs"]
@@ -305,6 +307,7 @@ pub(crate) fn dashboard_router(state: DashboardState) -> Router {
     Router::new()
         .merge(protected)
         .route("/dashboard/login", get(serve_login))
+        .route("/dashboard/assets/ui/{*path}", get(ui::serve_ui_asset))
         .route(
             "/dashboard/login",
             post(handle_login).layer(middleware::from_fn(csrf_guard_middleware)),

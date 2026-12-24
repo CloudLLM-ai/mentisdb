@@ -26,6 +26,7 @@
 ## Shipped (0.8.2 -> 0.13.0.61)
 
 ### Unreleased
+- **Dashboard makeover** — screens in the style of 32-bit role-playing games, matching mentisdb.com, with CRT and Motion switches; the 3D view follows
 - **Dashboard without a PIN** — skills are read only, and the first PIN is accepted only from the daemon's own machine
 
 ### 0.13.0.61 - 3D memory view, multi-hop recall, private skills

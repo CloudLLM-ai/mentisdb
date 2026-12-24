@@ -77,6 +77,7 @@ export class MemoryScene {
       uPixelRatio: { value: 1 }, uTime: { value: 0 }, uSelected: { value: 0 }, uReveal: { value: 0 }, uSearch: { value: 0 },
       uHover: { value: new THREE.Vector2(-1, -1) }, uFog: { value: new THREE.Vector2(100, 400) },
       uDensity: { value: 1 }, uCrowd: { value: 1 }, uChain: { value: new THREE.Vector2() }, uRange: { value: 500 },
+      uRetro: { value: 0 }, uScreen: { value: new THREE.Vector2(1, 1) },
       uCenter: { value: new THREE.Vector3() }, uGrid: { value: new THREE.Vector4(STEP * 10, 0, 5, 1) },
     };
     this.buildMaterials();
@@ -153,7 +154,7 @@ export class MemoryScene {
         uniforms: { ...source(), uGain: { value: 1 } },
       }),
       out: this.material(GLSL.SCREEN_VERTEX, GLSL.OUTPUT_FRAGMENT, {
-        ...off, uniforms: { uSource: { value: null }, uBloom: { value: null }, uGlow: { value: 0.55 } },
+        ...off, uniforms: { uSource: { value: null }, uBloom: { value: null }, uGlow: { value: 0.42 }, uRetro: this.u.uRetro },
       }),
     };
     this.postScene = new THREE.Scene();
@@ -161,13 +162,17 @@ export class MemoryScene {
     this.flat = new THREE.Camera();
   }
 
-  resize(width, height, ratio) {
+  /** `retro` snaps corners to whole pixels and draws in dithered 15-bit color. */
+  resize(width, height, ratio, retro = false) {
     this.size = { width, height, ratio };
-    this.u.uPixelRatio.value = ratio;
+    this.u.uRetro.value = retro ? 1 : 0;
+    // Lines keep most of a pixel at low resolution, or they would break up.
+    this.u.uPixelRatio.value = Math.max(ratio, 0.8);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     const w = Math.max(1, Math.floor(width * ratio)), h = Math.max(1, Math.floor(height * ratio));
     this.main.setSize(w, h);
+    this.u.uScreen.value.set(w, h);
     this.down.forEach((t, i) => t.setSize(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1))));
     this.camera.aspect = width / height;
   }
@@ -397,8 +402,9 @@ export class MemoryScene {
     u.uDensity.value = Math.min(1, Math.max(0, 1.25 - 0.42 * Math.log2(Math.max(1, width / STEP / 90))));
     u.uCrowd.value = Math.min(1, 700 / Math.min(this.model.count, width / STEP));
     const tick = tickStep(width / STEP, 14) * STEP;
-    const phase = this.layout.order[nearest] / (tick * 5);
-    u.uGrid.value.set(tick * xScale, (phase - Math.floor(phase)) * 5, 20, 1 - u.uMix.value);
+    // Ten ticks: the period of both the heavier fifth line and the two-tone tiles.
+    const phase = this.layout.order[nearest] / (tick * 10);
+    u.uGrid.value.set(tick * xScale, (phase - Math.floor(phase)) * 10, 20, 1 - u.uMix.value);
     this.cull(width);
   }
 
@@ -467,7 +473,9 @@ export class MemoryScene {
     if (this.picking || this.disposed || !this.model) return undefined;
     this.picking = true;
     try {
-      const { renderer: r, camera } = this, { width, height, ratio } = this.size;
+      // Picking keeps at least one pixel per CSS pixel, whatever the picture has.
+      const { renderer: r, camera, u } = this, { width, height } = this.size, ratio = Math.max(1, this.size.ratio), px = u.uPx.value;
+      u.uPx.value = px * (ratio / this.size.ratio);
       const half = (PICK_SIZE - 1) / 2;
       camera.setViewOffset(width * ratio, height * ratio, Math.round(x * ratio) - half, Math.round(y * ratio) - half, PICK_SIZE, PICK_SIZE);
       r.setRenderTarget(this.pickTarget);
@@ -475,6 +483,7 @@ export class MemoryScene {
       r.clear();
       r.render(this.pickScene, camera);
       camera.clearViewOffset();
+      u.uPx.value = px;
       r.setRenderTarget(null);
       await r.readRenderTargetPixelsAsync(this.pickTarget, 0, 0, PICK_SIZE, PICK_SIZE, this.pixels);
       let node = null, link = null, nodeAt = 99, linkAt = 99;

@@ -1816,7 +1816,7 @@ async fn dashboard_html_includes_chain_search_scaffolding() {
 
     assert!(html.contains(
         r#"${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                    <td>${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '<span style="color:#484f58">—</span>'}</td>
+                    <td>${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '<span style="color:var(--text-3)">—</span>'}</td>
                     <td style="font-size:0.82rem">
                       ${t.agent_id"#
     ));
@@ -1824,7 +1824,7 @@ async fn dashboard_html_includes_chain_search_scaffolding() {
         r#"${esc(contentPreview)}</div>
                       ${metaLine}
                     </td>
-                    <td style="white-space:nowrap;color:#8b949e;font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>"#
+                    <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>"#
     ));
 
     let _ = std::fs::remove_dir_all(&dir);

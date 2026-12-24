@@ -1946,6 +1946,10 @@ Dashboard API rules (0.10.9):
   or **delete** a chain with private segments, and, while the daemon holds any private chain,
   to change settings, create, revoke or delete bearer tokens, or restart the daemon. Set a
   PIN and sign in to do any of it. A daemon with no private chain behaves as before.
+- **Display.** The dashboard looks like the menus of a 32-bit role-playing game. The CRT and
+  Motion switches turn the scanlines (and the 3D view's low resolution) and the animations off;
+  each browser remembers its choice. Lists also take the arrow keys and Enter. The style sheet
+  and fonts under `/dashboard/assets/ui/` are served without the PIN, for the sign-in page.
 - **Skills need the PIN to change.** With no PIN the dashboard shows global skills but refuses
   (`403`) to upload, deprecate, revoke or delete any, because agents follow them as
   instructions. The `mentisdb skill` commands, REST and MCP are not affected.

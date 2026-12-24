@@ -320,12 +320,12 @@ fn push_links(
     }
 }
 
-/// One embedded file of the view.
+/// One file of the dashboard compiled into the binary.
 pub(crate) struct GraphAsset {
-    /// Path below `/dashboard/assets/graph3d/`.
+    /// Path below the route that serves it.
     pub(crate) path: &'static str,
     /// `Content-Type` of the uncompressed file.
-    content_type: &'static str,
+    pub(crate) content_type: &'static str,
     /// Whether `body` is stored, and served, gzip-compressed.
     pub(crate) gzip: bool,
     /// The bytes sent.
@@ -366,7 +366,13 @@ pub(crate) const GRAPH_ASSETS: [GraphAsset; 9] = [
 /// Browsers keep the files but ask again on each use (`no-cache` plus an
 /// `ETag` of the bytes), so an upgraded daemon is never shown with old scripts.
 pub(crate) async fn serve_graph_asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
-    let Some(asset) = GRAPH_ASSETS.iter().find(|asset| asset.path == path) else {
+    serve_embedded(&GRAPH_ASSETS, &path, &headers)
+}
+
+/// Answer with the file `path` of `assets`, `304` when the browser already has
+/// these bytes, or `404`.
+pub(crate) fn serve_embedded(assets: &[GraphAsset], path: &str, headers: &HeaderMap) -> Response {
+    let Some(asset) = assets.iter().find(|asset| asset.path == path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let digest = Sha256::digest(asset.body);
