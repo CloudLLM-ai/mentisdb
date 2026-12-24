@@ -134,6 +134,8 @@ async fn nobody_else_can_set_the_first_pin() {
         relayed("x-real-ip", "203.0.113.9"),
         relayed("forwarded", "for=203.0.113.9"),
         relayed("via", "1.1 proxy"),
+        relayed("x-forwarded-proto", "https"),
+        relayed("x-forwarded-port", "443"),
         // A visitor cannot claim to be local.
         From {
             extra: Some(("x-forwarded-for", "127.0.0.1")),

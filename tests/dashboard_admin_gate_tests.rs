@@ -241,6 +241,34 @@ async fn admin_routes_need_the_pin_while_private_chains_exist() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// The first PIN is saved from the daemon's own machine, but not while the
+/// daemon holds a private chain: the admin gate runs first, so the operator
+/// sets `MENTISDB_DASHBOARD_PIN` in the environment or the `.env` file instead.
+#[tokio::test]
+async fn the_first_pin_cannot_be_saved_while_private_chains_exist() {
+    let dir = dir("first_pin_private");
+    private_vault(&dir);
+    let router = dashboard(&dir, None);
+    let (status, reply) = dash(
+        &router,
+        "POST",
+        "/dashboard/api/settings",
+        json!({"settings": {"MENTISDB_DASHBOARD_PIN": "bootstrap-9731"}}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("MENTISDB_DASHBOARD_PIN"),
+        "{reply}"
+    );
+    assert!(!dir.join(".env").exists());
+    assert!(std::env::var("MENTISDB_DASHBOARD_PIN").is_err());
+}
+
 /// With a PIN the same routes are not refused by the gate (they may fail for
 /// their own reasons, such as an unknown alias), and a daemon with no private
 /// chain keeps the old no-PIN behaviour.

@@ -1031,19 +1031,6 @@ pub(crate) fn limiter_key(ip: IpAddr) -> String {
 /// coupled two unrelated concerns. We now make the session lifetime explicit.
 pub(crate) const SESSION_TIMEOUT_SECS: u64 = 8 * 60 * 60; // 8 hours
 
-/// Decide whether the `Secure` attribute should be set on a dashboard cookie.
-///
-/// Browsers refuse to persist a `Secure` cookie when the page was loaded over
-/// plain HTTP, so a session cookie issued over a non-TLS connection (or behind
-/// a TLS-terminating reverse proxy that talks plain HTTP to the daemon) would
-/// be silently dropped — every subsequent request to `/dashboard` would look
-/// unauthenticated and bounce back to `/dashboard/login`.
-///
-/// We set `Secure` only when the originating request was HTTPS, detected via
-/// the de-facto standard `X-Forwarded-Proto` header (used by nginx, Caddy,
-/// Traefik, and cloud load balancers) or, as a fallback, when the request has
-/// no forwarding header at all and we assume the daemon's own TLS listener is
-/// the transport (the dashboard is always served through `start_tls_router`).
 /// Every cookie the browser sent, as one `name=value; name=value` string.
 ///
 /// Over HTTP/2 a browser may send each cookie in its own `Cookie` header
@@ -1068,6 +1055,19 @@ pub(crate) fn all_cookies(headers: &HeaderMap) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
+/// Decide whether the `Secure` attribute should be set on a dashboard cookie.
+///
+/// Browsers refuse to persist a `Secure` cookie when the page was loaded over
+/// plain HTTP, so a session cookie issued over a non-TLS connection (or behind
+/// a TLS-terminating reverse proxy that talks plain HTTP to the daemon) would
+/// be silently dropped — every subsequent request to `/dashboard` would look
+/// unauthenticated and bounce back to `/dashboard/login`.
+///
+/// We set `Secure` only when the originating request was HTTPS, detected via
+/// the de-facto standard `X-Forwarded-Proto` header (used by nginx, Caddy,
+/// Traefik, and cloud load balancers) or, as a fallback, when the request has
+/// no forwarding header at all and we assume the daemon's own TLS listener is
+/// the transport (the dashboard is always served through `start_tls_router`).
 pub(crate) fn should_set_secure_cookie(headers: &HeaderMap) -> bool {
     if let Some(proto) = headers
         .get("x-forwarded-proto")
@@ -1115,8 +1115,10 @@ fn client_ip_key(
 /// It is local only when the connection comes from a loopback address, the
 /// `Host` names loopback, and no proxy left a forwarding header. The last two
 /// keep out visitors relayed by a reverse proxy on the same machine, which
-/// connects from loopback itself. A proxy that rewrites `Host` to loopback and
-/// adds no such header cannot be told apart. Anything unknown is not local.
+/// connects from loopback itself. A proxy that forwards to the daemon with a
+/// loopback `Host` and adds none of these headers (a plain `proxy_pass` to
+/// `127.0.0.1`, or a container port published on the host) cannot be told
+/// apart, so the PIN has to be set before the dashboard is exposed that way. Anything unknown is not local.
 struct LocalVisitor(bool);
 
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for LocalVisitor {
@@ -1149,6 +1151,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for LocalVisitor {
             "x-forwarded-for",
             "x-forwarded-host",
             "x-real-ip",
+            "x-forwarded-proto",
+            "x-forwarded-port",
         ]
         .iter()
         .any(|name| parts.headers.contains_key(*name));
