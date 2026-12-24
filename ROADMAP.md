@@ -365,6 +365,10 @@ The next phase closes the remaining competitive gaps and ships what enterprise u
 - **Blank `source_episode` / `entity_type` filter** matches nothing instead of meaning no filter; no length cap on `source_episode`
 - **Tags and concepts** are not in the early size reject (dedup makes a raw-size bound unsafe)
 
+### Opened by 0.13.1.62
+- **REST and MCP skill changes on an open daemon** — with `MENTISDB_BEARER_TOKEN_ACCESS` off, a peer that can reach the port can upload, deprecate, revoke and delete global skills (tests/open_daemon_skills_tests.rs); only the dashboard asks for a PIN
+- **First PIN behind a same-machine proxy** — a proxy that forwards to loopback with a loopback `Host` and no forwarding header looks local
+
 ### Opened by 0.13.0.61
 - **PIN guard** — strangers can spend a short PIN's budget on purpose; two daemons on one host name share the device cookie; a success from a shared proxy address refunds other clients' recent failures
 - **Skills of a deleted chain** — delete them with it; today they stay, and a new chain of the same name gets them

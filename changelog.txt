@@ -1,29 +1,39 @@
 0.13.1.62 DEC/24/2026
   - fix(security): a dashboard without a PIN no longer changes skills. Agents load global
-    skills as instructions, and anyone who could reach the port could upload, deprecate,
-    revoke or delete them. Those routes now answer `403` until `MENTISDB_DASHBOARD_PIN` is
-    set; reading global skills works as before, and the Skills screen says it is read only.
-    The `mentisdb skill` commands, REST and MCP are unchanged
-    (`tests/dashboard_private_skills_tests.rs`).
-  - fix(security): the first dashboard PIN can only be saved from the machine the daemon runs
-    on: a loopback connection to `localhost`, `127.0.0.1` or `[::1]` that no proxy relayed.
-    Whoever chose it from elsewhere controlled the dashboard after the next restart. In
-    Docker, behind a proxy or from another machine, set `MENTISDB_DASHBOARD_PIN` in the
-    environment or the `.env` file. Changing a PIN after signing in works from anywhere
+    skills as instructions, and anyone who could reach the dashboard's port could upload,
+    deprecate, revoke or delete them. Those dashboard routes now answer `403` until
+    `MENTISDB_DASHBOARD_PIN` is set; reading global skills works as before, and the Skills
+    screen says it is read only. This closes the dashboard only: the `mentisdb skill`
+    commands, REST and MCP are unchanged and are guarded by bearer tokens, so turn
+    `MENTISDB_BEARER_TOKEN_ACCESS` on if anyone else can reach the daemon
+    (`tests/dashboard_private_skills_tests.rs`, `tests/open_daemon_skills_tests.rs`).
+  - fix(security): a dashboard without a PIN saves its first PIN only from the machine the
+    daemon runs on: the connection comes from loopback, `Host` names loopback, and no
+    `Forwarded`, `Via`, `X-Forwarded-*` or `X-Real-IP` header is present. Whoever chose it
+    from elsewhere controlled the dashboard after the next restart. A reverse proxy that
+    forwards to `127.0.0.1` without adding those headers, or a container port published on
+    the host, looks local: set `MENTISDB_DASHBOARD_PIN` in the environment or the `.env` file
+    before exposing the dashboard that way, and likewise while the daemon holds a private
+    chain (Settings changes are then refused without a PIN even locally). Changing a PIN after
+    signing in works from anywhere. For scripts: dashboard skill POST and DELETE now return
+    `403` without a PIN, `POST /dashboard/api/settings` with a first PIN returns `403` for
+    callers that are not local, and `GET /dashboard/api/version` gains `pin_set`
     (`tests/dashboard_first_pin_tests.rs`).
+  - fix(dashboard): a correct PIN no longer bounces back to the sign-in page. Browsers may
+    send each cookie in its own Cookie header over HTTP/2, and the dashboard read only the
+    first header, so it could miss the session when the device cookie came first. It now
+    reads them all (also when another dashboard on the same host, such as MentisChat, has
+    cookies there).
   - feat(dashboard): the dashboard now looks and works like the menus of a 32-bit role-playing
     game, matching mentisdb.com: blue windows, a side menu with a pointing hand, a help line,
     chains as save files, agents as a party with portraits, and a title screen for the PIN.
-    Every screen and function is still there. The arrow keys and Enter also work in the lists.
-    The 3D view follows: flat shaded blocks on a tiled floor, at low resolution with 15-bit
-    color. "CRT" and "Motion" switch the effects off, the first one also for a sharp 3D view;
-    the browser remembers both, and reduced motion in the system settings turns motion off.
-    The fonts are embedded (SIL Open Font License); nothing is fetched from elsewhere
+    Every screen and function is still there. The arrow keys and Enter also work in the menu,
+    the lists and the agent cards. The 3D view follows: flat shaded blocks on a tiled floor,
+    at low resolution with 15-bit color. "CRT" and "Motion" switch the effects off, the first
+    one also for a sharp 3D view; the browser remembers both, and reduced motion in the system
+    settings turns motion off. The sign-in page scrolls in a short window. The fonts are
+    embedded (SIL Open Font License); nothing is fetched from elsewhere
     (`tests/dashboard_ui_tests.rs`).
-  - fix(dashboard): a correct PIN no longer bounces back to the sign-in page. Browsers send each
-    cookie in its own Cookie header over HTTP/2, the device cookie first, and the dashboard read only
-    the first header, so it never saw the session. It now reads them all (also when another
-    dashboard on the same host, such as MentisChat, has cookies there).
 
 0.13.0.61 DEC/23/2026
   - feat(dashboard): 3D memory view. "3D view" on a chain's page (or the address

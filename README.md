@@ -1948,17 +1948,21 @@ Dashboard API rules (0.10.9):
   PIN and sign in to do any of it. A daemon with no private chain behaves as before.
 - **Display.** The dashboard looks like the menus of a 32-bit role-playing game. The CRT and
   Motion switches turn the scanlines (and the 3D view's low resolution) and the animations off;
-  each browser remembers its choice. Lists also take the arrow keys and Enter. The style sheet
+  each browser remembers its choice. Menus, tables and the agent cards also take the arrow keys, and Enter opens a row. The style sheet
   and fonts under `/dashboard/assets/ui/` are served without the PIN, for the sign-in page.
 - **Skills need the PIN to change.** With no PIN the dashboard shows global skills but refuses
   (`403`) to upload, deprecate, revoke or delete any, because agents follow them as
-  instructions. The `mentisdb skill` commands, REST and MCP are not affected.
+  instructions. This closes the dashboard only: the `mentisdb skill` commands, REST and MCP are
+  unchanged and are guarded by bearer tokens, so turn `MENTISDB_BEARER_TOKEN_ACCESS` on if
+  anyone else can reach the daemon.
 - **The first PIN is set on the machine itself.** The Settings screen saves a first PIN only
-  over a loopback connection to `localhost`, `127.0.0.1` or `[::1]`, with no proxy in between.
-  From another machine, in Docker or behind a proxy, set `MENTISDB_DASHBOARD_PIN` in the
-  environment or the `.env` file and restart. A reverse proxy on the same machine that rewrites
-  `Host` to loopback and adds no `X-Forwarded-*`, `X-Real-IP`, `Forwarded` or `Via` header
-  looks local, so set the PIN before you put one in front.
+  over a loopback connection whose `Host` names loopback and that carries no `Forwarded`, `Via`,
+  `X-Forwarded-*` or `X-Real-IP` header. From another machine, in Docker or behind a proxy, set
+  `MENTISDB_DASHBOARD_PIN` in the environment or the `.env` file and restart. A reverse proxy
+  that forwards to `127.0.0.1` with a loopback `Host` and adds none of those headers, or a
+  container port published on the host, looks local: set the PIN before exposing the dashboard
+  that way. While the daemon holds a private chain, Settings changes are refused without a PIN
+  even locally, so the first PIN goes in the environment or `.env` then too.
 - **PIN brute-force limiting** covers the login form and the `Authorization: Bearer <pin>`
   path alike, in three layers. (1) Per client: 5 failures in 5 minutes block that client; an
   IPv6 client is one client per `/64` (a single customer owns a whole `/64`, so rotating
