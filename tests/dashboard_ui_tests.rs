@@ -170,3 +170,42 @@ fn both_pages_share_the_theme_and_the_display_switches() {
     }
     assert!(LOGIN.contains(r#"name="pin""#) && LOGIN.contains(r#"action="/dashboard/login""#));
 }
+
+/// The sign-in page must stay usable in a short window (a phone on its side,
+/// a page at 200% zoom): it scrolls, and the display switches leave the fixed
+/// corner and follow the form instead of covering it.
+#[test]
+fn the_sign_in_page_scrolls_and_makes_room_for_the_display_switches() {
+    let screen = THEME
+        .lines()
+        .find(|line| line.starts_with(".title-screen {"))
+        .expect("title screen rule");
+    assert!(screen.contains("overflow-y: auto"), "{screen}");
+    assert!(!screen.contains("overflow: hidden"), "{screen}");
+    let short = THEME
+        .split("@media (max-height:")
+        .find(|block| block.contains(".title-screen .retro-dock"))
+        .expect("short-window rules");
+    assert!(short.contains("position: static"), "{short}");
+}
+
+/// Arrow keys walk the agent cards as they walk menu links and table rows.
+#[test]
+fn the_arrow_keys_also_walk_the_agent_cards() {
+    assert!(INDEX.contains("at.matches('.party-member')"));
+    assert!(INDEX.contains("ArrowLeft: -1, ArrowRight: 1"));
+    assert!(INDEX.contains("'.party-member'"));
+}
+
+/// The first page load asks for the chain list once: the chain list screen
+/// asks itself and shows the totals, so the load-time request is skipped then.
+#[test]
+fn the_chain_list_is_requested_once_on_load() {
+    assert!(INDEX.contains("_chainsRequested = true;"));
+    assert!(INDEX.contains(
+        "if (!_chainsRequested) api('/dashboard/api/chains').then(showTotals)"
+    ));
+    let route_call = INDEX.find("    route();\n    // The chain list loads").expect("route first");
+    let totals = INDEX.find("if (!_chainsRequested)").unwrap();
+    assert!(route_call < totals);
+}

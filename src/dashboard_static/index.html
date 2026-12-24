@@ -572,6 +572,7 @@
   let _mergeSourceKey = null;
   let _branchSourceKey = null;
   let _chainListCache = [];
+  let _chainsRequested = false; // set once the chain list has asked for /api/chains
 
   window._openBranchChain = function(ck, thoughtId) {
     closeModal();
@@ -1822,18 +1823,21 @@
   document.addEventListener('focusin', e => showHelp(e.target));
 
   // Rows that open something can be reached and opened from the keyboard, and
-  // the arrow keys move the hand through the menu and through a table.
+  // the arrow keys move the hand through the menu, through a table and through
+  // the agent cards.
   new MutationObserver(() => {
     document.querySelectorAll('tr.clickable:not([tabindex])').forEach(row => { row.tabIndex = 0; });
   }).observe(document.getElementById('app'), { childList: true, subtree: true });
   document.addEventListener('keydown', e => {
     const at = document.activeElement;
     if (!at || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const row = at.matches('tr.clickable'), item = at.matches('.nav-links a');
+    const row = at.matches('tr.clickable'), card = at.matches('.party-member'), item = at.matches('.nav-links a');
     if (row && e.key === 'Enter') { e.preventDefault(); at.click(); return; }
-    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-    if (!step || !(row || item)) return;
-    const stops = Array.from(at.parentElement.children).filter(n => n.matches(row ? 'tr.clickable' : 'a'));
+    // The agent cards sit in a grid, so left and right walk it as well.
+    const step = { ArrowUp: -1, ArrowDown: 1, ...(card ? { ArrowLeft: -1, ArrowRight: 1 } : {}) }[e.key];
+    if (!step || !(row || card || item)) return;
+    const kind = row ? 'tr.clickable' : card ? '.party-member' : 'a';
+    const stops = Array.from(at.parentElement.children).filter(n => n.matches(kind));
     e.preventDefault();
     stops[(stops.indexOf(at) + step + stops.length) % stops.length].focus();
   });
@@ -1850,8 +1854,9 @@
         banner.classList.toggle('hidden', warnings.length === 0);
       })
       .catch(() => {});
-    api('/dashboard/api/chains').then(showTotals).catch(() => {});
     route();
+    // The chain list loads the same request and shows the totals itself.
+    if (!_chainsRequested) api('/dashboard/api/chains').then(showTotals).catch(() => {});
   });
 
   // =====================================================================
@@ -1968,6 +1973,7 @@
 
     const el = document.getElementById('cl-body');
     spinner(el);
+    _chainsRequested = true;
     api('/dashboard/api/chains')
       .then(chains => {
         if (!chains || !chains.length) { el.innerHTML = '<div class="empty-state">No chains found. Bootstrap one above!</div>'; return; }
