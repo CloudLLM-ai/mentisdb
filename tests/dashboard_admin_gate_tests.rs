@@ -98,7 +98,8 @@ async fn dash(
         .method(method)
         .uri(uri)
         .header("content-type", "application/json")
-        .header("x-mentisdb-dashboard", "1");
+        .header("x-mentisdb-dashboard", "1")
+        .header("host", "localhost:9475");
     if let Some(pin) = pin {
         builder = builder.header("authorization", format!("Bearer {pin}"));
     }
@@ -249,6 +250,8 @@ async fn the_first_pin_cannot_be_saved_while_private_chains_exist() {
     let dir = dir("first_pin_private");
     private_vault(&dir);
     let router = dashboard(&dir, None);
+    // A fully local request: loopback peer and `Host: localhost`, no forwarding header.
+    let pin_before = std::env::var("MENTISDB_DASHBOARD_PIN").ok();
     let (status, reply) = dash(
         &router,
         "POST",
@@ -266,7 +269,7 @@ async fn the_first_pin_cannot_be_saved_while_private_chains_exist() {
         "{reply}"
     );
     assert!(!dir.join(".env").exists());
-    assert!(std::env::var("MENTISDB_DASHBOARD_PIN").is_err());
+    assert_eq!(std::env::var("MENTISDB_DASHBOARD_PIN").ok(), pin_before);
 }
 
 /// With a PIN the same routes are not refused by the gate (they may fail for

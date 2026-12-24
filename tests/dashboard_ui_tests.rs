@@ -182,11 +182,20 @@ fn the_sign_in_page_scrolls_and_makes_room_for_the_display_switches() {
         .expect("title screen rule");
     assert!(screen.contains("overflow-y: auto"), "{screen}");
     assert!(!screen.contains("overflow: hidden"), "{screen}");
-    let short = THEME
-        .split("@media (max-height:")
-        .find(|block| block.contains(".title-screen .retro-dock"))
-        .expect("short-window rules");
-    assert!(short.contains("position: static"), "{short}");
+    assert!(
+        THEME.contains(".title-screen .retro-dock { position: fixed;"),
+        "the dock sits in the corner by default"
+    );
+    let start = THEME
+        .find("@media (max-height: 560px) {")
+        .expect("short-window media query");
+    let body = &THEME[start..];
+    let body = &body[..body.find("\n}\n").expect("end of the media query")];
+    assert!(
+        body.contains(".title-screen .retro-dock { position: static;"),
+        "{body}"
+    );
+    assert!(body.contains(".title-screen {"), "{body}");
 }
 
 /// Arrow keys walk the agent cards as they walk menu links and table rows.
@@ -208,4 +217,18 @@ fn the_chain_list_is_requested_once_on_load() {
         .expect("route first");
     let totals = INDEX.find("if (!_chainsRequested)").unwrap();
     assert!(route_call < totals);
+}
+
+/// An empty dashboard still shows its totals (zero chains, zero thoughts): the
+/// chain list updates them before it returns for the empty case.
+#[test]
+fn the_chain_list_updates_the_totals_before_the_empty_case() {
+    let list = INDEX
+        .find("_chainListCache = Array.isArray(chains) ? chains : [];")
+        .expect("cache set from the answer");
+    let totals = INDEX[list..].find("showTotals(_chainListCache);").unwrap();
+    let empty = INDEX[list..]
+        .find("No chains found. Bootstrap one above!")
+        .unwrap();
+    assert!(totals < empty, "totals come after the empty-list return");
 }

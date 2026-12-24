@@ -52,7 +52,7 @@ fn tool(name: &str, arguments: Value) -> Value {
 }
 
 /// With bearer tokens off, a public peer can upload, deprecate, revoke and
-/// delete global skills over REST, and upload and delete them over MCP.
+/// delete global skills over REST and over MCP.
 #[tokio::test]
 async fn test_a_default_daemon_lets_a_remote_peer_change_global_skills_over_rest_and_mcp() {
     std::env::set_var("MENTISDB_EMBEDDINGS", "off");
@@ -94,7 +94,7 @@ async fn test_a_default_daemon_lets_a_remote_peer_change_global_skills_over_rest
         assert_eq!(status, StatusCode::OK, "{route}: {body}");
     }
 
-    // MCP: upload and delete.
+    // MCP: upload, deprecate, revoke and delete.
     let upload = tool(
         "mentisdb_upload_skill",
         json!({"agent_id": "norman", "content": skill("Planted Too")}),
@@ -102,6 +102,12 @@ async fn test_a_default_daemon_lets_a_remote_peer_change_global_skills_over_rest
     let (status, body) = from_stranger(&mcp, "POST", "/", Some(upload)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body["error"].is_null(), "{body}");
+    for name in ["mentisdb_deprecate_skill", "mentisdb_revoke_skill"] {
+        let change = tool(name, json!({"skill_id": "planted-too", "reason": "test"}));
+        let (status, body) = from_stranger(&mcp, "POST", "/", Some(change)).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {body}");
+        assert!(body["error"].is_null(), "{name}: {body}");
+    }
     let delete = tool("mentisdb_delete_skill", json!({"skill_id": "planted-too"}));
     let (status, body) = from_stranger(&mcp, "POST", "/", Some(delete)).await;
     assert_eq!(status, StatusCode::OK, "{body}");

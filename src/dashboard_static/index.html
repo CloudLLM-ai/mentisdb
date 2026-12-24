@@ -1976,9 +1976,10 @@
     _chainsRequested = true;
     api('/dashboard/api/chains')
       .then(chains => {
-        if (!chains || !chains.length) { el.innerHTML = '<div class="empty-state">No chains found. Bootstrap one above!</div>'; return; }
-        _chainListCache = chains;
-        showTotals(chains);
+        // The totals line reads this answer, so an empty dashboard shows zeros.
+        _chainListCache = Array.isArray(chains) ? chains : [];
+        showTotals(_chainListCache);
+        if (!_chainListCache.length) { el.innerHTML = '<div class="empty-state">No chains found. Bootstrap one above!</div>'; return; }
 
         // Summary stats
         const totalSize = chains.reduce((s, c) => s + (c.storage_size || 0), 0);
