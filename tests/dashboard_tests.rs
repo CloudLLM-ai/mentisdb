@@ -196,6 +196,10 @@ async fn dashboard_serves_skill_edit_controls() {
     assert!(html.contains("Edit Skill"));
     assert!(html.contains("data-skill-edit data-skill-id=\"${esc(s.skill_id)}\""));
     assert!(html.contains("data-skill-delete data-skill-id=\"${esc(s.skill_id)}\""));
+    // Every control that changes a skill can be disabled on a PIN-less dashboard:
+    // upload, edit and delete in the list, edit, revoke and delete on the page.
+    let marked = |line: &&str| line.contains("<button") && line.contains(" data-skill-change");
+    assert_eq!(html.lines().filter(marked).count(), 6);
     assert!(html.contains("function skillRegistryCounts(skills)"));
     assert!(html.contains("id=\"sl-summary\""));
     assert!(html.contains("Total Skills"));
@@ -434,7 +438,7 @@ async fn dashboard_bearer_token_api_creates_lists_and_revokes_tokens() {
 #[tokio::test]
 async fn dashboard_skill_edit_upload_creates_new_version_and_reads_selected_version() {
     let dir = unique_chain_dir();
-    let router = dashboard_router_for_dir(&dir);
+    let router = signed_in_router(&dir);
     let skill_id = "dashboard-edit-skill";
     let first_content = r#"---
 schema_version: 1
@@ -596,7 +600,7 @@ Second dashboard body.
 #[tokio::test]
 async fn dashboard_skill_api_revokes_and_permanently_deletes_skill() {
     let dir = unique_chain_dir();
-    let router = dashboard_router_for_dir(&dir);
+    let router = signed_in_router(&dir);
     let skill_id = "dashboard-delete-skill";
     let content = r#"---
 schema_version: 1
@@ -2003,6 +2007,23 @@ async fn dashboard_settings_screen_lists_and_applies_every_daemon_setting() {
 }
 
 // ── Session-lifetime regression tests ────────────────────────────────────────
+
+/// A PIN-protected dashboard whose requests are all signed in: changing skills
+/// needs a PIN.
+fn signed_in_router(dir: &PathBuf) -> axum::Router {
+    dashboard_router_with_pin(dir, "skills-2468").layer(axum::middleware::map_request(
+        |mut req: axum::extract::Request| async move {
+            for (name, value) in [
+                ("x-mentisdb-dashboard", "1"),
+                ("authorization", "Bearer skills-2468"),
+            ] {
+                req.headers_mut()
+                    .insert(name, axum::http::HeaderValue::from_static(value));
+            }
+            req
+        },
+    ))
+}
 
 fn dashboard_router_with_pin(dir: &PathBuf, pin: &str) -> axum::Router {
     dashboard_impl::dashboard_router(dashboard_impl::DashboardState {

@@ -322,7 +322,8 @@ The operator is whoever can reach one of two places:
 
 * the **dashboard behind its PIN** (`MENTISDB_DASHBOARD_PIN`); without a PIN the
   dashboard cannot tell the operator from any other local process, so it
-  neither administers access nor shows chains that have private segments;
+  neither administers access nor shows chains that have private segments, nor
+  changes skills. The first PIN can only be saved from the daemon's own machine;
 * the **local `mentisdb` command line**, which can run any operator command with
   `--offline` against the data directory (filesystem access is the boundary:
   whoever has it already holds every byte). `--offline` refuses to run while a

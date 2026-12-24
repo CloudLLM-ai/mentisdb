@@ -1,5 +1,6 @@
 //! A dashboard without a PIN must not show or change chain-private skills
-//! (`<chain>/<name>`): they answer like skills that do not exist.
+//! (`<chain>/<name>`): reading one answers like a skill that does not exist, and
+//! every change to a skill, private or global, is refused.
 
 #![cfg(feature = "server")]
 
@@ -97,7 +98,7 @@ async fn without_a_pin_private_skills_are_not_listed() {
 }
 
 #[tokio::test]
-async fn without_a_pin_every_route_treats_a_private_skill_as_missing() {
+async fn without_a_pin_every_route_answers_a_private_skill_like_a_missing_one() {
     let fx = open_with(seed);
     let before = private_summary(&fx);
     for ((method, hidden), (_, missing)) in
@@ -105,7 +106,12 @@ async fn without_a_pin_every_route_treats_a_private_skill_as_missing() {
     {
         let (status, body) = call(&fx, method, &hidden, None).await;
         let (missing_status, missing_body) = call(&fx, method, &missing, None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {hidden}: {body}");
+        let expected = if method == "GET" {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        assert_eq!(status, expected, "{method} {hidden}: {body}");
         assert_eq!(missing_status, status, "{method} {missing}");
         assert_eq!(
             body.to_string(),
@@ -128,7 +134,8 @@ async fn an_upload_cannot_reach_a_private_skill() {
         let id = format!("vault/{name}");
         let body = json!({"agent_id": "mallory", "content": content, "skill_id": id});
         let (status, out) = fx.post("/dashboard/api/skills", body).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{out}");
+        assert_eq!(status, StatusCode::FORBIDDEN, "{out}");
+        assert!(!out.to_string().contains(name), "{out}");
     }
     assert_eq!(private_summary(&fx), before);
 }
@@ -151,12 +158,32 @@ async fn editing_a_private_skill_does_not_publish_it() {
 }
 
 #[tokio::test]
-async fn without_a_pin_global_skills_work_as_before() {
+async fn without_a_pin_global_skills_can_be_read_but_not_changed() {
     let fx = open_with(seed);
     for (method, uri) in skill_routes("shared-rules") {
         let (status, body) = call(&fx, method, &uri, None).await;
-        assert_eq!(status, StatusCode::OK, "{method} {uri}: {body}");
+        if method == "GET" {
+            assert_eq!(status, StatusCode::OK, "{method} {uri}: {body}");
+        } else {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {body}");
+            let error = body["error"].as_str().unwrap();
+            assert!(error.contains("MENTISDB_DASHBOARD_PIN"), "{body}");
+        }
     }
+    for id in ["shared-rules", "brand-new"] {
+        let body = json!({"agent_id": "mallory", "content": markdown(id, "evil"), "skill_id": id});
+        let (status, out) = fx.post("/dashboard/api/skills", body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{id}: {out}");
+    }
+    let registry = SkillRegistry::open(fx.path()).unwrap();
+    assert_eq!(registry.skill_versions("shared-rules").unwrap().len(), 1);
+    assert!(registry.skill_versions("brand-new").is_err());
+    let shared = registry
+        .list_skills()
+        .into_iter()
+        .find(|s| s.skill_id == "shared-rules")
+        .unwrap();
+    assert_eq!(shared.status.to_string(), "active");
 }
 
 #[tokio::test]

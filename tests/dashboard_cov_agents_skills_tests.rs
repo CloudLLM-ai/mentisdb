@@ -38,9 +38,11 @@ fn skill_markdown(body: &str) -> String {
 
 async fn upload(fx: &Fixture, content: &str) -> Value {
     let (status, out) = fx
-        .post(
+        .call_as(
+            "POST",
             "/dashboard/api/skills",
-            json!({"agent_id": "astro", "content": content, "skill_id": "cov-skill"}),
+            Some(json!({"agent_id": "astro", "content": content, "skill_id": "cov-skill"})),
+            Some(PIN),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{out}");
@@ -222,18 +224,32 @@ async fn chain_access_is_pin_only_and_applies_operations() {
 
 #[tokio::test]
 async fn skills_upload_read_version_diff_and_status_changes() {
-    let fx = open_with(seed);
+    let fx = protected_with(seed);
     upload(&fx, &skill_markdown("first step")).await;
     let second = upload(&fx, &skill_markdown("second step")).await;
     assert_eq!(second["version_count"], 2, "{second}");
 
-    let (_, list) = fx.get("/dashboard/api/skills").await;
+    let (_, list) = fx
+        .call_as("GET", "/dashboard/api/skills", None, Some(PIN))
+        .await;
     assert_eq!(list[0]["skill_id"], "cov-skill");
-    let (status, versions) = fx.get("/dashboard/api/skills/cov-skill/versions").await;
+    let (status, versions) = fx
+        .call_as(
+            "GET",
+            "/dashboard/api/skills/cov-skill/versions",
+            None,
+            Some(PIN),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     let from = versions[0]["version_id"].as_str().unwrap().to_string();
     let (status, diff) = fx
-        .get(&format!("/dashboard/api/skills/cov-skill/diff?from={from}"))
+        .call_as(
+            "GET",
+            &format!("/dashboard/api/skills/cov-skill/diff?from={from}"),
+            None,
+            Some(PIN),
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
     let patch = diff["diff"].as_str().unwrap();
@@ -246,25 +262,33 @@ async fn skills_upload_read_version_diff_and_status_changes() {
         "/dashboard/api/skills/cov-skill/diff?to=bad",
         "/dashboard/api/skills/cov-skill?version=bad",
     ] {
-        assert_eq!(fx.get(uri).await.0, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(
+            fx.call_as("GET", uri, None, Some(PIN)).await.0,
+            StatusCode::BAD_REQUEST,
+            "{uri}"
+        );
     }
 
     let (status, out) = fx
-        .post(
+        .call_as(
+            "POST",
             "/dashboard/api/skills/cov-skill/deprecate",
-            json!({"reason": "old"}),
+            Some(json!({"reason": "old"})),
+            Some(PIN),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(out["status"], "deprecated");
-    let (_, read) = fx.get("/dashboard/api/skills/cov-skill").await;
+    let (_, read) = fx
+        .call_as("GET", "/dashboard/api/skills/cov-skill", None, Some(PIN))
+        .await;
     assert_eq!(read["status"], "deprecated");
 }
 
 /// Every skill route answers an unknown skill with 404, not a server error.
 #[tokio::test]
 async fn unknown_skill_is_404_on_every_route() {
-    let fx = open_with(seed);
+    let fx = protected_with(seed);
     for (method, uri) in [
         ("GET", "/dashboard/api/skills/nope"),
         ("GET", "/dashboard/api/skills/nope/versions"),
@@ -274,21 +298,30 @@ async fn unknown_skill_is_404_on_every_route() {
         ("DELETE", "/dashboard/api/skills/nope"),
     ] {
         let body = (method == "POST").then(|| json!({}));
-        let (status, out) = fx.call_as(method, uri, body, None).await;
+        let (status, out) = fx.call_as(method, uri, body, Some(PIN)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {out}");
     }
 }
 
 #[tokio::test]
 async fn uploading_unusable_content_is_a_client_error_and_stores_nothing() {
-    let fx = open_with(seed);
+    let fx = protected_with(seed);
     for body in [
         json!({"agent_id": "astro", "content": ""}),
         json!({"agent_id": "astro", "content": "{not json", "format": "JSON"}),
     ] {
-        let (status, out) = fx.post("/dashboard/api/skills", body.clone()).await;
+        let (status, out) = fx
+            .call_as(
+                "POST",
+                "/dashboard/api/skills",
+                Some(body.clone()),
+                Some(PIN),
+            )
+            .await;
         assert!(status.is_client_error(), "{body} -> {status} {out}");
     }
-    let (_, list) = fx.get("/dashboard/api/skills").await;
+    let (_, list) = fx
+        .call_as("GET", "/dashboard/api/skills", None, Some(PIN))
+        .await;
     assert_eq!(list, json!([]));
 }

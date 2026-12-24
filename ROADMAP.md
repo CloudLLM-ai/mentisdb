@@ -25,6 +25,9 @@
 
 ## Shipped (0.8.2 -> 0.13.0.61)
 
+### Unreleased
+- **Dashboard without a PIN** — skills are read only, and the first PIN is accepted only from the daemon's own machine
+
 ### 0.13.0.61 - 3D memory view, multi-hop recall, private skills
 - **3D memory view** — `#graph/<chain>` in the dashboard, own shaders on an embedded three.js r185, up to 50,000 thoughts at once, view from above (b826bae, 5890eef, 7793057, fdeb951).
 - **Multi-hop recall** — `mentisdb_probe`, `POST /v1/probe`, `mentisdb search probe`, `MentisDb::query_probes`.
@@ -361,7 +364,6 @@ The next phase closes the remaining competitive gaps and ships what enterprise u
 - **Tags and concepts** are not in the early size reject (dedup makes a raw-size bound unsafe)
 
 ### Opened by 0.13.0.61
-- **Dashboard without a PIN** — anyone who can reach it can still change global skills, and can set the first PIN and so take over the security settings
 - **PIN guard** — strangers can spend a short PIN's budget on purpose; two daemons on one host name share the device cookie; a success from a shared proxy address refunds other clients' recent failures
 - **Skills of a deleted chain** — delete them with it; today they stay, and a new chain of the same name gets them
 - **Out-of-scope successors** — annotate a hit whose replacement on another chain is outside the asked scope

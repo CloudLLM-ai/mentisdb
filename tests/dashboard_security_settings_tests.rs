@@ -126,7 +126,9 @@ async fn post_settings(
 
 /// GET the settings list.
 async fn get_settings(router: &axum::Router, auth: Auth<'_>) -> Value {
-    let mut builder = Request::builder().uri("/dashboard/api/settings");
+    let mut builder = Request::builder()
+        .uri("/dashboard/api/settings")
+        .header("host", "localhost:9475");
     if let Auth::Session(token) = auth {
         builder = builder.header("cookie", format!("mentisdb_session={token}"));
     }
@@ -216,23 +218,6 @@ async fn test_pinless_dashboard_still_saves_an_ordinary_setting() {
     .await;
     assert_eq!(status, StatusCode::OK, "{reply}");
     assert!(env_file_mentions(&dir, "MENTISDB_DEDUP_SCAN_WINDOW"));
-}
-
-/// A PIN-less dashboard can still set a PIN: that is how an operator
-/// bootstraps protection. The new PIN is saved for the next start.
-#[tokio::test]
-async fn test_pinless_dashboard_can_bootstrap_a_pin() {
-    let dir = dir("bootstrap");
-    let (router, _) = dashboard(&dir, None);
-    let (status, reply) = post_settings(
-        &router,
-        json!({"MENTISDB_DASHBOARD_PIN": "bootstrap-9731"}),
-        Auth::Anonymous,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{reply}");
-    assert!(env_file_mentions(&dir, "MENTISDB_DASHBOARD_PIN"));
-    std::env::remove_var("MENTISDB_DASHBOARD_PIN");
 }
 
 /// With a PIN and a signed-in session a security key is saved.

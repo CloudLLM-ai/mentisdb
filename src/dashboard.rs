@@ -1085,6 +1085,53 @@ fn client_ip_key(
         .unwrap_or_else(|| "unknown".to_string())
 }
 
+/// Whether a request comes from the daemon's own machine: the one place a
+/// visitor of a PIN-less dashboard may choose its first PIN.
+///
+/// It is local only when the connection comes from a loopback address, the
+/// `Host` names loopback, and no proxy left a forwarding header. The last two
+/// keep out visitors relayed by a reverse proxy on the same machine, which
+/// connects from loopback itself. A proxy that rewrites `Host` to loopback and
+/// adds no such header cannot be told apart. Anything unknown is not local.
+struct LocalVisitor(bool);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for LocalVisitor {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let peer_is_loopback = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .is_some_and(|info| info.0.ip().to_canonical().is_loopback());
+        // HTTP/2 carries the authority in the request URI, not in `Host`.
+        let host_is_loopback = parts
+            .headers
+            .get(header::HOST)
+            .and_then(|value| value.to_str().ok())
+            .or_else(|| parts.uri.authority().map(|authority| authority.as_str()))
+            .map(normalize_host)
+            .is_some_and(|host| {
+                host == "localhost"
+                    || host
+                        .parse::<IpAddr>()
+                        .is_ok_and(|ip| ip.to_canonical().is_loopback())
+            });
+        let relayed = [
+            "forwarded",
+            "via",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-real-ip",
+        ]
+        .iter()
+        .any(|name| parts.headers.contains_key(*name));
+        Ok(Self(peer_is_loopback && host_is_loopback && !relayed))
+    }
+}
+
 /// The `429` answer for a PIN attempt refused by the limiter.
 fn too_many_pin_attempts(retry_after_secs: u64) -> Response {
     (
@@ -3011,14 +3058,31 @@ async fn api_delete_agent_key(
 
 // ── API: skills ───────────────────────────────────────────────────────────────
 
-/// Whether this dashboard may show or change the skill `skill_id`: a skill
-/// private to a chain (`<chain>/<name>`) needs a PIN, like a private chain.
-/// Global skills are open either way.
+/// Whether this dashboard may show the skill `skill_id`: a skill private to a
+/// chain (`<chain>/<name>`) needs a PIN, like a private chain. Global skills
+/// can be read either way; changing any skill needs a PIN, see
+/// [`require_pin_for_skill_change`].
 fn operator_may_use_skill(state: &DashboardState, skill_id: &str) -> bool {
     state.dashboard_pin.is_some() || mentisdb::skill_chain_scope(skill_id).is_none()
 }
 
-/// Gate for the routes that name one skill: a hidden skill answers exactly like
+/// Gate for the routes that change skills: agents load global skills as
+/// instructions, so uploading, deprecating, revoking or deleting one needs a
+/// PIN. It runs before the skill is looked up, so the refusal says nothing
+/// about which skills exist.
+fn require_pin_for_skill_change(state: &DashboardState) -> Result<(), (StatusCode, Json<Value>)> {
+    if state.dashboard_pin.is_some() {
+        return Ok(());
+    }
+    Err((
+        StatusCode::FORBIDDEN,
+        Json(json!({
+            "error": "changing skills needs a dashboard PIN: set MENTISDB_DASHBOARD_PIN, restart, and sign in (or use the `mentisdb skill` commands)"
+        })),
+    ))
+}
+
+/// Gate for the routes that read one skill: a hidden skill answers exactly like
 /// one that does not exist.
 fn require_usable_skill(
     state: &DashboardState,
@@ -3041,7 +3105,7 @@ async fn refresh_skill_registry(state: &DashboardState) -> Result<(), (StatusCod
 /// `GET /dashboard/api/skills`
 ///
 /// Returns a summary list of all registered skills. Without a PIN, skills
-/// private to a chain are left out, and every route naming one answers `404`.
+/// private to a chain are left out, and every route reading one answers `404`.
 async fn api_skills(
     State(state): State<DashboardState>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -3157,14 +3221,14 @@ struct SkillStatusBody {
 /// `POST /dashboard/api/skills/:skill_id/revoke`
 ///
 /// Marks the skill as revoked. The skill's content and version history are
-/// preserved for auditability.
+/// preserved for auditability. PIN required.
 async fn api_revoke_skill(
     State(state): State<DashboardState>,
     Path(skill_id): Path<String>,
     Json(body): Json<SkillStatusBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require_pin_for_skill_change(&state)?;
     refresh_skill_registry(&state).await?;
-    require_usable_skill(&state, &skill_id)?;
     let mut skills = state.skills.write().await;
     let summary = skills
         .revoke_skill(&skill_id, body.reason.as_deref())
@@ -3174,14 +3238,14 @@ async fn api_revoke_skill(
 
 /// `POST /dashboard/api/skills/:skill_id/deprecate`
 ///
-/// Marks the skill as deprecated.
+/// Marks the skill as deprecated. PIN required.
 async fn api_deprecate_skill(
     State(state): State<DashboardState>,
     Path(skill_id): Path<String>,
     Json(body): Json<SkillStatusBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require_pin_for_skill_change(&state)?;
     refresh_skill_registry(&state).await?;
-    require_usable_skill(&state, &skill_id)?;
     let mut skills = state.skills.write().await;
     let summary = skills
         .deprecate_skill(&skill_id, body.reason.as_deref())
@@ -3192,13 +3256,13 @@ async fn api_deprecate_skill(
 /// `DELETE /dashboard/api/skills/:skill_id`
 ///
 /// Permanently removes the skill and all of its versions from the registry.
-/// Use revoke when an audit row should remain.
+/// Use revoke when an audit row should remain. PIN required.
 async fn api_delete_skill(
     State(state): State<DashboardState>,
     Path(skill_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require_pin_for_skill_change(&state)?;
     refresh_skill_registry(&state).await?;
-    require_usable_skill(&state, &skill_id)?;
     let mut skills = state.skills.write().await;
     let summary = skills.delete_skill(&skill_id).map_err(skill_read_error)?;
     Ok(Json(serde_json::to_value(summary).map_err(internal_error)?))
@@ -3228,12 +3292,14 @@ struct DashboardUploadSkillBody {
 ///
 /// # Errors
 ///
+/// `403 Forbidden` when the dashboard has no PIN;
 /// `400 Bad Request` when the content is empty, malformed or invalid;
 /// `500 Internal Server Error` on a storage failure.
 async fn api_upload_skill(
     State(state): State<DashboardState>,
     Json(body): Json<DashboardUploadSkillBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require_pin_for_skill_change(&state)?;
     refresh_skill_registry(&state).await?;
     let fmt = match body
         .format
@@ -3249,8 +3315,7 @@ async fn api_upload_skill(
     let mut upload = SkillUpload::new(&body.agent_id, fmt, &body.content);
     if let Some(ref id) = body.skill_id {
         if !id.is_empty() {
-            // A new version of a private skill, as from the Edit button.
-            require_usable_skill(&state, id)?;
+            // A new version of a stored skill, as from the Edit button.
             upload = upload.with_skill_id(id);
         }
     }
@@ -3278,7 +3343,8 @@ async fn api_migrations(State(state): State<DashboardState>) -> Json<Value> {
 ///
 /// Besides the version it carries `warnings`: the [`exposure_warnings`] that
 /// apply to this daemon right now (empty on a loopback-only daemon), which the
-/// dashboard shows as a banner.
+/// dashboard shows as a banner, and `pin_set`, so the page can disable what a
+/// dashboard without a PIN refuses.
 async fn api_version(State(state): State<DashboardState>) -> Json<Value> {
     // The dashboard is being served, so a request reaching this handler means
     // its own listener is up; whether that listener is exposed is the
@@ -3289,7 +3355,11 @@ async fn api_version(State(state): State<DashboardState>) -> Json<Value> {
         state.bearer_token_access.load(Ordering::Relaxed),
         state.dashboard_pin.is_some(),
     );
-    Json(json!({ "version": env!("CARGO_PKG_VERSION"), "warnings": warnings }))
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "warnings": warnings,
+        "pin_set": state.dashboard_pin.is_some(),
+    }))
 }
 
 /// `GET /dashboard/api/agents/{chain_key}/{agent_id}/memory-markdown`
@@ -4018,6 +4088,9 @@ pub(crate) struct DashboardSetting {
     locked: bool,
 }
 
+/// The setting that holds the dashboard PIN.
+const DASHBOARD_PIN_SETTING: &str = "MENTISDB_DASHBOARD_PIN";
+
 /// A per-setting value check: `fn(name, value)`, `Err` carrying the reason.
 pub(crate) type ValueCheck = fn(&str, &str) -> Result<(), String>;
 
@@ -4078,7 +4151,8 @@ pub(crate) struct SettingSpec {
     /// where webhooks may connect, which keys and files it trusts). A
     /// dashboard with no PIN refuses to change it, because with no PIN every
     /// visitor is anonymous: see [`locked_security_settings`]. The PIN itself
-    /// is not marked, so a PIN-less dashboard can still bootstrap one.
+    /// is not marked: a PIN-less dashboard can still save the first one, but
+    /// only for a [`LocalVisitor`].
     pub(crate) security_sensitive: bool,
     /// Extra check, `fn(name, value)`, run on a non-empty proposed value after the kind check,
     /// for settings whose startup code refuses or misreads some values (a
@@ -4121,7 +4195,15 @@ impl SettingSpec {
     /// only `set` says whether one is configured. `pin_configured` says
     /// whether the dashboard has a PIN; without one, a security-sensitive
     /// setting is reported `locked`.
-    pub(crate) fn to_dashboard_setting(&self, pin_configured: bool) -> DashboardSetting {
+    ///
+    /// `pin_configured` says whether the dashboard has a PIN, `local_visitor`
+    /// whether the request comes from the daemon's own machine; together they
+    /// decide `locked`.
+    pub(crate) fn to_dashboard_setting(
+        &self,
+        pin_configured: bool,
+        local_visitor: bool,
+    ) -> DashboardSetting {
         let current = self.current_value();
         let set = self.secret && current.as_deref().is_some_and(|v| !v.is_empty());
         DashboardSetting {
@@ -4136,7 +4218,9 @@ impl SettingSpec {
             kind: self.kind.as_str().to_string(),
             hot_reload: self.hot_reload,
             set,
-            locked: self.security_sensitive && !pin_configured,
+            locked: !pin_configured
+                && (self.security_sensitive
+                    || (self.name == DASHBOARD_PIN_SETTING && !local_visitor)),
         }
     }
 }
@@ -4397,12 +4481,13 @@ pub(crate) fn setting_spec(name: &str) -> Option<&'static SettingSpec> {
 /// restart. Secret values are withheld.
 async fn api_settings(
     State(state): State<DashboardState>,
+    LocalVisitor(local): LocalVisitor,
 ) -> Result<Json<Vec<DashboardSetting>>, (StatusCode, Json<Value>)> {
     let pin_configured = state.dashboard_pin.is_some();
     Ok(Json(
         DAEMON_SETTINGS
             .iter()
-            .map(|spec| spec.to_dashboard_setting(pin_configured))
+            .map(|spec| spec.to_dashboard_setting(pin_configured, local))
             .collect(),
     ))
 }
@@ -4699,8 +4784,9 @@ pub(crate) fn locked_security_settings<'a>(
 /// so `dashboard_pin.is_some()` here means "this caller is that operator".
 /// With none, every visitor is anonymous, and rewriting the webhook allow-list
 /// or the Host allow-list (the DNS-rebinding guard) would hand the daemon to
-/// whoever can reach the port. Settings that are not security-sensitive, and
-/// the PIN itself (the bootstrap), are never refused here.
+/// whoever can reach the port. Settings that are not security-sensitive are
+/// never refused here; the first PIN has its own gate,
+/// [`require_local_visitor_for_first_pin`].
 fn require_pin_for_security_settings<'a>(
     state: &DashboardState,
     names: impl IntoIterator<Item = &'a str>,
@@ -4717,7 +4803,7 @@ fn require_pin_for_security_settings<'a>(
         Json(json!({
             "error": "Security settings locked",
             "message": format!(
-                "{} can only be changed on a dashboard protected by a PIN. Set MENTISDB_DASHBOARD_PIN (it can be saved here) and restart, then sign in, or edit {} by hand. Nothing was saved.",
+                "{} can only be changed on a dashboard protected by a PIN. Set MENTISDB_DASHBOARD_PIN (it can be saved here, from the daemon's own machine) and restart, then sign in, or edit {} by hand. Nothing was saved.",
                 locked.join(", "),
                 state.mentisdb_dir.join(".env").display()
             ),
@@ -4726,9 +4812,36 @@ fn require_pin_for_security_settings<'a>(
     ))
 }
 
+/// Gate for the first PIN: with none configured, whoever chooses it becomes
+/// the operator after the next restart, so only a visitor on the daemon's own
+/// machine may. An empty value means "unchanged" and passes.
+fn require_local_visitor_for_first_pin(
+    state: &DashboardState,
+    settings: &HashMap<String, String>,
+    local_visitor: bool,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let sets_pin = settings
+        .get(DASHBOARD_PIN_SETTING)
+        .is_some_and(|value| !value.is_empty());
+    if state.dashboard_pin.is_some() || local_visitor || !sets_pin {
+        return Ok(());
+    }
+    Err((
+        StatusCode::FORBIDDEN,
+        Json(json!({
+            "error": "First PIN locked",
+            "message": format!(
+                "The first dashboard PIN can only be set from the machine the daemon runs on. Open the dashboard there at localhost, or set {DASHBOARD_PIN_SETTING} in the daemon's environment or its .env file, and restart. Nothing was saved."
+            ),
+            "locked": [DASHBOARD_PIN_SETTING],
+        })),
+    ))
+}
+
 /// `POST /dashboard/api/settings`
 ///
-/// Settings marked [`SettingSpec::security_sensitive`] are refused with 403
+/// Without a PIN, saving the first one is refused with 403 unless the request
+/// comes from the daemon's own machine ([`LocalVisitor`]). Settings marked [`SettingSpec::security_sensitive`] are refused with 403
 /// (the whole request, nothing saved) unless the dashboard has a PIN.
 ///
 /// Accepts changed setting values, updates the environment, hot-reloads
@@ -4736,10 +4849,12 @@ fn require_pin_for_security_settings<'a>(
 /// `.env` file in the mentisdb directory.
 async fn api_update_settings(
     State(state): State<DashboardState>,
+    LocalVisitor(local): LocalVisitor,
     Json(body): Json<SettingsUpdateRequest>,
 ) -> Result<Json<SettingsUpdateResponse>, (StatusCode, Json<Value>)> {
     require_pin_for_admin(&state)?;
     require_pin_for_security_settings(&state, body.settings.keys().map(String::as_str))?;
+    require_local_visitor_for_first_pin(&state, &body.settings, local)?;
 
     // Validate every entry before touching the file or the process, and report
     // all problems at once, in name order.

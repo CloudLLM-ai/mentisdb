@@ -1,3 +1,17 @@
+UNRELEASED
+  - fix(security): a dashboard without a PIN no longer changes skills. Agents load global
+    skills as instructions, and anyone who could reach the port could upload, deprecate,
+    revoke or delete them. Those routes now answer `403` until `MENTISDB_DASHBOARD_PIN` is
+    set; reading global skills works as before, and the Skills screen says it is read only.
+    The `mentisdb skill` commands, REST and MCP are unchanged
+    (`tests/dashboard_private_skills_tests.rs`).
+  - fix(security): the first dashboard PIN can only be saved from the machine the daemon runs
+    on: a loopback connection to `localhost`, `127.0.0.1` or `[::1]` that no proxy relayed.
+    Whoever chose it from elsewhere controlled the dashboard after the next restart. In
+    Docker, behind a proxy or from another machine, set `MENTISDB_DASHBOARD_PIN` in the
+    environment or the `.env` file. Changing a PIN after signing in works from anywhere
+    (`tests/dashboard_first_pin_tests.rs`).
+
 0.13.0.61 DEC/23/2026
   - feat(dashboard): 3D memory view. "3D view" on a chain's page (or the address
     `/dashboard#graph/<chain>[/<thought id>]`) draws the chain as blocks from left to right,

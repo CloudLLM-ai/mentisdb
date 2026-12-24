@@ -175,7 +175,8 @@ published ports to work), and a fresh daemon has no authentication. Therefore:
   or VPN in front. Never publish `9471`/`9472` to the open internet as-is.
 - For any access beyond the host, set `MENTISDB_BEARER_TOKEN_ACCESS=true` and create
   tokens: `docker exec mentisdb mentisdb bearertoken create --global admin`.
-- Set `MENTISDB_DASHBOARD_PIN`, and list the hostnames you reach the dashboard by in
+- Set `MENTISDB_DASHBOARD_PIN` in the container's environment (the Settings screen cannot set
+  the first one through a published port), and list the hostnames you reach the dashboard by in
   `MENTISDB_DASHBOARD_ALLOWED_HOSTS` (the dashboard rejects unknown `Host` headers, and
   browsers calling REST or MCP must name an allowed host too; see
   [Host allowlist](#host-allowlist)).
@@ -1945,6 +1946,15 @@ Dashboard API rules (0.10.9):
   or **delete** a chain with private segments, and, while the daemon holds any private chain,
   to change settings, create, revoke or delete bearer tokens, or restart the daemon. Set a
   PIN and sign in to do any of it. A daemon with no private chain behaves as before.
+- **Skills need the PIN to change.** With no PIN the dashboard shows global skills but refuses
+  (`403`) to upload, deprecate, revoke or delete any, because agents follow them as
+  instructions. The `mentisdb skill` commands, REST and MCP are not affected.
+- **The first PIN is set on the machine itself.** The Settings screen saves a first PIN only
+  over a loopback connection to `localhost`, `127.0.0.1` or `[::1]`, with no proxy in between.
+  From another machine, in Docker or behind a proxy, set `MENTISDB_DASHBOARD_PIN` in the
+  environment or the `.env` file and restart. A reverse proxy on the same machine that rewrites
+  `Host` to loopback and adds no `X-Forwarded-*`, `X-Real-IP`, `Forwarded` or `Via` header
+  looks local, so set the PIN before you put one in front.
 - **PIN brute-force limiting** covers the login form and the `Authorization: Bearer <pin>`
   path alike, in three layers. (1) Per client: 5 failures in 5 minutes block that client; an
   IPv6 client is one client per `/64` (a single customer owns a whole `/64`, so rotating
