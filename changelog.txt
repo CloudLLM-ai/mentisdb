@@ -1,4 +1,8 @@
 UNRELEASED
+  - fix(dashboard): a correct PIN no longer bounces back to the sign-in page. Browsers send each
+    cookie in its own Cookie header over HTTP/2, the device cookie first, and the dashboard read only
+    the first header, so it never saw the session. It now reads them all (also when another
+    dashboard on the same host, such as MentisChat, has cookies there).
   - feat(dashboard): the dashboard now looks and works like the menus of a 32-bit role-playing
     game, matching mentisdb.com: blue windows, a side menu with a pointing hand, a help line,
     chains as save files, agents as a party with portraits, and a title screen for the PIN.

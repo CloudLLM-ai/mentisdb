@@ -310,3 +310,52 @@ async fn a_damaged_guard_file_keeps_strangers_out() {
     assert!(refused.body.contains(GUARD_FILE), "{}", refused.body);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The session cookie, as a browser would send it back.
+fn session_cookie(reply: &Reply) -> String {
+    reply
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("mentisdb_session="))
+        .expect("a session cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+/// Over HTTP/2 a browser sends each cookie in its own `Cookie` header, the
+/// longer path first: `mentisdb_device` (Path=/dashboard) comes before
+/// `mentisdb_session` (Path=/), and a cookie of another dashboard on the same
+/// host (cookies ignore the port) can come first too. Every header counts, or a
+/// correct PIN signs in and then bounces back to the login page.
+#[tokio::test]
+async fn a_session_in_a_later_cookie_header_still_signs_in() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let dir = new_dir();
+    let app = router(&dir, "444444");
+    let ip = [198, 51, 100, 7];
+    let signed = login(&app, ip, "", "444444").await;
+    assert!(signed.signed_in(), "the right PIN signs in");
+    let session = session_cookie(&signed);
+    let device = signed.device();
+
+    for first in [device.as_str(), "mentischat_session=0123456789abcdef"] {
+        let req = Request::builder()
+            .uri("/dashboard")
+            .header("host", "localhost:9475")
+            .header("cookie", first)
+            .header("cookie", session.as_str())
+            .body(Body::empty())
+            .unwrap();
+        let page = send(&app, req, ip).await;
+        assert_eq!(
+            page.status,
+            StatusCode::OK,
+            "with {first:?} in the first Cookie header the session must still count, got {} -> {}",
+            page.status,
+            page.location
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

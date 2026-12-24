@@ -735,10 +735,7 @@ async fn pin_auth_middleware(
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    let cookie_header = headers
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+    let cookie_header = all_cookies(headers);
     // No more borrows of `request` from here on.
 
     // ── Check Authorization: Bearer <pin> header ──────────────────────────
@@ -1047,6 +1044,30 @@ pub(crate) const SESSION_TIMEOUT_SECS: u64 = 8 * 60 * 60; // 8 hours
 /// Traefik, and cloud load balancers) or, as a fallback, when the request has
 /// no forwarding header at all and we assume the daemon's own TLS listener is
 /// the transport (the dashboard is always served through `start_tls_router`).
+/// Every cookie the browser sent, as one `name=value; name=value` string.
+///
+/// Over HTTP/2 a browser may send each cookie in its own `Cookie` header
+/// (RFC 9113, section 8.2.3), and cookies ignore the port: a browser that also
+/// holds another dashboard's cookie for the same host (MentisChat on the same
+/// server, say) can send that one first. Reading only the first header then
+/// misses `mentisdb_session`, and a correct PIN bounces back to the login page.
+/// `None` when no readable `Cookie` header was sent.
+///
+/// ```ignore
+/// // Two headers, as Chrome sends them over HTTP/2:
+/// //   cookie: mentischat_session=a
+/// //   cookie: mentisdb_session=b
+/// // all_cookies(&headers) == Some("mentischat_session=a; mentisdb_session=b")
+/// ```
+pub(crate) fn all_cookies(headers: &HeaderMap) -> Option<String> {
+    let parts: Vec<&str> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
 pub(crate) fn should_set_secure_cookie(headers: &HeaderMap) -> bool {
     if let Some(proto) = headers
         .get("x-forwarded-proto")
@@ -1181,10 +1202,8 @@ async fn handle_login(
     );
     let ip_key = ip_key_owned.as_str();
 
-    let device = headers
-        .get(header::COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(pin_guard::device_token);
+    let cookies = all_cookies(&headers);
+    let device = cookies.as_deref().and_then(pin_guard::device_token);
 
     let pin_matches = match state.dashboard_pin.as_deref() {
         // No PIN configured → any submission succeeds.
