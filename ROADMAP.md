@@ -23,11 +23,12 @@
   (912 together). The first four hold about 59% of the uncovered regions: test the dashboard handlers,
   the daemon's `main` path as a process, and the terminal views against a test buffer.
 
-## Shipped (0.8.2 -> 0.13.0.61)
+## Shipped (0.8.2 -> 0.13.1.62)
 
-### Unreleased
+### 0.13.1.62 - Dashboard makeover, and a dashboard without a PIN stops changing skills
 - **Dashboard makeover** — screens in the style of 32-bit role-playing games, matching mentisdb.com, with CRT and Motion switches; the 3D view follows
 - **Dashboard without a PIN** — skills are read only, and the first PIN is accepted only from the daemon's own machine
+- **Sign-in fix** — every `Cookie` header is read, so a right PIN stays signed in over HTTP/2
 
 ### 0.13.0.61 - 3D memory view, multi-hop recall, private skills
 - **3D memory view** — `#graph/<chain>` in the dashboard, own shaders on an embedded three.js r185, up to 50,000 thoughts at once, view from above (b826bae, 5890eef, 7793057, fdeb951).
