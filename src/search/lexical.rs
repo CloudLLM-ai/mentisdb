@@ -2,7 +2,7 @@
 //!
 //! The lexical engine is derived state only. It never mutates the durable
 //! chain, and it can be rebuilt at any time from a slice of committed
-//! [`Thought`](crate::Thought) records.
+//! [`Thought`] records.
 
 use crate::{AgentRegistry, Thought};
 use chrono::{DateTime, Utc};

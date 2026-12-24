@@ -1,11 +1,11 @@
-//! HNSW approximate-nearest-neighbor backend for [`VectorIndex`].
+//! HNSW approximate-nearest-neighbor backend for [`VectorIndex`](super::vector::VectorIndex).
 //!
 //! This module is unconditionally compiled since 0.10.4.49. It implements the
 //! [`VectorSearchBackend`] trait for an in-memory HNSW graph built on top of
 //! the pure-Rust
 //! [`hnsw`](https://docs.rs/hnsw) crate and is selected automatically by
-//! [`VectorBackendKind::Hnsw`] once the corpus crosses
-//! [`DEFAULT_EXACT_TO_HNSW_THRESHOLD`].
+//! [`VectorBackendKind::Hnsw`](super::vector::VectorBackendKind::Hnsw) once the corpus crosses
+//! [`DEFAULT_EXACT_TO_HNSW_THRESHOLD`](super::vector::DEFAULT_EXACT_TO_HNSW_THRESHOLD).
 //!
 //! ## Metric
 //!
