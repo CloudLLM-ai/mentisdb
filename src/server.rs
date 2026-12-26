@@ -174,7 +174,7 @@ use crate::server_conn::{CappedAcceptor, CappedListener, PeerConnections};
 pub use crate::server_conn::{
     ConnectionCap, DEFAULT_MAX_CONNECTIONS_PER_PEER, MAX_MAX_CONNECTIONS_PER_PEER,
 };
-use crate::server_lens::{audience_for, scope_allows_chain};
+use crate::server_lens::{audience_for, scope_allows_chain, scope_allows_write};
 use crate::standing::MAX_STANDING_PER_TYPE_CAP;
 use crate::webhooks::{WebhookManager, WebhookRegistration};
 use crate::{
@@ -3063,13 +3063,23 @@ fn mcp_payload_is_ambiguous(shape: McpPayloadShape, payload: &Value) -> bool {
         .is_some_and(|map| shape.foreign_fields().iter().any(|f| map.contains_key(*f)))
 }
 
+/// Whether a tool call's arguments are an object (or absent).
+///
+/// Request structs also deserialize from a JSON array, field by position. The
+/// authorizer finds chains by field name and would see none in an array.
+fn tool_arguments_are_named(shape: McpPayloadShape, payload: &Value) -> bool {
+    payload
+        .get(shape.params_field())
+        .is_none_or(|arguments| arguments.is_object() || arguments.is_null())
+}
+
 fn tool_call_auth_target(
     action: &str,
     payload: &Value,
     default_chain_key: &str,
 ) -> Option<BearerAuthTarget> {
     let shape = McpPayloadShape::from_action(action)?;
-    if mcp_payload_is_ambiguous(shape, payload) {
+    if mcp_payload_is_ambiguous(shape, payload) || !tool_arguments_are_named(shape, payload) {
         // Fail closed: global-only (the caller maps `None` to the same).
         return None;
     }
@@ -3148,10 +3158,22 @@ fn inject_single_chain_scope_into_payload(
     let chain_key = chain_keys[0].clone();
 
     match shape {
-        // Inject only into the field the executor will read.
-        Some(shape) => payload
-            .get_mut(shape.params_field())
-            .is_some_and(|args| inject_chain_key_object(args, &chain_key)),
+        // Inject only into the field the executor will read, adding it to a
+        // tool call that leaves its arguments out.
+        Some(shape) => {
+            let (name, arguments) = (shape.name_field(), shape.params_field());
+            let is_call = payload.get(name).is_some_and(Value::is_string);
+            match payload.as_object_mut() {
+                Some(map) if is_call => {
+                    let arguments = map.entry(arguments).or_insert(Value::Null);
+                    if arguments.is_null() {
+                        *arguments = json!({});
+                    }
+                    inject_chain_key_object(arguments, &chain_key)
+                }
+                _ => false,
+            }
+        }
         // Bare REST-style body: { "chain_key"?: "...", ... }
         None => inject_chain_key_object(payload, &chain_key),
     }
@@ -3229,12 +3251,31 @@ async fn inject_single_chain_bearer_scope_middleware(
         }
     };
 
+    // The executor may accept what is not an object here: a struct also reads an
+    // array, and a typed parser skips an unknown field this one rejects. Chains
+    // named in such a body are invisible to authorization, so it goes no further.
+    let payload = serde_json::from_slice::<Value>(&body_bytes).ok();
+    if !body_bytes.is_empty() && !payload.as_ref().is_some_and(Value::is_object) {
+        return unreadable_body_response();
+    }
+
     // Reject payloads that mix the legacy and JSON-RPC shapes before any token
     // is consulted: authorization and execution read different fields for each
     // transport, so a mixed payload is an auth-bypass attempt.
-    if let Ok(payload) = serde_json::from_slice::<Value>(&body_bytes) {
+    if let Some(payload) = &payload {
+        let call = if is_legacy_execute {
+            Some((McpPayloadShape::LegacyExecute, payload))
+        } else {
+            payload
+                .get("params")
+                .filter(|_| payload.get("method").and_then(Value::as_str) == Some("tools/call"))
+                .map(|params| (McpPayloadShape::JsonRpcCall, params))
+        };
+        if call.is_some_and(|(shape, call)| !tool_arguments_are_named(shape, call)) {
+            return unreadable_body_response();
+        }
         let ambiguous = if is_legacy_execute {
-            mcp_payload_is_ambiguous(McpPayloadShape::LegacyExecute, &payload)
+            mcp_payload_is_ambiguous(McpPayloadShape::LegacyExecute, payload)
         } else {
             payload.get("method").and_then(Value::as_str) == Some("tools/call")
                 && payload.get("params").is_some_and(|params| {
@@ -3291,6 +3332,17 @@ async fn inject_single_chain_bearer_scope_middleware(
 
     let request = Request::from_parts(parts, Body::from(body_bytes));
     crate::server_lens::with_request_scope(Some(request_scope), next.run(request)).await
+}
+
+/// `400` for a body whose chains authorization cannot see.
+fn unreadable_body_response() -> axum::response::Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({
+            "error": "the request body, and a tool call's arguments, must be a valid JSON object"
+        })),
+    )
+        .into_response()
 }
 
 fn extract_explicit_chain_keys(parameters: &Value) -> BTreeSet<String> {
@@ -4241,6 +4293,7 @@ impl MentisDbService {
     ) -> Result<Arc<RwLock<MentisDb>>, Box<dyn Error + Send + Sync>> {
         let chain_key = self.resolve_chain_key(chain_key);
         validate_chain_key_shape(&chain_key)?;
+        ensure_token_may_write(&chain_key)?;
         self.migration_gate(&chain_key)?;
         if let Some(existing) = self.chains.get(&chain_key) {
             return Ok(self.repair_if_idle(&chain_key, existing.clone()));
@@ -4593,6 +4646,11 @@ impl MentisDbService {
         let mut parsed_relations: Vec<ThoughtRelation> = Vec::new();
         for rel in request.relations.unwrap_or_default() {
             let kind = parse_thought_relation_kind(&rel.kind)?;
+            if let Some(target) = rel.chain_key.as_deref().map(str::trim) {
+                if !target.is_empty() {
+                    ensure_token_may_write(target)?;
+                }
+            }
             let target_id = rel.target_id.parse::<Uuid>().map_err(|e| {
                 invalid_input_error(format!(
                     "invalid relation target_id '{}': {}",
@@ -7159,6 +7217,10 @@ impl MentisDbService {
             branch_chain_key: normalize_chain_key(&request.branch_chain_key)?,
             ..request
         };
+        ensure_token_may_write(&request.branch_chain_key)?;
+        if !scope_allows_chain(&request.source_chain_key) {
+            return Err(chain_outside_token_error(&request.source_chain_key));
+        }
         let branch_thought_id = request.branch_thought_id;
         let branch_chain_key = request.branch_chain_key.clone();
 
@@ -7270,6 +7332,8 @@ impl MentisDbService {
         if source_key == target_key {
             return Err(invalid_input_error("source and target chain must differ"));
         }
+        // The source is deleted once its thoughts are copied.
+        ensure_token_may_write(source_key)?;
 
         // The target chain must already be registered.  `get_chain` will return
         // an error for an unknown key, which we surface as a 404.
@@ -7547,11 +7611,32 @@ struct AppendThoughtRequest {
     source_episode: Option<String>,
 }
 
+/// Deserializes from an object only: authorization finds chains by field name.
 #[derive(Debug, Deserialize)]
+#[serde(try_from = "serde_json::Map<String, Value>")]
 struct RelationInput {
     kind: String,
     target_id: String, // UUID string
     chain_key: Option<String>,
+}
+
+impl TryFrom<serde_json::Map<String, Value>> for RelationInput {
+    type Error = serde_json::Error;
+
+    fn try_from(fields: serde_json::Map<String, Value>) -> Result<Self, Self::Error> {
+        #[derive(Deserialize)]
+        struct Fields {
+            kind: String,
+            target_id: String,
+            chain_key: Option<String>,
+        }
+        let fields: Fields = serde_json::from_value(Value::Object(fields))?;
+        Ok(Self {
+            kind: fields.kind,
+            target_id: fields.target_id,
+            chain_key: fields.chain_key,
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -9571,6 +9656,11 @@ pub(crate) async fn rest_bearer_auth_middleware(
         }
     };
     let mut payload: Option<Value> = serde_json::from_slice(&body_bytes).ok();
+    // A handler may still accept such a body (see the MCP middleware), and the
+    // chains it names would never have been checked.
+    if !body_bytes.is_empty() && !payload.as_ref().is_some_and(Value::is_object) {
+        return unreadable_body_response();
+    }
 
     // Single-chain tokens omit chain_key on many write clients; bind the body
     // to the token's only chain so auth and handlers agree. The body is only
@@ -10110,6 +10200,23 @@ async fn rest_verify_signatures_handler(
     service_call(service.verify_signatures(request).await)
 }
 
+/// The error for a chain the request's bearer token does not cover.
+fn chain_outside_token_error(chain_key: &str) -> Box<dyn Error + Send + Sync> {
+    permission_denied_error(format!(
+        "this token is not allowed to use chain '{chain_key}'"
+    ))
+}
+
+/// Refuses a write to a chain the request's bearer token does not cover (see
+/// [`scope_allows_write`]).
+fn ensure_token_may_write(chain_key: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
+    if scope_allows_write(chain_key) {
+        Ok(())
+    } else {
+        Err(chain_outside_token_error(chain_key))
+    }
+}
+
 async fn parse_and_call<T, O, F, Fut>(
     parameters: Value,
     f: F,
@@ -10120,6 +10227,9 @@ where
     F: FnOnce(T) -> Fut,
     Fut: std::future::Future<Output = Result<O, Box<dyn Error + Send + Sync>>>,
 {
+    if parameters.is_array() {
+        return Err(client_input_error("tool arguments must be a JSON object"));
+    }
     let request = serde_json::from_value::<T>(parameters)?;
     Ok(serde_json::to_value(f(request).await?)?)
 }

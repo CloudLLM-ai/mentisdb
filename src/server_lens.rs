@@ -280,6 +280,17 @@ pub fn scope_allows_chain(chain_key: &str) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether the token the current request authenticated with may write to
+/// `chain_key`. Always `true` when no scope is in effect, like
+/// [`scope_allows_chain`].
+///
+/// The middlewares refuse such a write before a handler runs. The write paths
+/// ask again with the chain they are about to change, so a request the
+/// middlewares read differently still cannot leave the token's chains.
+pub(crate) fn scope_allows_write(chain_key: &str) -> bool {
+    request_scope().is_none_or(|scope| scope.allows_chain(chain_key))
+}
+
 /// Invalid read proofs allowed per peer address per minute before further
 /// requests from it are refused outright. A valid proof costs the server one
 /// signature check; this bounds what a peer can make it spend on invalid ones.

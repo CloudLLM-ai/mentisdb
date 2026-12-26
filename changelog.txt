@@ -1,3 +1,15 @@
+UNRELEASED
+  - fix(security): a bearer token limited to some chains stays in them whatever the shape of the
+    request. A caller holding such a token could reach chains outside its scope, up to changing
+    or deleting them, with a request body the token check could not read but the operation
+    accepted. While bearer tokens are on, a request body or tool arguments that are not a JSON
+    object are now refused for every token, and creating, merging, branching, appending, linking
+    and skill changes check the token's chains again before they change anything. Affects daemons with
+    `MENTISDB_BEARER_TOKEN_ACCESS=true` that hand chain-limited tokens to callers they do not
+    fully trust: upgrade, or revoke those tokens until you do. Daemons without tokens and global
+    tokens had no chain limit to get around. A tool call that leaves its arguments out now goes to the chain of a single-chain token too
+    (`tests/token_request_shape_tests.rs`).
+
 0.13.1.62 DEC/24/2026
   - fix(security): a dashboard without a PIN no longer changes skills. Agents load global
     skills as instructions, and anyone who could reach the dashboard's port could upload,
