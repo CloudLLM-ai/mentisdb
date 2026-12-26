@@ -1,7 +1,7 @@
 # MentisDB: Durable, Verifiable Memory for Software Agents
 
 **Author:** Angel Leon
-**Version:** 0.13.1.62
+**Version:** 0.14.0.63
 **Date:** 2026-12-24
 
 ---

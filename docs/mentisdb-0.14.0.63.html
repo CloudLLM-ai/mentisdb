@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MentisDB 0.14.0.63 — Chain-limited tokens hold, and tokens that can only read</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      line-height: 1.7;
+      color: #1a1a2e;
+      background: #fafafa;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+    header { margin-bottom: 3rem; border-bottom: 1px solid #e0e0e0; padding-bottom: 1.5rem; }
+    header h1 { font-size: 1.8rem; font-weight: 700; }
+    header h1 a { color: #1a1a2e; text-decoration: none; }
+    header p { color: #666; margin-top: 0.25rem; font-size: 0.95rem; }
+    article { margin-bottom: 3rem; }
+    article h2 { font-size: 1.4rem; margin-bottom: 0.5rem; }
+    article h3 { font-size: 1.15rem; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #333; }
+    article .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
+    article p { margin-bottom: 1rem; }
+    article ul { margin-left: 1.5rem; margin-bottom: 1rem; }
+    article li { margin-bottom: 0.4rem; }
+    article code { background: #f0f0f0; padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.9em; }
+    article pre { background: #f5f5f5; padding: 1rem; border-radius: 4px; overflow-x: auto; margin-bottom: 1rem; }
+    article pre code { background: none; padding: 0; }
+    article table { border-collapse: collapse; margin-bottom: 1rem; font-size: 0.9rem; width: 100%; }
+    article th, article td { border-bottom: 1px solid #e0e0e0; padding: 0.35rem 0.5rem; text-align: left; }
+    article figure { margin: 0 0 1.25rem; }
+    article img { width: 100%; height: auto; display: block; border-radius: 6px; }
+    article figcaption { color: #666; font-size: 0.85rem; margin-top: 0.4rem; }
+    a { color: #4361ee; }
+    .callout { background: #eef2ff; border-left: 3px solid #4361ee; border-radius: 0 4px 4px 0; padding: 1rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+    </nav>
+    <h1><a href="index.html">MentisDB Blog</a></h1>
+    <p>Durable memory for AI agents</p>
+  </header>
+
+  <article>
+    <h2>MentisDB 0.14.0.63 &mdash; Chain-limited tokens hold, and tokens that can only read</h2>
+    <div class="meta">December 26, 2026</div>
+
+    <p>
+      This release closes a hole in bearer tokens that are limited to some chains, and adds
+      tokens that can read a chain without being able to change it. <strong>Upgrade now if you
+      give chain-limited tokens to people or agents you do not fully trust.</strong>
+    </p>
+
+    <h3>1. A chain-limited token stays in its chains</h3>
+    <p>
+      The holder of a token limited to some chains could reach others, up to changing or
+      deleting them. The token check and the operation could read the same request differently;
+      now a request the check cannot read is refused, and the operations that create, merge,
+      branch, append, link or change skills check the token's chains again right before they
+      change anything.
+    </p>
+    <p>
+      It affects 0.13.1.62 and earlier, on daemons with
+      <code>MENTISDB_BEARER_TOKEN_ACCESS=true</code> and chain-limited tokens, and the caller
+      needs a valid token. If you cannot upgrade yet, revoke the chain-limited tokens held by
+      callers you do not fully trust.
+    </p>
+
+    <h3>2. Tokens that can only read</h3>
+    <p>
+      A coordinator keeps shared rules on one chain, and every project agent should follow them
+      without being able to edit them. nicoledraw asked for this in
+      <a href="https://github.com/CloudLLM-ai/mentisdb/issues/28">issue #28</a>, and now a token
+      can do it:
+    </p>
+    <pre><code>mentisdb bearertoken create project-agent --read shared-rules --chain project-a</code></pre>
+    <p>
+      The agent reads and searches <code>shared-rules</code>, also as the parent of its own
+      branch, and writes to <code>project-a</code>. Any change to <code>shared-rules</code> is
+      refused with an error that names the chain. Superseding, correcting or invalidating a rule
+      from another chain is refused too, because it would hide the rule from searches that cover
+      both chains. Ordinary links to a rule are fine. The dashboard's Bearer Tokens screen has the
+      same choice for each chain.
+    </p>
+
+    <h3>Upgrading</h3>
+    <p>
+      No data migration, and existing tokens keep working. Restart the daemon after upgrading.
+      While bearer tokens are on, request bodies and tool arguments must be JSON objects; the
+      CLI, <code>pymentisdb</code> and ordinary MCP clients already send them. The
+      <a href="mentisdb-0.14.0.63-release-notes.md">release notes</a> have the details, also for
+      library users and for going back to an older release.
+    </p>
+    <pre><code>cargo install mentisdb --locked --force</code></pre>
+    <p>
+      With Docker, pulling an image does not change a running container: recreate it. With
+      Compose, change <code>image:</code> to <code>ghcr.io/cloudllm-ai/mentisdb:0.14.0.63</code>,
+      then run <code>docker compose pull &amp;&amp; docker compose up -d</code>. Then check that
+      the dashboard shows <code>v0.14.0</code>.
+    </p>
+  </article>
+</body>
+</html>

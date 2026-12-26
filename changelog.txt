@@ -1,4 +1,4 @@
-UNRELEASED
+0.14.0.63 DEC/26/2026
   - fix(security): a bearer token limited to some chains stays in them whatever the shape of the
     request. A caller holding such a token could reach chains outside its scope, up to changing
     or deleting them, with a request body the token check could not read but the operation
@@ -21,9 +21,15 @@ UNRELEASED
     request that names no chain goes to the token's only writable chain. Needs
     `MENTISDB_BEARER_TOKEN_ACCESS=true`, like all token limits. Existing tokens keep working and
     are stored as before; an older release that reads the file gives such a token no access to its
-    read-only chains. Library: `BearerTokenScope` gains the `ChainAccess` variant, `with_read_only`,
-    `allows_read`, `is_read_only`, `read_only_chain_keys` and `sole_chain`; `allows_chain` and
-    `chain_keys` mean full access (`tests/read_only_chain_tokens_tests.rs`).
+    read-only chains (`tests/read_only_chain_tokens_tests.rs`).
+  - BREAKING (public API): `BearerTokenScope` has a new variant, `ChainAccess`, so an exhaustive
+    `match` on it needs a new arm. `allows_chain` and `chain_keys` mean full access, and
+    `chain_keys` returns an empty list for a token that can only read; use `allows_read`,
+    `is_read_only`, `read_only_chain_keys` and `sole_chain` for the rest, and `with_read_only` to
+    build one. `server_lens::scope_allows_chain` answers for reading only. New:
+    `server::CHAIN_READ_OPERATIONS`.
+  - fix(dashboard): the tiled floor of the 3D memory view scrolls smoothly instead of in half-second
+    steps.
 
 0.13.1.62 DEC/24/2026
   - fix(security): a dashboard without a PIN no longer changes skills. Agents load global

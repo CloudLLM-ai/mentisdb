@@ -23,7 +23,11 @@
   (912 together). The first four hold about 59% of the uncovered regions: test the dashboard handlers,
   the daemon's `main` path as a process, and the terminal views against a test buffer.
 
-## Shipped (0.8.2 -> 0.13.1.62)
+## Shipped (0.8.2 -> 0.14.0.63)
+
+### 0.14.0.63 - Chain-limited tokens hold, and tokens that can only read
+- **Security** — a bearer token limited to some chains cannot leave them through the shape of a request; write paths check the token again
+- **Read-only chains per token** — `bearertoken create NAME --read SHARED --chain OWN`, also on the dashboard (issue #28)
 
 ### 0.13.1.62 - Dashboard makeover, and a dashboard without a PIN stops changing skills
 - **Dashboard makeover** — screens in the style of 32-bit role-playing games, matching mentisdb.com, with CRT and Motion switches; the 3D view follows
