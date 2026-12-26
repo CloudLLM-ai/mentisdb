@@ -300,7 +300,7 @@ Usage:
   mentisdb backup [-o <path>] [--dir <path>] [--flush] [--include-tls]
   mentisdb restore <archive.mentis> [--dir <path>] [--overwrite] [--yes]
   mentisdb bearertoken create --global <alias> [--dir <path>]
-  mentisdb bearertoken create --chain <chain_key> [--chain <chain_key> ...] <alias> [--dir <path>]
+  mentisdb bearertoken create [--chain <chain_key> ...] [--read <chain_key> ...] <alias> [--dir <path>]
   mentisdb bearertoken list [--global | --chain <chain_key> [--chain <chain_key> ...]] [--dir <path>]
   mentisdb bearertoken revoke <alias> [--dir <path>]
   mentisdb bearertoken remove <alias> [--dir <path>]
@@ -486,6 +486,7 @@ Usage:
   mentisdb bearertoken create --global <alias>
   mentisdb bearertoken create --chain <chain_key> [--chain <chain_key> ...] <alias>
   mentisdb bearertoken create <alias> --chain <chain_key> [--chain <chain_key> ...]
+  mentisdb bearertoken create <alias> --read <chain_key> [--read <chain_key> ...] [--chain <chain_key> ...]
   mentisdb bearertoken list [--global | --chain <chain_key> [--chain <chain_key> ...]] [--dir <path>]
   mentisdb bearertoken revoke <alias> [--dir <path>]
   mentisdb bearertoken remove <alias> [--dir <path>]
@@ -493,18 +494,22 @@ Usage:
 Create scopes:
   --global             Token can access all chains (full read+write).
   --chain <chain_key>  Token can access this chain (full read+write). Repeat for multiple chains.
+  --read <chain_key>   Token can read this chain but not write to it. Repeat for multiple chains.
 
 Examples:
   mentisdb bearertoken create --global codex-admin
   mentisdb bearertoken create --chain gubatron alice
   mentisdb bearertoken create alice --chain gubatron --chain mentisdb
+  mentisdb bearertoken create project-agent --read shared-rules --chain project-a
   mentisdb bearertoken list
   mentisdb bearertoken list --chain gubatron
   mentisdb bearertoken revoke alice
   mentisdb bearertoken remove alice
 
 Notes:
-  - Tokens are full-capability within scope (read and write). There is no read-only mode.
+  - A read-only chain can be searched, also as the parent of a branch. Appends and other changes
+    to it are refused, and so is superseding, correcting or invalidating its thoughts from another chain.
+  - `list --chain` also shows the tokens that may only read the chain.
   - `revoke` keeps an audit row in the registry; `remove`/`delete`/`rm` permanently deletes it.
 
 Options:
@@ -699,32 +704,31 @@ fn parse_bearer_token(parts: Vec<String>) -> Result<CliCommand, String> {
     let mut dir = None;
     let mut global_scope = false;
     let mut chain_keys = Vec::new();
+    let mut read_only_chain_keys = Vec::new();
     let mut positional = Vec::new();
     let mut i = 2;
     while i < parts.len() {
         match parts[i].as_str() {
             "--global" => {
-                if global_scope || !chain_keys.is_empty() {
-                    return Err(
-                        "bearertoken accepts either --global or one or more --chain <chain_key> options"
-                            .to_string(),
-                    );
+                if global_scope || !chain_keys.is_empty() || !read_only_chain_keys.is_empty() {
+                    return Err(BEARER_TOKEN_SCOPE_CONFLICT.to_string());
                 }
                 global_scope = true;
             }
-            "--chain" => {
+            flag @ ("--chain" | "--read") => {
                 if global_scope {
-                    return Err(
-                        "bearertoken accepts either --global or one or more --chain <chain_key> options"
-                            .to_string(),
-                    );
+                    return Err(BEARER_TOKEN_SCOPE_CONFLICT.to_string());
                 }
                 i += 1;
                 let chain_key = parts
                     .get(i)
                     .cloned()
-                    .ok_or_else(|| "--chain requires a value".to_string())?;
-                chain_keys.push(chain_key);
+                    .ok_or_else(|| format!("{flag} requires a value"))?;
+                if flag == "--read" {
+                    read_only_chain_keys.push(chain_key);
+                } else {
+                    chain_keys.push(chain_key);
+                }
             }
             "--dir" => {
                 i += 1;
@@ -743,10 +747,17 @@ fn parse_bearer_token(parts: Vec<String>) -> Result<CliCommand, String> {
         i += 1;
     }
 
+    if action != "create" && !read_only_chain_keys.is_empty() {
+        return Err(format!(
+            "--read is only for bearertoken create, not {action}"
+        ));
+    }
+
     let command = match action {
         "create" => {
             let alias = exactly_one_arg("bearertoken create", positional)?;
-            let scope = bearer_token_scope_from_flags(global_scope, chain_keys)?;
+            let scope =
+                bearer_token_scope_from_flags(global_scope, chain_keys, read_only_chain_keys)?;
             BearerTokenCommand::Create { alias, scope, dir }
         }
         "list" => {
@@ -778,20 +789,24 @@ fn parse_bearer_token(parts: Vec<String>) -> Result<CliCommand, String> {
     Ok(CliCommand::BearerToken(command))
 }
 
+const BEARER_TOKEN_SCOPE_CONFLICT: &str = "bearertoken accepts either --global or one or more --chain <chain_key> options (with create, also --read <chain_key>)";
+
 fn bearer_token_scope_from_flags(
     global_scope: bool,
     chain_keys: Vec<String>,
+    read_only_chain_keys: Vec<String>,
 ) -> Result<BearerTokenScope, String> {
     if global_scope {
         return Ok(BearerTokenScope::Global);
     }
-    if chain_keys.is_empty() {
+    if chain_keys.is_empty() && read_only_chain_keys.is_empty() {
         return Err(
-            "bearertoken create requires exactly one scope: --global or at least one --chain <chain_key>"
+            "bearertoken create requires exactly one scope: --global or at least one --chain <chain_key> or --read <chain_key>"
                 .to_string(),
         );
     }
-    BearerTokenScope::chains(chain_keys).map_err(|error| error.to_string())
+    BearerTokenScope::with_read_only(chain_keys, read_only_chain_keys)
+        .map_err(|error| error.to_string())
 }
 
 fn optional_bearer_token_scope_from_flags(

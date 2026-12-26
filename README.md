@@ -114,7 +114,7 @@ chmod +x mentisdb && ./mentisdb --help
 
 Release images are published to GitHub Container Registry for `linux/amd64` and
 `linux/arm64` (first published with 0.10.10.55). Tags: the release tag (for example
-`0.13.1.62`), the crate version (`0.13.1`, moves with each release of that version)
+`0.14.0.63`), the crate version (`0.14.0`, moves with each release of that version)
 and `latest`. This is also the way to get full features, including local embeddings,
 on Linux distros older than glibc 2.39 (see [Prebuilt binaries](#prebuilt-binaries)).
 
@@ -1084,7 +1084,7 @@ REST and MCP errors map to HTTP statuses as follows:
 |---|---|
 | `400` | Invalid input: malformed JSON, bad UUID, unknown thought type/role, invalid `chain_key`, an unknown `scope`, `graph.max_depth` above 32 or `graph.max_visited` above 4,096, a result window (`offset + limit`) above 10,000 or a standing-context `per_type_limit` above 100 |
 | `401` | Missing/invalid bearer token, or a token whose scope does not cover the operation |
-| `403` | Permission denied: missing or invalid signature on a signed skill upload, inactive agent, a write the chain's access policy refused, a `Host` outside the allowlist, or an operator-only route (`/v1/agents/keys`, `/v1/agents/keys/revoke`, `/v1/agents/disable`, `/v1/access/policy/set`) |
+| `403` | Permission denied: a change to a chain the bearer token may only read, missing or invalid signature on a signed skill upload, inactive agent, a write the chain's access policy refused, a `Host` outside the allowlist, or an operator-only route (`/v1/agents/keys`, `/v1/agents/keys/revoke`, `/v1/agents/disable`, `/v1/access/policy/set`) |
 | `404` | Unknown chain (see above) or another missing resource |
 | `408` | A request body stopped arriving for `MENTISDB_BODY_IDLE_TIMEOUT_SECS`, a small or anonymous body missed its total deadline (twice that), or any body fell below `MENTISDB_MIN_BODY_BYTES_PER_SEC` (64 KiB/s by default) in a window after its grace period (twice the idle timeout); on every route |
 | `409` | Conflict, e.g. `POST /v1/chains/branch` into a chain key that already exists |
@@ -2578,6 +2578,24 @@ mentisdb bearertoken create bob-agent --chain bob
 mentisdb bearertoken create team-agent --chain alice --chain shared
 ```
 
+Create a token that reads a shared chain but writes only to its own:
+
+```bash
+mentisdb bearertoken create project-agent --read shared-rules --chain project-a
+```
+
+`--read` chains can be read and searched, also as the parent of a branch the token searches.
+Everything else on them is refused, with an error that names the chain: `403` over REST, a tool
+error over MCP. That includes `Supersedes`, `Corrects` and `Invalidates` relations written on
+another chain, because they hide the original from searches that cover both; other relations to a
+read-only chain are allowed. The token may branch from a read-only chain into one it can write to.
+A request that names no chain goes to the token's only writable chain.
+
+Limits apply per token: an agent that also holds a global token, or a daemon with
+`MENTISDB_BEARER_TOKEN_ACCESS` off, is not held back by them. A release older than this feature
+that reads the same token file gives the token no access to its read-only chains, and may drop
+them from the file when it saves it; create the token again after upgrading.
+
 List and revoke tokens:
 
 ```bash
@@ -2603,7 +2621,8 @@ Operations that expose or change server-wide state require a **global** token:
 Registering a webhook with a chain-scoped token is allowed only when the request sets
 `chain_key_filter` to a chain inside the token's scope. `POST /v1/agents` (and the other
 agent-registry routes) are checked against the requested `chain_key`; a single-chain token
-that omits it gets its own chain. Out-of-scope calls are rejected with `401`.
+that omits it gets its own chain. Out-of-scope calls are rejected with `401`;
+a change to a chain the token may only read with `403` over REST and a tool error over MCP.
 
 A token's `last_used_at` is updated in memory on every request but written to disk at most
 once every 60 seconds, so `mentisdb bearertoken list` may lag by up to a minute.
@@ -2719,8 +2738,8 @@ mcp_servers:
 ```
 
 You can also manage tokens in the dashboard Settings screen: enter an alias,
-choose Global or Chains, select one or more chains for scoped tokens, create the
-token, and revoke active tokens from the table. The bearer-token table is
+choose Global or Chains, for a scoped token pick Read only or Read + write next to at
+least one chain, create the token, and revoke active tokens from the table. The bearer-token table is
 intentionally metadata-only; future versions can extend those records with
 per-token usage counters without changing how clients authenticate.
 

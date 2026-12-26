@@ -3984,6 +3984,9 @@ struct CreateBearerTokenRequest {
     chain_key: Option<String>,
     #[serde(default)]
     chain_keys: Vec<String>,
+    /// Chains the token may read but not write to.
+    #[serde(default)]
+    read_only_chain_keys: Vec<String>,
 }
 
 /// Response body for a newly created bearer token.
@@ -4089,7 +4092,8 @@ fn dashboard_bearer_token_scope(
                 .chain(body.chain_keys.iter())
                 .map(String::as_str)
                 .collect::<Vec<_>>();
-            BearerTokenScope::chains(chain_keys).map_err(map_bearer_token_error)
+            BearerTokenScope::with_read_only(chain_keys, &body.read_only_chain_keys)
+                .map_err(map_bearer_token_error)
         }
         other => Err((
             StatusCode::BAD_REQUEST,

@@ -150,7 +150,7 @@ Over streamable-HTTP MCP, `compact` defaults to `true` (REST, the CLI and
 | Version | `daemon version` |
 | Settings read / update | `daemon settings list`, `daemon settings set` |
 | Restart the daemon | `daemon restart` |
-| Bearer tokens list / create / revoke / delete | `bearertoken list/create/revoke/remove` (local, unchanged) |
+| Bearer tokens list / create / revoke / delete | `bearertoken list/create/revoke/remove` (local); `create --read <chain>` for read-only chains |
 
 ## CLI-only commands
 

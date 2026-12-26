@@ -258,7 +258,7 @@ async fn dashboard_serves_skill_edit_controls() {
     assert!(html.contains("id=\"bt-chain-picker\""));
     assert!(html.contains("grid-column:1 / -1"));
     assert!(html.contains("class=\"token-chain-table\""));
-    assert!(html.contains("function selectedBearerTokenChains()"));
+    assert!(html.contains("function selectedBearerTokenChains(access)"));
     assert!(html.contains("id=\"bt-copy-secret\""));
     assert!(html.contains("function copyBearerTokenSecret(token)"));
     assert!(html.contains("function copyBearerTokenSecretFallback(token, onCopied)"));
@@ -298,6 +298,41 @@ async fn dashboard_restart_api_schedules_restart() {
         .unwrap()
         .contains("Restart scheduled"));
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn dashboard_creates_a_token_that_only_reads_a_chain() {
+    let dir = unique_chain_dir();
+    let router = dashboard_router_for_dir(&dir);
+    let create = |body: &'static str| {
+        router.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/dashboard/api/bearer-tokens")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+    };
+    let reply = create(
+        r#"{"alias":"agent","scope":"chain","chain_keys":["project-a"],"read_only_chain_keys":["shared"]}"#,
+    )
+    .await
+    .unwrap();
+    assert_eq!(reply.status(), axum::http::StatusCode::OK);
+    let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let created: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(created["scope"], "chain:project-a;read:shared");
+
+    let both = create(
+        r#"{"alias":"both","scope":"chain","chain_keys":["a"],"read_only_chain_keys":["a"]}"#,
+    )
+    .await
+    .unwrap();
+    assert_eq!(both.status(), axum::http::StatusCode::BAD_REQUEST);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

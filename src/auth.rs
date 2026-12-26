@@ -16,6 +16,7 @@
 //!
 //! - [`BearerTokenScope::Global`] authorizes all chains and server-wide tools.
 //! - [`BearerTokenScope::Chains`] authorizes an explicit set of chain keys.
+//! - [`BearerTokenScope::ChainAccess`] does too, and may only read some of them.
 //!
 //! # Storage model
 //!
@@ -60,6 +61,14 @@ const BEARER_TOKEN_REGISTRY_FILENAME: &str = "bearer-tokens.json";
 /// - `global`
 /// - `chain:<chain_key>`
 /// - `chains:<chain_key>,<chain_key>`
+/// - `read:<chain_key>,<chain_key>`
+/// - `chain:<chain_key>;read:<chain_key>` (or `chains:...;read:...`)
+///
+/// # Reading and writing
+///
+/// [`BearerTokenScope::allows_chain`] means *full* access. A chain the token
+/// may only read passes [`BearerTokenScope::allows_read`] and nothing else, so
+/// a caller that does not know about read-only chains refuses them.
 ///
 /// # Examples
 ///
@@ -85,9 +94,41 @@ pub enum BearerTokenScope {
     /// Token may authorize requests for any chain.
     #[default]
     Global,
-    /// Token may authorize requests for one or more explicit chain keys.
+    /// Token may read and write one or more explicit chain keys.
     Chains(Vec<String>),
+    /// Token may read at least one chain without writing to it.
+    ChainAccess(ChainAccess),
 }
+
+/// The chains of a token that may only read some of them.
+///
+/// Build it with [`BearerTokenScope::with_read_only`]. Always holds at least
+/// one read-only chain, and no chain is both read-only and read-write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainAccess {
+    read_write: Vec<String>,
+    read_only: Vec<String>,
+}
+
+impl ChainAccess {
+    /// Chains the token may read and write, sorted. May be empty.
+    pub fn read_write(&self) -> &[String] {
+        &self.read_write
+    }
+
+    /// Chains the token may only read, sorted. Never empty.
+    pub fn read_only(&self) -> &[String] {
+        &self.read_only
+    }
+}
+
+/// Stands in the registry file for "no chain with full access".
+///
+/// A release that predates read-only chains ignores the read-only list but
+/// rejects the whole file when a token names no chain. This key holds a control
+/// character, which no chain may have, so such a release loads the file and the
+/// token opens nothing there.
+const NO_FULL_ACCESS_KEY: &str = "\u{1}read-only-token";
 
 impl BearerTokenScope {
     /// Build a chain-scoped token scope after validating the chain key.
@@ -117,38 +158,114 @@ impl BearerTokenScope {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let mut normalized = BTreeSet::new();
-        for chain_key in chain_keys {
-            normalized.insert(normalize_chain_key(chain_key)?);
-        }
+        let normalized = normalize_chain_keys(chain_keys)?;
         if normalized.is_empty() {
             return Err(BearerTokenError::InvalidChainKey(String::new()));
         }
         Ok(Self::Chains(normalized.into_iter().collect()))
     }
 
-    /// Return `true` when this scope permits access to `chain_key`.
+    /// Build a scope that reads and writes `read_write` and only reads
+    /// `read_only`.
     ///
-    /// Global scopes permit every chain. Chain scopes require exact string
-    /// equality with one configured key.
-    pub fn allows_chain(&self, chain_key: &str) -> bool {
-        match self {
-            Self::Global => true,
-            Self::Chains(allowed) => allowed.iter().any(|allowed| allowed == chain_key),
+    /// With nothing in `read_only` this is [`BearerTokenScope::chains`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BearerTokenError::InvalidChainKey`] for a blank key or when both
+    /// sets are empty, and [`BearerTokenError::InvalidScope`] when a chain is in
+    /// both.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::auth::BearerTokenScope;
+    ///
+    /// let scope = BearerTokenScope::with_read_only(["project-a"], ["shared-rules"])?;
+    /// assert!(scope.allows_chain("project-a"));
+    /// assert!(scope.allows_read("shared-rules"));
+    /// assert!(!scope.allows_chain("shared-rules"));
+    /// assert_eq!(scope.to_string(), "chain:project-a;read:shared-rules");
+    /// # Ok::<(), mentisdb::auth::BearerTokenError>(())
+    /// ```
+    pub fn with_read_only<W, R>(read_write: W, read_only: R) -> Result<Self, BearerTokenError>
+    where
+        W: IntoIterator,
+        W::Item: Into<String>,
+        R: IntoIterator,
+        R::Item: Into<String>,
+    {
+        let read_write = normalize_chain_keys(read_write)?;
+        let read_only = normalize_chain_keys(read_only)?;
+        if let Some(both) = read_write.intersection(&read_only).next() {
+            return Err(BearerTokenError::InvalidScope(format!(
+                "chain '{both}' is both read-only and read-write"
+            )));
         }
+        if read_only.is_empty() {
+            return Self::chains(read_write);
+        }
+        Ok(Self::ChainAccess(ChainAccess {
+            read_write: read_write.into_iter().collect(),
+            read_only: read_only.into_iter().collect(),
+        }))
     }
 
-    /// Return the explicit chain keys, or `None` for global scopes.
+    /// Return `true` when this scope permits reading and writing `chain_key`.
+    ///
+    /// Global scopes permit every chain. Chain scopes require exact string
+    /// equality with one configured key. A chain the token may only read does
+    /// not pass: use [`BearerTokenScope::allows_read`] to gate a read.
+    pub fn allows_chain(&self, chain_key: &str) -> bool {
+        self.chain_keys()
+            .is_none_or(|allowed| allowed.iter().any(|allowed| allowed == chain_key))
+    }
+
+    /// Return `true` when this scope permits reading `chain_key`, whether or not
+    /// it may also write to it.
+    pub fn allows_read(&self, chain_key: &str) -> bool {
+        self.allows_chain(chain_key) || self.is_read_only(chain_key)
+    }
+
+    /// Return `true` when this scope may read `chain_key` but not write to it.
+    pub fn is_read_only(&self, chain_key: &str) -> bool {
+        self.read_only_chain_keys()
+            .iter()
+            .any(|allowed| allowed == chain_key)
+    }
+
+    /// Return the explicit chain keys with full access, or `None` for global
+    /// scopes. Chains the token may only read are in
+    /// [`BearerTokenScope::read_only_chain_keys`].
     pub fn chain_keys(&self) -> Option<&[String]> {
         match self {
             Self::Global => None,
             Self::Chains(chain_keys) => Some(chain_keys),
+            Self::ChainAccess(access) => Some(&access.read_write),
+        }
+    }
+
+    /// Return the chain keys this scope may read but not write to.
+    pub fn read_only_chain_keys(&self) -> &[String] {
+        match self {
+            Self::Global | Self::Chains(_) => &[],
+            Self::ChainAccess(access) => &access.read_only,
+        }
+    }
+
+    /// The chain a request that names none acts on: the only chain with full
+    /// access, or the only chain there is. `None` when that is ambiguous and
+    /// for global scopes.
+    pub fn sole_chain(&self) -> Option<&str> {
+        match (self.chain_keys()?, self.read_only_chain_keys()) {
+            ([only], _) | ([], [only]) => Some(only),
+            _ => None,
         }
     }
 
     fn validate(&self) -> Result<(), BearerTokenError> {
-        if let Self::Chains(chain_keys) = self {
-            let _ = Self::chains(chain_keys.clone())?;
+        if let Some(chain_keys) = self.chain_keys() {
+            let _ = Self::with_read_only(chain_keys, self.read_only_chain_keys())?;
         }
         Ok(())
     }
@@ -162,6 +279,12 @@ impl fmt::Display for BearerTokenScope {
                 write!(f, "chain:{}", chain_keys[0])
             }
             Self::Chains(chain_keys) => write!(f, "chains:{}", chain_keys.join(",")),
+            Self::ChainAccess(access) => {
+                if !access.read_write.is_empty() {
+                    write!(f, "{};", Self::Chains(access.read_write.clone()))?;
+                }
+                write!(f, "read:{}", access.read_only.join(","))
+            }
         }
     }
 }
@@ -172,6 +295,18 @@ impl FromStr for BearerTokenScope {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value == "global" {
             return Ok(Self::Global);
+        }
+        if let Some(read_only) = value.strip_prefix("read:") {
+            return Self::with_read_only([""; 0], read_only.split(','));
+        }
+        if let Some((full, read_only)) = value.split_once(";read:") {
+            let full = full.parse::<Self>()?;
+            return match full {
+                Self::Chains(read_write) => {
+                    Self::with_read_only(read_write, read_only.split(',').map(str::to_string))
+                }
+                _ => Err(BearerTokenError::InvalidScope(value.to_string())),
+            };
         }
         if let Some(chain_key) = value.strip_prefix("chain:") {
             return Self::chain(chain_key.to_string());
@@ -188,22 +323,46 @@ impl Serialize for BearerTokenScope {
     where
         S: serde::Serializer,
     {
+        fn none(keys: &[String]) -> bool {
+            keys.is_empty()
+        }
+
+        // `read_only_chain_keys` is separate on purpose: a release that does not
+        // know it still reads `chain_key(s)`, which must therefore never name a
+        // chain the token may not write to.
         #[derive(Serialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         enum ScopeWire<'a> {
             Global,
-            Chain { chain_key: &'a str },
-            Chains { chain_keys: &'a [String] },
+            Chain {
+                chain_key: &'a str,
+                #[serde(skip_serializing_if = "none")]
+                read_only_chain_keys: &'a [String],
+            },
+            Chains {
+                chain_keys: &'a [String],
+                #[serde(skip_serializing_if = "none")]
+                read_only_chain_keys: &'a [String],
+            },
         }
 
-        match self {
-            Self::Global => ScopeWire::Global.serialize(serializer),
-            Self::Chains(chain_keys) if chain_keys.len() == 1 => ScopeWire::Chain {
-                chain_key: &chain_keys[0],
-            }
-            .serialize(serializer),
-            Self::Chains(chain_keys) => ScopeWire::Chains { chain_keys }.serialize(serializer),
+        let read_only_chain_keys = self.read_only_chain_keys();
+        match self.chain_keys() {
+            None => ScopeWire::Global,
+            Some([]) => ScopeWire::Chain {
+                chain_key: NO_FULL_ACCESS_KEY,
+                read_only_chain_keys,
+            },
+            Some([chain_key]) => ScopeWire::Chain {
+                chain_key,
+                read_only_chain_keys,
+            },
+            Some(chain_keys) => ScopeWire::Chains {
+                chain_keys,
+                read_only_chain_keys,
+            },
         }
+        .serialize(serializer)
     }
 }
 
@@ -216,19 +375,37 @@ impl<'de> Deserialize<'de> for BearerTokenScope {
         #[serde(tag = "type", rename_all = "snake_case")]
         enum ScopeWire {
             Global,
-            Chain { chain_key: String },
-            Chains { chain_keys: Vec<String> },
+            Chain {
+                chain_key: String,
+                #[serde(default)]
+                read_only_chain_keys: Vec<String>,
+            },
+            Chains {
+                chain_keys: Vec<String>,
+                #[serde(default)]
+                read_only_chain_keys: Vec<String>,
+            },
         }
 
-        match ScopeWire::deserialize(deserializer)? {
-            ScopeWire::Global => Ok(Self::Global),
-            ScopeWire::Chain { chain_key } => {
-                Self::chain(chain_key).map_err(serde::de::Error::custom)
-            }
-            ScopeWire::Chains { chain_keys } => {
-                Self::chains(chain_keys).map_err(serde::de::Error::custom)
-            }
+        let (mut read_write, read_only) = match ScopeWire::deserialize(deserializer)? {
+            ScopeWire::Global => return Ok(Self::Global),
+            ScopeWire::Chain {
+                chain_key,
+                read_only_chain_keys,
+            } => (vec![chain_key], read_only_chain_keys),
+            ScopeWire::Chains {
+                chain_keys,
+                read_only_chain_keys,
+            } => (chain_keys, read_only_chain_keys),
+        };
+        if !read_only.is_empty() {
+            // A file edited by hand to list a chain twice gets the lesser right,
+            // instead of an error that would refuse every token in the file.
+            read_write.retain(|key| {
+                key != NO_FULL_ACCESS_KEY && !read_only.iter().any(|ro| ro.trim() == key.trim())
+            });
         }
+        Self::with_read_only(read_write, read_only).map_err(serde::de::Error::custom)
     }
 }
 
@@ -641,16 +818,17 @@ impl BearerTokenStore {
         self.authorize_matching(token, |_| true)
     }
 
-    /// Return `true` when `token` matches an active record that can access `chain_key`.
+    /// Return `true` when `token` matches an active record with full access to
+    /// `chain_key`.
     ///
     /// Global tokens always pass. Chain-scoped tokens pass only when
-    /// `chain_key` exactly matches the configured chain key.
+    /// `chain_key` exactly matches a configured chain key they may write to.
     pub fn authorize_for_chain(&self, token: &str, chain_key: &str) -> bool {
         self.authorize_matching(token, |record| record.scope.allows_chain(chain_key))
     }
 
-    /// Return `true` when `token` matches an active record that can access every
-    /// requested chain.
+    /// Return `true` when `token` matches an active record with full access to
+    /// every requested chain (a chain it may only read does not count).
     ///
     /// Use this for MCP tools whose arguments can mention multiple chains, such
     /// as federated search, chain merges, branch creation, or relation payloads
@@ -672,6 +850,16 @@ impl BearerTokenStore {
         self.authorize_matching(token, |record| {
             matches!(record.scope, BearerTokenScope::Global)
         })
+    }
+
+    /// Return `true` when `token` matches an active record whose scope passes
+    /// `permits`, recording usage only then.
+    pub(crate) fn authorize_when(
+        &self,
+        token: &str,
+        permits: impl Fn(&BearerTokenScope) -> bool,
+    ) -> bool {
+        self.authorize_matching(token, |record| permits(&record.scope))
     }
 
     /// Authenticate `token` once and return its scope, recording usage.
@@ -844,6 +1032,14 @@ fn normalize_chain_key(chain_key: impl Into<String>) -> Result<String, BearerTok
     let chain_key = chain_key.into();
     validate_chain_key(&chain_key)?;
     Ok(chain_key.trim().to_string())
+}
+
+fn normalize_chain_keys<I>(chain_keys: I) -> Result<BTreeSet<String>, BearerTokenError>
+where
+    I: IntoIterator,
+    I::Item: Into<String>,
+{
+    chain_keys.into_iter().map(normalize_chain_key).collect()
 }
 
 fn generate_token() -> String {

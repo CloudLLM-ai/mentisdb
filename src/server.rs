@@ -2925,8 +2925,6 @@ impl BearerTokenAuthorizer for MentisDbBearerAuthorizer {
         if !self.access_enabled.load(Ordering::Relaxed) {
             return true;
         }
-        // Tokens are full-access (read + write) within their scope. There is no
-        // separate read-only capability in the CLI or dashboard.
         let mut context = context.clone();
         if let Some(scope) = self.store.active_scope(token) {
             if let Some(payload) = context.payload.as_mut() {
@@ -2937,21 +2935,154 @@ impl BearerTokenAuthorizer for MentisDbBearerAuthorizer {
                 );
             }
         }
-        match bearer_auth_target(&context, &self.default_chain_key) {
-            BearerAuthTarget::AnyActiveToken => self.store.authorize(token),
-            BearerAuthTarget::Chains(chain_keys) => {
-                self.store.authorize_for_chains(token, &chain_keys)
-            }
-            BearerAuthTarget::GlobalOnly => self.store.authorize_global(token),
-        }
+        let target = bearer_auth_target(&context, &self.default_chain_key);
+        self.store
+            .authorize_when(token, |scope| scope_permits_target(scope, &target))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum BearerAuthTarget {
     AnyActiveToken,
-    Chains(Vec<String>),
+    /// The token needs `read` or better on the first set and full access on the
+    /// second. No chain is in both.
+    Chains {
+        read: BTreeSet<String>,
+        write: BTreeSet<String>,
+    },
     GlobalOnly,
+}
+
+impl BearerAuthTarget {
+    /// The target of an operation that touches `chain_keys`.
+    ///
+    /// Everything needs full access except the chains of an operation in
+    /// [`CHAIN_READ_OPERATIONS`], and chains a write only reads or links to
+    /// (see [`chains_only_read_by`]).
+    fn for_operation(
+        operation: ChainOperation,
+        parameters: &Value,
+        chain_keys: BTreeSet<String>,
+    ) -> Self {
+        if operation == ChainOperation::Read {
+            return Self::Chains {
+                read: chain_keys,
+                write: BTreeSet::new(),
+            };
+        }
+        let (only_read, touched) = chains_only_read_by(operation, parameters);
+        let (read, write) = chain_keys
+            .into_iter()
+            .partition(|key| only_read.contains(key) && !touched.contains(key));
+        Self::Chains { read, write }
+    }
+}
+
+/// How an operation uses the chains its request names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChainOperation {
+    /// Changes nothing.
+    Read,
+    /// Appends to `chain_key`; `relations` may link to thoughts elsewhere.
+    Append,
+    /// Creates `branch_chain_key` from a thought in `source_chain_key`.
+    Branch,
+    /// Any other change.
+    Write,
+}
+
+/// Chain operations that change nothing, as (REST route, MCP tool).
+///
+/// An explicit allow-list: an operation that is not here needs full access to
+/// every chain it names, so one added later is closed to read-only tokens until
+/// someone lists it.
+pub const CHAIN_READ_OPERATIONS: &[(&str, &str)] = &[
+    ("/v1/access/policy", "mentisdb_get_access_policy"),
+    ("/v1/access/verify", "mentisdb_verify_signatures"),
+    ("/v1/agent", "mentisdb_get_agent"),
+    ("/v1/agent-registry", "mentisdb_list_agent_registry"),
+    ("/v1/agents", "mentisdb_list_agents"),
+    ("/v1/context-bundles", "mentisdb_context_bundles"),
+    ("/v1/entity-types", "mentisdb_list_entity_types"),
+    ("/v1/extract-memories", "mentisdb_extract_memories"),
+    ("/v1/federated-search", "mentisdb_federated_search"),
+    ("/v1/head", "mentisdb_head"),
+    ("/v1/lexical-search", "mentisdb_lexical_search"),
+    ("/v1/memory-markdown", "mentisdb_memory_markdown"),
+    ("/v1/probe", "mentisdb_probe"),
+    ("/v1/ranked-search", "mentisdb_ranked_search"),
+    ("/v1/recent-context", "mentisdb_recent_context"),
+    ("/v1/search", "mentisdb_search"),
+    ("/v1/skills", "mentisdb_list_skills"),
+    ("/v1/skills/manifest", "mentisdb_skill_manifest"),
+    ("/v1/skills/read", "mentisdb_read_skill"),
+    ("/v1/skills/search", "mentisdb_search_skill"),
+    ("/v1/skills/versions", "mentisdb_skill_versions"),
+    ("/v1/standing-context", "mentisdb_standing_context"),
+    ("/v1/summary-candidates", "mentisdb_summary_candidates"),
+    ("/v1/thought", "mentisdb_get_thought"),
+    ("/v1/thoughts/genesis", "mentisdb_get_genesis_thought"),
+    ("/v1/thoughts/traverse", "mentisdb_traverse_thoughts"),
+];
+
+/// Classifies a REST route or a canonical MCP tool name.
+fn chain_operation(route_or_tool: &str) -> ChainOperation {
+    match route_or_tool {
+        "/v1/thoughts" | "mentisdb_append" => ChainOperation::Append,
+        "/v1/chains/branch" | "mentisdb_branch_from" => ChainOperation::Branch,
+        name if CHAIN_READ_OPERATIONS
+            .iter()
+            .any(|(route, tool)| *route == name || *tool == name) =>
+        {
+            ChainOperation::Read
+        }
+        _ => ChainOperation::Write,
+    }
+}
+
+/// Of the chains a write names: those in a place that only reads or links to
+/// them, and those named anywhere else. A chain in both sets is written to.
+///
+/// Only two places qualify: the source of a branch, and an appended relation
+/// that leaves its target as it is. A `Supersedes`, `Corrects` or `Invalidates`
+/// link hides its target from every search that covers both chains, so it needs
+/// the same access as writing there; so does a kind this server cannot parse.
+fn chains_only_read_by(
+    operation: ChainOperation,
+    parameters: &Value,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut only_read = BTreeSet::new();
+    let mut touched = BTreeSet::new();
+    let Some(map) = parameters.as_object() else {
+        return (only_read, touched);
+    };
+    for (field, value) in map {
+        match (operation, field.as_str(), value) {
+            (ChainOperation::Branch, "source_chain_key", value) => {
+                add_chain_key_value(&mut only_read, value);
+            }
+            (ChainOperation::Append, "relations", Value::Array(relations)) => {
+                for relation in relations {
+                    let leaves_target = relation
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .and_then(|kind| parse_thought_relation_kind(kind).ok())
+                        .is_some_and(|kind| !crate::is_invalidating_relation_kind(kind));
+                    let set = if leaves_target {
+                        &mut only_read
+                    } else {
+                        &mut touched
+                    };
+                    collect_chain_keys(relation, set);
+                }
+            }
+            (_, field, value) if chain_key_field_name(field) => {
+                add_chain_key_value(&mut touched, value);
+            }
+            (_, _, value) => collect_chain_keys(value, &mut touched),
+        }
+    }
+    (only_read, touched)
 }
 
 /// Which tokens may perform the MCP method or legacy action named by
@@ -3008,7 +3139,11 @@ fn webhook_register_target(parameters: &Value) -> BearerAuthTarget {
         .map(str::trim)
         .filter(|chain_key| !chain_key.is_empty());
     match chain_key_filter {
-        Some(chain_key) => BearerAuthTarget::Chains(vec![chain_key.to_string()]),
+        Some(chain_key) => BearerAuthTarget::for_operation(
+            ChainOperation::Write,
+            parameters,
+            BTreeSet::from([chain_key.to_string()]),
+        ),
         None => BearerAuthTarget::GlobalOnly,
     }
 }
@@ -3116,12 +3251,15 @@ fn tool_call_auth_target(
     }
 
     if chain_keys.is_empty() {
-        // Unknown tools with no chain context: any active token may call them.
-        // Tokens remain full-capability (read+write) within their scope; there
-        // is no read-only mode. Global-only tools are handled above.
+        // Tools with no chain context: any active token may call them.
+        // Global-only tools are handled above.
         Some(BearerAuthTarget::AnyActiveToken)
     } else {
-        Some(BearerAuthTarget::Chains(chain_keys.into_iter().collect()))
+        Some(BearerAuthTarget::for_operation(
+            chain_operation(tool_name),
+            parameters,
+            chain_keys,
+        ))
     }
 }
 
@@ -3139,23 +3277,20 @@ fn extract_top_level_chain_keys(parameters: &Value) -> BTreeSet<String> {
     chain_keys
 }
 
-/// When a single-chain bearer token omits `chain_key`, bind the request to that
-/// chain so read and write tools authorize and execute against the token scope.
+/// When a request omits `chain_key` and its token has one chain to act on
+/// ([`BearerTokenScope::sole_chain`]), bind the request to that chain so read
+/// and write tools authorize and execute against the token scope.
 ///
-/// Global and multi-chain tokens are left unchanged: multi-chain callers must
+/// Global and other multi-chain tokens are left unchanged: multi-chain callers must
 /// name a chain (or fall back to the server default when the tool allows it).
 fn inject_single_chain_scope_into_payload(
     payload: &mut Value,
     scope: &BearerTokenScope,
     shape: Option<McpPayloadShape>,
 ) -> bool {
-    let BearerTokenScope::Chains(chain_keys) = scope else {
+    let Some(chain_key) = scope.sole_chain() else {
         return false;
     };
-    if chain_keys.len() != 1 {
-        return false;
-    }
-    let chain_key = chain_keys[0].clone();
 
     match shape {
         // Inject only into the field the executor will read, adding it to a
@@ -3169,13 +3304,13 @@ fn inject_single_chain_scope_into_payload(
                     if arguments.is_null() {
                         *arguments = json!({});
                     }
-                    inject_chain_key_object(arguments, &chain_key)
+                    inject_chain_key_object(arguments, chain_key)
                 }
                 _ => false,
             }
         }
         // Bare REST-style body: { "chain_key"?: "...", ... }
-        None => inject_chain_key_object(payload, &chain_key),
+        None => inject_chain_key_object(payload, chain_key),
     }
 }
 
@@ -3254,7 +3389,7 @@ async fn inject_single_chain_bearer_scope_middleware(
     // The executor may accept what is not an object here: a struct also reads an
     // array, and a typed parser skips an unknown field this one rejects. Chains
     // named in such a body are invisible to authorization, so it goes no further.
-    let payload = serde_json::from_slice::<Value>(&body_bytes).ok();
+    let mut payload = serde_json::from_slice::<Value>(&body_bytes).ok();
     if !body_bytes.is_empty() && !payload.as_ref().is_some_and(Value::is_object) {
         return unreadable_body_response();
     }
@@ -3302,13 +3437,15 @@ async fn inject_single_chain_bearer_scope_middleware(
         .filter(|token| !token.is_empty())
         .and_then(|token| service.config.bearer_token_store.active_scope(token));
     let Some(scope) = scope else {
+        drop(payload);
         let request = Request::from_parts(parts, Body::from(body_bytes));
         return next.run(request).await;
     };
     let request_scope = scope.clone();
 
-    let body_bytes = match serde_json::from_slice::<Value>(&body_bytes) {
-        Ok(mut payload) => {
+    // Taken, so the parsed body is freed before the request runs.
+    let body_bytes = match payload.take() {
+        Some(mut payload) => {
             if is_legacy_execute {
                 inject_single_chain_scope_into_payload(
                     &mut payload,
@@ -3325,9 +3462,19 @@ async fn inject_single_chain_bearer_scope_middleware(
             } else {
                 inject_single_chain_scope_into_payload(&mut payload, &scope, None);
             }
+            // The library's authorizer can only answer "no" (401, which reads as
+            // a bad token), so say here why a read-only chain refuses a write.
+            if let Some(response) = read_only_chain_mcp_response(
+                &payload,
+                is_legacy_execute,
+                &scope,
+                &service.config.default_chain_key,
+            ) {
+                return response;
+            }
             serde_json::to_vec(&payload).unwrap_or_else(|_| body_bytes.to_vec())
         }
-        Err(_) => body_bytes.to_vec(),
+        None => body_bytes.to_vec(),
     };
 
     let request = Request::from_parts(parts, Body::from(body_bytes));
@@ -3343,6 +3490,46 @@ fn unreadable_body_response() -> axum::response::Response {
         })),
     )
         .into_response()
+}
+
+/// The message for a write to `chain_key` by a token that may only read it.
+fn read_only_chain_message(chain_key: &str) -> String {
+    format!(
+        "this token may only read chain '{chain_key}'; writing to it, or superseding, \
+         correcting or invalidating its thoughts, needs a token with write access"
+    )
+}
+
+/// The answer to an MCP tool call refused only because a chain is read-only for
+/// the token; `None` for every other request. A `tools/call` gets a tool error,
+/// which clients show to the model; the legacy route gets a `403`.
+fn read_only_chain_mcp_response(
+    payload: &Value,
+    is_legacy_execute: bool,
+    scope: &BearerTokenScope,
+    default_chain_key: &str,
+) -> Option<axum::response::Response> {
+    let (action, call) = if is_legacy_execute {
+        ("tools/execute", payload)
+    } else if payload.get("method").and_then(Value::as_str) == Some("tools/call") {
+        ("tools/call", payload.get("params")?)
+    } else {
+        return None;
+    };
+    let target = tool_call_auth_target(action, call, default_chain_key)?;
+    let message = read_only_chain_message(blocking_read_only_chain(scope, &target)?);
+    if is_legacy_execute {
+        let body = json!({ "result": ToolResult::failure(message) });
+        return Some((StatusCode::FORBIDDEN, Json(body)).into_response());
+    }
+    // A notification has no id to answer; the authorizer refuses it.
+    let id = payload.get("id").filter(|id| !id.is_null())?;
+    let body = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": { "content": [{ "type": "text", "text": message }], "isError": true },
+    });
+    Some(Json(body).into_response())
 }
 
 fn extract_explicit_chain_keys(parameters: &Value) -> BTreeSet<String> {
@@ -4647,8 +4834,10 @@ impl MentisDbService {
         for rel in request.relations.unwrap_or_default() {
             let kind = parse_thought_relation_kind(&rel.kind)?;
             if let Some(target) = rel.chain_key.as_deref().map(str::trim) {
-                if !target.is_empty() {
+                if crate::is_invalidating_relation_kind(kind) {
                     ensure_token_may_write(target)?;
+                } else if !target.is_empty() && !scope_allows_chain(target) {
+                    return Err(chain_outside_token_error(target));
                 }
             }
             let target_id = rel.target_id.parse::<Uuid>().map_err(|e| {
@@ -6446,18 +6635,16 @@ impl MentisDbService {
         skill_id: Option<&str>,
     ) -> Result<SkillAccess, Box<dyn Error + Send + Sync>> {
         let token = crate::server_lens::request_scope();
-        let operator = !matches!(token, Some(BearerTokenScope::Chains(_)));
+        let operator = matches!(token, None | Some(BearerTokenScope::Global));
         if all_chains && !operator {
             return Err(permission_denied_error(
                 "listing every chain's skills needs a global token",
             ));
         }
         let named = chain_key.map(str::trim).filter(|key| !key.is_empty());
-        let chain = match (&token, named) {
-            (_, Some(chain)) => Some(chain.to_string()),
-            (Some(BearerTokenScope::Chains(chains)), None) if chains.len() == 1 => {
-                Some(chains[0].clone())
-            }
+        let sole = token.as_ref().and_then(BearerTokenScope::sole_chain);
+        let chain = match named.or(sole) {
+            Some(chain) => Some(chain.to_string()),
             // A token for several chains, none of them the default, acts on no
             // chain until it names one: it sees the global skills.
             _ => Some(self.resolve_chain_key(None))
@@ -6632,6 +6819,7 @@ impl MentisDbService {
                 None => {}
             }
         }
+        ensure_token_may_write(&chain_key)?;
         if chain_private && self.skill_chain_is_closed(&chain_key).await {
             return Err(permission_denied_error(
                 "publishing a skill in a private chain needs a bearer token or a read proof",
@@ -8263,12 +8451,12 @@ impl SkillAccess {
             return Ok(());
         }
         self.ensure_visible(skill_id)?;
-        if crate::skills::skill_chain_scope(skill_id).is_none() {
-            return Err(permission_denied_error(
+        match crate::skills::skill_chain_scope(skill_id) {
+            Some(chain) => ensure_token_may_write(chain),
+            None => Err(permission_denied_error(
                 "a global skill can be changed only with a global token",
-            ));
+            )),
         }
-        Ok(())
     }
 
     /// Whether an upload is private to the request's chain, from the requested
@@ -9712,7 +9900,11 @@ pub(crate) async fn rest_bearer_auth_middleware(
             if blank && rest_route_defaults_chain(&route) {
                 chain_keys.insert(service.config.default_chain_key.trim().to_string());
             }
-            BearerAuthTarget::Chains(chain_keys.into_iter().collect())
+            BearerAuthTarget::for_operation(
+                chain_operation(&route),
+                payload.as_ref().unwrap_or(&Value::Null),
+                chain_keys,
+            )
         }
     };
 
@@ -9720,6 +9912,13 @@ pub(crate) async fn rest_bearer_auth_middleware(
         .as_ref()
         .is_some_and(|scope| scope_permits_target(scope, &target));
     if !authorized {
+        if let Some(chain_key) = scope
+            .as_ref()
+            .and_then(|scope| blocking_read_only_chain(scope, &target))
+        {
+            let body = json!({ "error": read_only_chain_message(chain_key) });
+            return (StatusCode::FORBIDDEN, Json(body)).into_response();
+        }
         let (status, body) = bearer_token_required_response(&route);
         return (status, body).into_response();
     }
@@ -9744,8 +9943,29 @@ fn scope_permits_target(scope: &BearerTokenScope, target: &BearerAuthTarget) -> 
     match target {
         BearerAuthTarget::AnyActiveToken => true,
         BearerAuthTarget::GlobalOnly => matches!(scope, BearerTokenScope::Global),
-        BearerAuthTarget::Chains(keys) => keys.iter().all(|key| scope.allows_chain(key)),
+        BearerAuthTarget::Chains { read, write } => {
+            read.iter().all(|key| scope.allows_read(key))
+                && write.iter().all(|key| scope.allows_chain(key))
+        }
     }
+}
+
+/// The read-only chain that alone stands between `scope` and `target`: `None`
+/// when the target is permitted, or names a chain the token cannot even read.
+fn blocking_read_only_chain<'a>(
+    scope: &BearerTokenScope,
+    target: &'a BearerAuthTarget,
+) -> Option<&'a str> {
+    let BearerAuthTarget::Chains { read, write } = target else {
+        return None;
+    };
+    if !read.iter().chain(write).all(|key| scope.allows_read(key)) {
+        return None;
+    }
+    write
+        .iter()
+        .find(|key| scope.is_read_only(key))
+        .map(String::as_str)
 }
 
 /// Parse `application/x-www-form-urlencoded` query pairs from a query string.
@@ -10212,6 +10432,8 @@ fn chain_outside_token_error(chain_key: &str) -> Box<dyn Error + Send + Sync> {
 fn ensure_token_may_write(chain_key: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
     if scope_allows_write(chain_key) {
         Ok(())
+    } else if scope_allows_chain(chain_key) {
+        Err(permission_denied_error(read_only_chain_message(chain_key)))
     } else {
         Err(chain_outside_token_error(chain_key))
     }

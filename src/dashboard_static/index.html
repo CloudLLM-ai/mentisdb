@@ -1354,7 +1354,7 @@
             </label>
           </div>
           <button class="btn btn-primary btn-sm" id="bt-create" title="Create a bearer token and reveal the secret once">Create Token</button>
-          <div id="bt-chain-picker" class="token-chain-picker" style="grid-column:1 / -1" title="Select one or more chains this token can access">
+          <div id="bt-chain-picker" class="token-chain-picker" style="grid-column:1 / -1" title="Choose what this token may do on each chain">
             <span style="color:var(--text-3);font-size:0.84rem">Loading chains...</span>
           </div>
           <span id="bt-msg" class="settings-msg"></span>
@@ -1560,8 +1560,12 @@
                 const chainKey = row[idx];
                 if (!chainKey) return '<td></td>';
                 return `<td>
-                  <label class="token-chain-option" title="Allow this token to access ${esc(chainKey)}">
-                    <input type="checkbox" data-bt-chain="${esc(chainKey)}">
+                  <label class="token-chain-option" title="What this token may do on ${esc(chainKey)}">
+                    <select data-bt-chain="${esc(chainKey)}">
+                      <option value="">No access</option>
+                      <option value="read">Read only</option>
+                      <option value="write">Read + write</option>
+                    </select>
                     <span class="mono">${esc(chainKey)}</span>
                   </label>
                 </td>`;
@@ -1578,11 +1582,12 @@
     const picker = document.getElementById('bt-chain-picker');
     if (!picker) return;
     picker.classList.toggle('disabled', !enabled);
-    picker.querySelectorAll('input[data-bt-chain]').forEach(input => { input.disabled = !enabled; });
+    picker.querySelectorAll('select[data-bt-chain]').forEach(input => { input.disabled = !enabled; });
   }
 
-  function selectedBearerTokenChains() {
-    return Array.from(document.querySelectorAll('#bt-chain-picker input[data-bt-chain]:checked'))
+  function selectedBearerTokenChains(access) {
+    return Array.from(document.querySelectorAll('#bt-chain-picker select[data-bt-chain]'))
+      .filter(input => input.value === access)
       .map(input => input.getAttribute('data-bt-chain'))
       .filter(Boolean);
   }
@@ -1636,14 +1641,15 @@
     const btn = document.getElementById('bt-create');
     const alias = (aliasInput?.value || '').trim();
     const scope = selectedBearerTokenScope();
-    const chain_keys = selectedBearerTokenChains();
+    const chain_keys = scope === 'chain' ? selectedBearerTokenChains('write') : [];
+    const read_only_chain_keys = scope === 'chain' ? selectedBearerTokenChains('read') : [];
     if (!alias) {
       msgEl.textContent = 'Enter an alias.';
       msgEl.className = 'settings-msg err';
       return;
     }
-    if (scope === 'chain' && !chain_keys.length) {
-      msgEl.textContent = 'Enter at least one chain key.';
+    if (scope === 'chain' && !chain_keys.length && !read_only_chain_keys.length) {
+      msgEl.textContent = 'Give the token access to at least one chain.';
       msgEl.className = 'settings-msg err';
       return;
     }
@@ -1653,11 +1659,11 @@
     api('/dashboard/api/bearer-tokens', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ alias, scope, chain_keys: scope === 'chain' ? chain_keys : [] })
+      body: JSON.stringify({ alias, scope, chain_keys, read_only_chain_keys })
     })
       .then(result => {
         aliasInput.value = '';
-        document.querySelectorAll('#bt-chain-picker input[data-bt-chain]').forEach(input => { input.checked = false; });
+        document.querySelectorAll('#bt-chain-picker select[data-bt-chain]').forEach(input => { input.value = ''; });
         msgEl.textContent = `Created ${result.alias} (${result.scope}).`;
         msgEl.className = 'settings-msg ok';
         secretEl.innerHTML = `

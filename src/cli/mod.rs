@@ -309,9 +309,12 @@ fn scope_matches_filter(scope: &BearerTokenScope, filter: &Option<BearerTokenSco
     match filter {
         None => true,
         Some(BearerTokenScope::Global) => matches!(scope, BearerTokenScope::Global),
-        Some(BearerTokenScope::Chains(chain_keys)) => chain_keys
+        Some(filter) => filter
+            .chain_keys()
+            .unwrap_or_default()
             .iter()
-            .all(|chain_key| scope.allows_chain(chain_key)),
+            .chain(filter.read_only_chain_keys())
+            .all(|chain_key| scope.allows_read(chain_key)),
     }
 }
 

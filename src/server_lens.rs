@@ -267,15 +267,18 @@ pub(crate) fn request_scope() -> Option<BearerTokenScope> {
     REQUEST_SCOPE.try_with(Clone::clone).ok().flatten()
 }
 
-/// Whether the token the current request authenticated with may touch
+/// Whether the token the current request authenticated with may read
 /// `chain_key`. Always `true` when no scope is in effect (bearer enforcement
 /// off, or the caller is not behind the HTTP middleware).
+///
+/// Since 0.14 a token can read a chain without being allowed to change it, so
+/// this says nothing about writes.
 pub fn scope_allows_chain(chain_key: &str) -> bool {
     REQUEST_SCOPE
         .try_with(|scope| {
             scope
                 .as_ref()
-                .is_none_or(|scope| scope.allows_chain(chain_key))
+                .is_none_or(|scope| scope.allows_read(chain_key))
         })
         .unwrap_or(true)
 }

@@ -405,7 +405,7 @@ fn bearertoken_create_requires_explicit_scope() {
     let err = parse_args(["mentisdb", "bearertoken", "create", "alice"]).unwrap_err();
     assert_eq!(
         err,
-        "bearertoken create requires exactly one scope: --global or at least one --chain <chain_key>"
+        "bearertoken create requires exactly one scope: --global or at least one --chain <chain_key> or --read <chain_key>"
     );
 }
 

@@ -387,6 +387,7 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 .token-chain-table { table-layout: fixed; }
 .token-chain-table td { padding: 0; }
 .token-chain-option { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 11px; white-space: nowrap; cursor: pointer; }
+.token-chain-option select { flex: none; width: auto; }
 .token-chain-option .mono { overflow: hidden; text-overflow: ellipsis; }
 .token-secret { position: relative; margin: 12px 0; padding: 11px 48px 11px 12px; background: var(--well); border: 2px solid var(--amber); border-radius: 3px; word-break: break-all; }
 .token-secret-copy { position: absolute; top: 7px; right: 8px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; cursor: pointer; color: var(--text); background: var(--panel-hi); box-shadow: inset 1px 1px 0 var(--edge-hi), inset -1px -1px 0 var(--edge-mid); }
