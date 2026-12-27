@@ -2,6 +2,7 @@
 //! `TestBackend`.
 #![cfg(feature = "server")]
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mentisdb::tui::{draw, AgentInfo, TuiState};
 use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier, Terminal};
 
@@ -112,4 +113,51 @@ fn a_selected_agent_stays_in_view() {
         all.contains("agent00") && all.contains(" chain0"),
         "heading stays with its first row"
     );
+}
+
+fn press(state: &mut TuiState, code: KeyCode) {
+    state.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn screen(state: &mut TuiState) -> String {
+    let buffer = render(state, 160, 60);
+    (0..60).flat_map(|y| cells(&buffer, y)).collect()
+}
+
+/// `q` asks before it stops the daemon; `n`, Enter and Esc keep it running.
+#[test]
+fn q_asks_before_stopping_the_daemon() {
+    for keep in [KeyCode::Char('n'), KeyCode::Enter, KeyCode::Esc] {
+        let mut state = started();
+        press(&mut state, KeyCode::Char('q'));
+        assert!(!state.should_quit);
+        assert!(screen(&mut state).contains("Stop mentisdb?"));
+        press(&mut state, keep);
+        assert!(!state.should_quit);
+        assert!(!screen(&mut state).contains("Stop mentisdb?"));
+    }
+    let mut state = started();
+    press(&mut state, KeyCode::Char('q'));
+    press(&mut state, KeyCode::Char('y'));
+    assert!(state.should_quit);
+}
+
+/// Esc only closes things: it never stops the daemon.
+#[test]
+fn esc_does_not_stop_the_daemon() {
+    let mut state = started();
+    state.toast = Some(("copied".to_string(), std::time::Instant::now()));
+    press(&mut state, KeyCode::Esc);
+    assert!(!state.should_quit);
+    assert!(state.toast.is_none());
+    assert!(!screen(&mut state).contains("Stop mentisdb?"));
+}
+
+/// After a failed startup nothing is running, so `q` quits at once.
+#[test]
+fn q_quits_at_once_after_a_failed_startup() {
+    let mut state = TuiState::new("1.0.0");
+    state.startup_error = Some("port in use".to_string());
+    press(&mut state, KeyCode::Char('q'));
+    assert!(state.should_quit);
 }

@@ -183,6 +183,8 @@ pub struct TuiState {
     pub right_scroll: usize,
     pub focused_pane: FocusedPane,
     pub should_quit: bool,
+    /// Set while the view asks whether to stop the daemon.
+    confirm_quit: bool,
     /// When Some, a modal update dialog is shown. Contains
     /// (current_version, latest_display, release_url).
     pub update_dialog: Option<(String, String, String)>,
@@ -237,6 +239,7 @@ impl TuiState {
             right_scroll: 0,
             focused_pane: FocusedPane::Tables,
             should_quit: false,
+            confirm_quit: false,
             update_dialog: None,
             update_response_tx: None,
             update_success: None,
@@ -536,6 +539,10 @@ pub fn draw(frame: &mut Frame, state: &mut TuiState) {
         render_update_dialog_overlay(frame, state, full_area);
     } else if !state.started {
         render_startup_overlay(frame, state, full_area);
+    }
+    let dialog_open = state.update_dialog.is_some() || state.update_success.is_some();
+    if state.confirm_quit && !dialog_open {
+        render_quit_overlay(frame, full_area);
     }
 
     // Selection highlight: invert the style of every cell in the drag rect.
@@ -1263,6 +1270,44 @@ fn render_update_success_overlay(frame: &mut Frame, state: &TuiState, full_area:
         .alignment(ratatui::layout::Alignment::Center)
         .wrap(Wrap { trim: false });
     frame.render_widget(paragraph, inner_layout[0]);
+}
+
+fn render_quit_overlay(frame: &mut Frame, full_area: Rect) {
+    let lines = vec![
+        Line::from(Span::styled(
+            "Stop mentisdb?",
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from("The daemon and all its servers stop."),
+        Line::from(Span::styled(
+            "[y/N]",
+            Style::default().add_modifier(Modifier::BOLD),
+        )),
+    ];
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .border_style(Style::default().fg(Color::Yellow))
+        .title(" Quit ");
+
+    let box_width = 44u16.min(full_area.width);
+    let box_height = (lines.len() as u16 + 2).min(full_area.height);
+    let popup = Rect {
+        x: full_area.width.saturating_sub(box_width) / 2,
+        y: full_area.height.saturating_sub(box_height) / 2,
+        width: box_width,
+        height: box_height,
+    };
+    let inner = block.inner(popup);
+    frame.render_widget(Clear, popup);
+    frame.render_widget(block, popup);
+    frame.render_widget(
+        Paragraph::new(lines).alignment(ratatui::layout::Alignment::Center),
+        inner,
+    );
 }
 
 fn render_toast(frame: &mut Frame, msg: &str, anchor: Rect) {
