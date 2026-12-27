@@ -1793,7 +1793,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     }
 
-    // Wait for the TUI thread (the user presses q to exit).
+    // Wait for the TUI thread (it ends when the user quits or on a stop signal).
     if let Err(te) = tui_handle.join().unwrap() {
         eprintln!("TUI error: {te}");
     }

@@ -6,8 +6,9 @@ use crossterm::event::{KeyCode, KeyEvent};
 impl TuiState {
     /// Applies one key press to the view.
     ///
-    /// An open update dialog takes every key until it is answered. Returns the
-    /// text to put on the clipboard when the key asked for a copy.
+    /// An open dialog takes every key until it is answered. `q` asks before
+    /// stopping the daemon, and Esc only closes things. Returns the text to put
+    /// on the clipboard when the key asked for a copy.
     ///
     /// # Examples
     ///
@@ -24,6 +25,8 @@ impl TuiState {
             self.answer_update_dialog(key.code);
         } else if self.update_success.is_some() {
             self.answer_update_success(key.code);
+        } else if self.confirm_quit {
+            self.answer_quit(key.code);
         } else {
             return self.handle_view_key(key.code);
         }
@@ -55,9 +58,22 @@ impl TuiState {
         self.should_quit = true;
     }
 
+    fn answer_quit(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => self.should_quit = true,
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Enter | KeyCode::Esc => {
+                self.confirm_quit = false;
+            }
+            _ => {}
+        }
+    }
+
     fn handle_view_key(&mut self, code: KeyCode) -> Option<String> {
         match code {
-            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
+            // After a failed startup there is no daemon to keep running.
+            KeyCode::Char('q') if self.startup_error.is_some() => self.should_quit = true,
+            KeyCode::Char('q') => self.confirm_quit = true,
+            KeyCode::Esc => self.toast = None,
             KeyCode::Char('c') | KeyCode::Char('C') => return self.selected_item_text(),
             KeyCode::Tab => self.focused_pane = self.focused_pane.next(),
             KeyCode::BackTab => self.focused_pane = self.focused_pane.prev(),
