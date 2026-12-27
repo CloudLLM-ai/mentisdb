@@ -3942,11 +3942,14 @@ async fn api_branch_chain(
 
     validate_new_chain_key(&body.branch_chain_key)?;
 
-    if state.chains.contains_key(&body.branch_chain_key) {
-        return Err((
+    let taken = || {
+        (
             StatusCode::CONFLICT,
             Json(json!({"error": format!("chain '{}' already exists", body.branch_chain_key)})),
-        ));
+        )
+    };
+    if state.chains.contains_key(&body.branch_chain_key) {
+        return Err(taken());
     }
 
     let source_arc = get_or_open_chain(&state, &body.source_chain_key).await.map_err(|_| {
@@ -3971,6 +3974,12 @@ async fn api_branch_chain(
     let source_key = body.source_chain_key.clone();
     let branch_key = body.branch_chain_key.clone();
     let chain_dir = state.mentisdb_dir.clone();
+
+    let _open = lock_chain_open(&state.open_locks, &body.branch_chain_key).await;
+    // Another caller may have made it while this one waited.
+    if state.chains.contains_key(&body.branch_chain_key) {
+        return Err(taken());
+    }
 
     let (branch, genesis_id): (MentisDb, uuid::Uuid) = tokio::task::spawn_blocking(move || {
         let branch =
