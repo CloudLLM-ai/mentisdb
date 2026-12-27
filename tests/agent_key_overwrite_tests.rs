@@ -159,6 +159,7 @@ fn test_add_agent_key_never_rebinds_an_existing_id() {
 fn dashboard(dir: &Path, pin: Option<&str>) -> axum::Router {
     dashboard_impl::dashboard_router(dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.to_path_buf(),
         default_chain_key: "default".to_string(),

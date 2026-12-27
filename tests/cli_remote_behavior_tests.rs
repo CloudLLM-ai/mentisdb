@@ -60,6 +60,7 @@ async fn start(pin: Option<&str>) -> Daemon {
     let rest = serve(rest_router(config)).await;
     let state = dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(&dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "default".to_string(),

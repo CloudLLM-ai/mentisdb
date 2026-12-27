@@ -168,6 +168,7 @@
 use crate::audience::Audience;
 use crate::auth::{bearer_token_access_from_env, BearerTokenScope, BearerTokenStore};
 pub use crate::dashboard::ListenerTls;
+use crate::dashboard::{lock_chain_open, OpenLocks};
 use crate::lineage::SuccessorNote;
 use crate::migration::{MigrationBlock, MigrationManager};
 use crate::server_conn::{CappedAcceptor, CappedListener, PeerConnections};
@@ -2006,6 +2007,7 @@ pub async fn start_servers_with_migrations(
     let dashboard = if let Some(addr) = config.dashboard_addr {
         let dashboard_state = DashboardState {
             chains: service.chains.clone(),
+            open_locks: service.open_locks.clone(),
             skills: service.skills.clone(),
             mentisdb_dir: config.service.chain_dir.clone(),
             default_chain_key: config.service.default_chain_key.clone(),
@@ -2596,7 +2598,7 @@ pub struct MentisDbService {
     pub(crate) skills: Arc<RwLock<SkillRegistry>>,
     /// Per-key single-flight locks so a chain is replayed from disk by exactly
     /// one task even when many requests race to open it.
-    open_locks: Arc<DashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    open_locks: Arc<OpenLocks>,
     /// Chains with a derived-state repair task currently on the blocking pool.
     repair_inflight: Arc<DashMap<String, ()>>,
     interaction_log: Arc<InteractionLogSink>,
@@ -4567,12 +4569,7 @@ impl MentisDbService {
         chain_key: String,
         storage_adapter: Option<StorageAdapterKind>,
     ) -> Result<Arc<RwLock<MentisDb>>, Box<dyn Error + Send + Sync>> {
-        let lock = self
-            .open_locks
-            .entry(chain_key.clone())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone();
-        let _guard = lock.lock().await;
+        let _open = lock_chain_open(&self.open_locks, &chain_key).await;
         if let Some(existing) = self.chains.get(&chain_key) {
             return Ok(existing.clone());
         }
@@ -4597,10 +4594,6 @@ impl MentisDbService {
         .await;
         let opened = match opened {
             Ok(result) => result,
-            // The per-key lock entry is kept on failure or cancellation:
-            // removing it would let a new opener race a waiter that still
-            // holds the old mutex and open the chain twice. The map stays
-            // bounded because unknown keys are rejected before this point.
             Err(error) => {
                 return Err(format!("chain open task failed: {error}").into());
             }
@@ -4611,9 +4604,6 @@ impl MentisDbService {
         };
         let chain = Arc::new(RwLock::new(opened));
         self.chains.insert(chain_key.clone(), chain.clone());
-        // Waiters hold their own Arc to the lock and will find the chain in the
-        // map; dropping the map entry keeps `open_locks` from growing.
-        self.open_locks.remove(&chain_key);
         Ok(chain)
     }
 
@@ -7412,19 +7402,12 @@ impl MentisDbService {
         let branch_thought_id = request.branch_thought_id;
         let branch_chain_key = request.branch_chain_key.clone();
 
-        // Serialize creators of the same key with the open single-flight mutex.
-        let lock = self
-            .open_locks
-            .entry(branch_chain_key.clone())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone();
-        let guard = lock.lock().await;
+        // Serialize creators of the same key with the open single-flight lock.
+        let open = lock_chain_open(&self.open_locks, &branch_chain_key).await;
         let created = self
             .branch_chain_locked(&request, branch_thought_id, branch_chain_key.clone())
             .await;
-        drop(guard);
-        // Entry is only needed while creators race; keep the map bounded.
-        self.open_locks.remove(&branch_chain_key);
+        drop(open);
         let genesis_id = created?;
         self.log_branch_chain(&request);
         Ok(BranchChainResponse {

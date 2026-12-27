@@ -69,6 +69,7 @@ fn dashboard(
     let sessions = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     let router = dashboard_impl::dashboard_router(dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.to_path_buf(),
         default_chain_key: "default".to_string(),

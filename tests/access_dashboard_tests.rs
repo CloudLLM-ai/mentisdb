@@ -36,6 +36,7 @@ mod dashboard_impl;
 fn router(dir: &PathBuf) -> axum::Router {
     dashboard_impl::dashboard_router(dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "default".to_string(),

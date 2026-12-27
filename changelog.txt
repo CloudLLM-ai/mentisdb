@@ -1,3 +1,11 @@
+UNRELEASED
+  - fix(dashboard): the web dashboard opens, creates and reloads a chain under the same
+    per-chain lock as REST and MCP. A dashboard request and another request reaching a chain
+    that was not yet loaded could each open it, leaving two live handles on one chain file:
+    appends through the one that was replaced were missing from the live chain, and two writers
+    on one file could break its hash chain. A failed branch also keeps the lock while others
+    wait for it (`tests/dashboard_open_lock_tests.rs`).
+
 0.14.0.63 DEC/26/2026
   - fix(security): a bearer token limited to some chains stays in them whatever the shape of the
     request. A caller holding such a token could reach chains outside its scope, up to changing

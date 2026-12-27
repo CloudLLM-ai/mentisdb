@@ -85,6 +85,7 @@ pub async fn send(app: &axum::Router, request: Request<Body>) -> (StatusCode, Va
 pub fn state(dir: &Path, pin: Option<&str>) -> DashboardState {
     DashboardState {
         chains: Arc::new(DashMap::<String, Arc<RwLock<MentisDb>>>::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.to_path_buf(),
         default_chain_key: "source".to_string(),

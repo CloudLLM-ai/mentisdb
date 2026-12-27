@@ -47,6 +47,7 @@ fn dashboard_router_with_chains(
 ) -> axum::Router {
     dashboard_impl::dashboard_router(dashboard_impl::DashboardState {
         chains,
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "source".to_string(),
@@ -1180,6 +1181,7 @@ async fn deleting_a_cached_chain_does_not_reregister_it_on_last_drop() {
 
     let state = dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(&dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "source".to_string(),
@@ -1241,6 +1243,7 @@ async fn dashboard_skips_deleted_cached_chains_after_external_removal() {
     ));
     let state = dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(&dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "source".to_string(),
@@ -1757,6 +1760,7 @@ async fn dashboard_reuses_cached_chain_without_reopen() {
     let live = Arc::new(RwLock::new(live));
     let state = dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(&dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "source".to_string(),
@@ -2063,6 +2067,7 @@ fn signed_in_router(dir: &PathBuf) -> axum::Router {
 fn dashboard_router_with_pin(dir: &PathBuf, pin: &str) -> axum::Router {
     dashboard_impl::dashboard_router(dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.clone(),
         default_chain_key: "source".to_string(),

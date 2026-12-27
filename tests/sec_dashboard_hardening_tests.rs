@@ -44,6 +44,7 @@ fn fresh_dir(tag: &str) -> PathBuf {
 fn router(dir: &Path) -> axum::Router {
     dashboard_impl::dashboard_router(dashboard_impl::DashboardState {
         chains: Arc::new(DashMap::<String, Arc<RwLock<MentisDb>>>::new()),
+        open_locks: Default::default(),
         skills: Arc::new(RwLock::new(SkillRegistry::open(dir).unwrap())),
         mentisdb_dir: dir.to_path_buf(),
         default_chain_key: "source".to_string(),
