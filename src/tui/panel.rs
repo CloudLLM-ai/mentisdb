@@ -3,9 +3,9 @@
 use super::chains::draw_chains;
 use super::header::panel;
 use super::lists::{Column, LogFilter, Tab};
+use super::logger::without_stamp;
 use super::text::{fit, one_line, plain, wrap};
 use super::{wall_time, FocusedPane, Hit, TuiState};
-use chrono::NaiveDateTime;
 use log::Level;
 use ratatui::{
     layout::Rect,
@@ -40,16 +40,6 @@ pub(super) fn put(frame: &mut Frame, area: Rect, x: u16, y: u16, width: u16, lin
         height: 1,
     };
     frame.render_widget(line, cell.intersection(area));
-}
-
-/// `message` without a `[date time]` of its own at the start: the line shows
-/// when it was logged.
-fn without_stamp(message: &str) -> &str {
-    message
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once("] "))
-        .filter(|(stamp, _)| NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S").is_ok())
-        .map_or(message, |(_, rest)| rest)
 }
 
 pub(super) fn draw_panel(frame: &mut Frame, state: &mut TuiState, area: Rect) {

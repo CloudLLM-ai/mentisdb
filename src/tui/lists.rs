@@ -1,6 +1,7 @@
 //! The rows of the main panel's tabs: which are shown, in what order, and
 //! which one is selected.
 
+use super::logger::without_stamp;
 use super::{wall_time, LogLine, TuiState};
 use log::Level;
 use ratatui::widgets::TableState;
@@ -211,7 +212,14 @@ impl TuiState {
             LogFilter::Warnings => line.level <= Level::Warn,
             LogFilter::Errors => line.level == Level::Error,
         };
-        loud && (query.is_empty() || line.to_string().to_lowercase().contains(query))
+        loud && (query.is_empty() || self.log_text(line).to_lowercase().contains(query))
+    }
+
+    /// A log line as it is searched and copied: on the view's clock, without a
+    /// date of its own.
+    fn log_text(&self, line: &LogLine) -> String {
+        let time = wall_time(self.utc_offset, line.at).time();
+        line.with_time(time, without_stamp(&line.message))
     }
 
     /// The items of `tab` that are shown, in the order shown: log lines newest
@@ -390,10 +398,7 @@ impl TuiState {
             Tab::Chains => self.chains[item].key.clone(),
             Tab::Agents => self.agents[item].id.clone(),
             Tab::Skills => self.skills[item].name.clone(),
-            Tab::Logs => {
-                let line = &self.log_lines[item];
-                line.with_time(wall_time(self.utc_offset, line.at).time())
-            }
+            Tab::Logs => self.log_text(&self.log_lines[item]),
         })
     }
 }

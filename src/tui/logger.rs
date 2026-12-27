@@ -1,6 +1,6 @@
 //! The logger that feeds the log pane.
 
-use chrono::{DateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 use log::{Level, Record};
 use std::fmt;
 use std::sync::mpsc;
@@ -45,8 +45,9 @@ impl LogLine {
 }
 
 impl LogLine {
-    /// The line with `time` as its time of day, then level, module, message.
-    pub(super) fn with_time(&self, time: NaiveTime) -> String {
+    /// `message` as this line's, after `time` as its time of day, the level
+    /// and the module.
+    pub(super) fn with_time(&self, time: NaiveTime, message: &str) -> String {
         let level = match self.level {
             Level::Error => "ERR",
             Level::Warn => "WRN",
@@ -56,16 +57,26 @@ impl LogLine {
         };
         let time = time.format("%H:%M:%S");
         match self.target.as_str() {
-            "" => format!("{time} [{level}] {}", self.message),
-            target => format!("{time} [{level}] {target}: {}", self.message),
+            "" => format!("{time} [{level}] {message}"),
+            target => format!("{time} [{level}] {target}: {message}"),
         }
     }
+}
+
+/// `message` without a `[date time]` of its own at the start: the line shows
+/// when it was logged.
+pub(super) fn without_stamp(message: &str) -> &str {
+    message
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+        .filter(|(stamp, _)| NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S").is_ok())
+        .map_or(message, |(_, rest)| rest)
 }
 
 /// The line with its time of day in UTC.
 impl fmt::Display for LogLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.with_time(self.at.time()))
+        f.write_str(&self.with_time(self.at.time(), &self.message))
     }
 }
 
