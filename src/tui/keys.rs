@@ -34,6 +34,8 @@ impl TuiState {
             self.answer_update_success(key.code);
         } else if self.confirm_quit {
             self.answer_quit(key.code);
+        } else if self.help {
+            self.help = false;
         } else if !(self.typing && self.type_search(key)) {
             return self.handle_view_key(key.code);
         }
@@ -137,6 +139,7 @@ impl TuiState {
             KeyCode::Home => self.go_to_end(false),
             KeyCode::End => self.go_to_end(true),
             KeyCode::Enter if self.focused_pane == FocusedPane::Main => self.request_thoughts(),
+            KeyCode::Char('?') if self.started && !self.dialog_open() => self.help = true,
             KeyCode::Char('/') => {
                 self.focused_pane = FocusedPane::Main;
                 self.typing = true;
