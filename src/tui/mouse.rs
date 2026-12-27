@@ -1,7 +1,8 @@
 //! What a click and the wheel do to the terminal view.
 
+use super::lists::{move_selection, Tab};
 use super::{FocusedPane, Hit, TuiState};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 
 impl TuiState {
@@ -50,47 +51,39 @@ impl TuiState {
             Some(Hit::Key(code)) => {
                 return self.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
             }
-            None => self.click_main_panel(at),
+            Some(Hit::Tab(i)) => {
+                self.focused_pane = FocusedPane::Main;
+                self.open_tab(i);
+            }
+            Some(Hit::Heading(column)) => {
+                self.focused_pane = FocusedPane::Main;
+                self.sort_by(column);
+            }
+            Some(Hit::Row(row)) => {
+                self.focused_pane = FocusedPane::Main;
+                if let Some(tab) = Tab::of(self.tab_index) {
+                    self.selection_mut(tab).select(Some(row));
+                }
+            }
+            None if self.main_area.contains(at) => self.focused_pane = FocusedPane::Main,
+            None => {}
         }
         None
     }
 
-    fn click_main_panel(&mut self, at: Position) {
-        if self.last_logs_area.contains(at) {
-            self.focused_pane = FocusedPane::Logs;
-        } else if self.last_tables_area.contains(at) {
-            self.focused_pane = FocusedPane::Tables;
-            if self.last_tabs_area.contains(at) {
-                if let Some(tab) = tab_at(&self.tab_titles, self.last_tabs_area, at.x) {
-                    self.tab_index = tab;
-                }
-            }
-        }
-    }
-
-    /// Scrolls whatever is under the wheel.
+    /// Moves the selection of whatever is under the wheel by one row, without
+    /// taking the focus there.
     pub fn wheel(&mut self, at: Position, down: bool) {
-        let code = if down { KeyCode::Down } else { KeyCode::Up };
-        let pane = if self.last_logs_area.contains(at) {
-            FocusedPane::Logs
-        } else if self.last_tables_area.contains(at) {
-            FocusedPane::Tables
-        } else if self
-            .hits
-            .iter()
-            .any(|(area, hit)| area.contains(at) && matches!(hit, Hit::EnvRow(_)))
-        {
-            FocusedPane::Env
-        } else {
-            return;
-        };
         if self.dialog_open() {
             return;
         }
-        // The wheel moves what it is over without taking the focus there.
-        let focus = std::mem::replace(&mut self.focused_pane, pane);
-        self.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
-        self.focused_pane = focus;
+        let over_env =
+            |(area, hit): &(Rect, Hit)| area.contains(at) && matches!(hit, Hit::EnvRow(_));
+        if self.main_area.contains(at) {
+            self.move_rows(1, down);
+        } else if self.hits.iter().any(over_env) {
+            move_selection(&mut self.env_table_state, self.env.len(), 1, down);
+        }
     }
 
     pub(super) fn dialog_open(&self) -> bool {
@@ -99,17 +92,4 @@ impl TuiState {
             || self.update_success.is_some()
             || self.startup_error.is_some()
     }
-}
-
-/// The tab whose title covers column `x` of the tab bar.
-fn tab_at(titles: &[&str], tabs: Rect, x: u16) -> Option<usize> {
-    let mut left = tabs.x + 1;
-    for (i, title) in titles.iter().enumerate() {
-        let width = title.len() as u16 + 2;
-        if x >= left && x < left + width {
-            return Some(i);
-        }
-        left += width + 1;
-    }
-    None
 }
