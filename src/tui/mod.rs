@@ -6,8 +6,10 @@
 
 #![allow(missing_docs)]
 
+mod keys;
+
 use crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, MouseEventKind,
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind, MouseEventKind,
 };
 use log::{Level, Record};
 use ratatui::{
@@ -471,7 +473,20 @@ const DB_PART: &str = "\
  ██████╔╝██████╔╝
  ╚═════╝ ╚═════╝ ";
 
-fn ui(frame: &mut Frame, state: &mut TuiState) {
+/// Draws the whole view into `frame`.
+///
+/// # Examples
+///
+/// ```
+/// use mentisdb::tui::{draw, TuiState};
+/// use ratatui::{backend::TestBackend, Terminal};
+///
+/// let mut state = TuiState::new("1.0.0");
+/// let mut terminal = Terminal::new(TestBackend::new(120, 40))?;
+/// terminal.draw(|frame| draw(frame, &mut state))?;
+/// # Ok::<(), std::convert::Infallible>(())
+/// ```
+pub fn draw(frame: &mut Frame, state: &mut TuiState) {
     let full_area = frame.area();
 
     let main_layout = Layout::default()
@@ -1403,7 +1418,7 @@ pub fn run_tui(
         let text_out = &mut extracted_text;
         terminal.draw(|frame| {
             let mut s = state.lock().unwrap();
-            ui(frame, &mut s);
+            draw(frame, &mut s);
             drop(s);
             // Extract text while we still own the live buffer.
             if let Some((start, end)) = extract_req {
@@ -1424,101 +1439,14 @@ pub fn run_tui(
         if event::poll(Duration::from_millis(100))? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    let mut s = state.lock().unwrap();
-                    if s.update_dialog.is_some() {
-                        match key.code {
-                            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                                if let Some(tx) = s.update_response_tx.take() {
-                                    let _ = tx.send(true);
-                                }
-                                s.update_dialog = None;
-                            }
-                            KeyCode::Char('n')
-                            | KeyCode::Char('N')
-                            | KeyCode::Enter
-                            | KeyCode::Esc => {
-                                if let Some(tx) = s.update_response_tx.take() {
-                                    let _ = tx.send(false);
-                                }
-                                s.update_dialog = None;
-                            }
-                            _ => {}
+                    let copy = state.lock().unwrap().handle_key(key);
+                    if let Some(text) = copy {
+                        if let Some(ref mut cb) = clipboard {
+                            let _ = cb.set_text(&text);
                         }
-                    } else if s.update_success.is_some() {
-                        match key.code {
-                            KeyCode::Char('r') | KeyCode::Char('R') => {
-                                if let Some(tx) = s.update_success_tx.take() {
-                                    let _ = tx.send(true);
-                                }
-                                s.update_success = None;
-                                s.should_quit = true;
-                            }
-                            KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => {
-                                if let Some(tx) = s.update_success_tx.take() {
-                                    let _ = tx.send(false);
-                                }
-                                s.update_success = None;
-                                s.should_quit = true;
-                            }
-                            _ => {}
-                        }
-                    } else {
-                        match key.code {
-                            KeyCode::Char('q') | KeyCode::Esc => s.should_quit = true,
-                            KeyCode::Char('c') | KeyCode::Char('C') => {
-                                if let Some(text) = s.selected_item_text() {
-                                    drop(s);
-                                    if let Some(ref mut cb) = clipboard {
-                                        let _ = cb.set_text(&text);
-                                    }
-                                    write_osc52(&text);
-                                    state.lock().unwrap().toast = Some((
-                                        "Text copied to clipboard!".to_string(),
-                                        Instant::now(),
-                                    ));
-                                }
-                            }
-                            KeyCode::Tab => s.focused_pane = s.focused_pane.next(),
-                            KeyCode::BackTab => s.focused_pane = s.focused_pane.prev(),
-                            KeyCode::Up => match s.focused_pane {
-                                FocusedPane::TopLeft => s.scroll_left_up(),
-                                FocusedPane::TopRight => s.scroll_right_up(),
-                                FocusedPane::Logs => s.scroll_logs_up(),
-                                FocusedPane::Prime => {}
-                                FocusedPane::Tables => match s.tab_index {
-                                    0 => s.select_chain_prev(),
-                                    1 => s.select_agent_prev(),
-                                    2 => s.select_skill_prev(),
-                                    _ => {}
-                                },
-                            },
-                            KeyCode::Down => match s.focused_pane {
-                                FocusedPane::TopLeft => s.scroll_left_down(),
-                                FocusedPane::TopRight => s.scroll_right_down(),
-                                FocusedPane::Logs => s.scroll_logs_down(),
-                                FocusedPane::Prime => {}
-                                FocusedPane::Tables => match s.tab_index {
-                                    0 => s.select_chain_next(),
-                                    1 => s.select_agent_next(),
-                                    2 => s.select_skill_next(),
-                                    _ => {}
-                                },
-                            },
-                            KeyCode::Left if s.focused_pane == FocusedPane::Tables => {
-                                let len = s.tab_titles.len();
-                                s.tab_index = if s.tab_index == 0 {
-                                    len - 1
-                                } else {
-                                    s.tab_index - 1
-                                };
-                            }
-                            KeyCode::Right if s.focused_pane == FocusedPane::Tables => {
-                                s.tab_index = (s.tab_index + 1) % s.tab_titles.len();
-                            }
-                            KeyCode::PageUp => s.scroll_right_up(),
-                            KeyCode::PageDown => s.scroll_right_down(),
-                            _ => {}
-                        }
+                        write_osc52(&text);
+                        state.lock().unwrap().toast =
+                            Some(("Text copied to clipboard!".to_string(), Instant::now()));
                     }
                 }
 
@@ -1581,12 +1509,7 @@ pub fn run_tui(
                         MouseEventKind::ScrollUp => {
                             let mut s = state.lock().unwrap();
                             if s.last_tables_area.contains(pos) {
-                                match s.tab_index {
-                                    0 => s.select_chain_prev(),
-                                    1 => s.select_agent_prev(),
-                                    2 => s.select_skill_prev(),
-                                    _ => {}
-                                }
+                                s.select_row_prev();
                             } else if s.last_logs_area.contains(pos) {
                                 s.scroll_logs_up();
                             } else if s.last_top_right_area.contains(pos) {
@@ -1598,12 +1521,7 @@ pub fn run_tui(
                         MouseEventKind::ScrollDown => {
                             let mut s = state.lock().unwrap();
                             if s.last_tables_area.contains(pos) {
-                                match s.tab_index {
-                                    0 => s.select_chain_next(),
-                                    1 => s.select_agent_next(),
-                                    2 => s.select_skill_next(),
-                                    _ => {}
-                                }
+                                s.select_row_next();
                             } else if s.last_logs_area.contains(pos) {
                                 s.scroll_logs_down();
                             } else if s.last_top_right_area.contains(pos) {
