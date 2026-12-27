@@ -107,18 +107,20 @@ fn draw_tabs(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     }
 
     let searching = state.typing || !state.query.is_empty();
-    let (note, style) = if searching {
+    let (notes, style) = if searching {
         let cursor = if state.typing { "▏" } else { "" };
         (
-            format!(" / {}{cursor} ", plain(&state.query)),
+            vec![format!(" / {}{cursor} ", plain(&state.query))],
             Style::new().fg(Color::Yellow),
         )
     } else {
-        (" ←→ switch tab ".to_string(), dim())
+        let notes = [" ? help  ←→ switch tab ", " ? help "];
+        (notes.map(String::from).to_vec(), dim())
     };
     let room = right.saturating_sub(x + 1);
-    let width = Line::raw(note.as_str()).width() as u16;
-    if width <= room {
+    let columns = |note: &String| Line::raw(note.as_str()).width() as u16;
+    if let Some(note) = notes.into_iter().find(|note| columns(note) <= room) {
+        let width = columns(&note);
         put(
             frame,
             area,

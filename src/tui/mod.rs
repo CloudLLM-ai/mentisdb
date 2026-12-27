@@ -31,8 +31,8 @@ use crossterm::event::KeyCode;
 use lists::{LogFilter, Sort, Tab};
 use log::Level;
 use overlays::{
-    render_crash_overlay, render_quit_overlay, render_startup_overlay, render_toast,
-    render_update_dialog_overlay, render_update_success_overlay,
+    render_crash_overlay, render_help_overlay, render_quit_overlay, render_startup_overlay,
+    render_toast, render_update_dialog_overlay, render_update_success_overlay,
 };
 use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
@@ -198,6 +198,8 @@ pub struct TuiState {
     pub should_quit: bool,
     /// Set while the view asks whether to stop the daemon.
     confirm_quit: bool,
+    /// The list of keys is open.
+    help: bool,
     /// When Some, a modal update dialog is shown. Contains
     /// (current_version, latest_display, release_url).
     pub update_dialog: Option<(String, String, String)>,
@@ -266,6 +268,7 @@ impl TuiState {
             focused_pane: FocusedPane::Main,
             should_quit: false,
             confirm_quit: false,
+            help: false,
             update_dialog: None,
             update_response_tx: None,
             update_success: None,
@@ -510,6 +513,8 @@ pub fn draw(frame: &mut Frame, state: &mut TuiState) {
         render_update_dialog_overlay(frame, state, full_area);
     } else if !state.started {
         render_startup_overlay(frame, state, full_area);
+    } else if state.help && !state.confirm_quit {
+        render_help_overlay(frame, full_area);
     }
     let dialog_open = state.update_dialog.is_some() || state.update_success.is_some();
     if state.confirm_quit && !dialog_open {

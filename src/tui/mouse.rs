@@ -9,7 +9,8 @@ impl TuiState {
     /// Applies one click, at a cell of the view as last drawn. Returns the
     /// text to put on the clipboard when the click asked for a copy.
     ///
-    /// A click does nothing while the view is starting or a dialog is open.
+    /// A click closes the list of keys, and does nothing while the view is
+    /// starting or a dialog is open.
     ///
     /// # Examples
     ///
@@ -21,6 +22,10 @@ impl TuiState {
     /// assert_eq!(state.click(Position::new(0, 0)), None);
     /// ```
     pub fn click(&mut self, at: Position) -> Option<String> {
+        if self.help {
+            self.help = false;
+            return None;
+        }
         if !self.started || self.dialog_open() {
             return None;
         }
@@ -92,6 +97,7 @@ impl TuiState {
 
     pub(super) fn dialog_open(&self) -> bool {
         self.confirm_quit
+            || self.help
             || self.update_dialog.is_some()
             || self.update_success.is_some()
             || self.startup_error.is_some()

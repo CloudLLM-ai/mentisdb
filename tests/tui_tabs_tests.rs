@@ -338,3 +338,36 @@ fn a_log_line_drops_its_own_date() {
     assert!(shown.contains("[not a date] stays"), "{shown}");
     assert!(!shown.contains("2026-01-02"), "{shown}");
 }
+
+/// `?` lists the keys, and the next key or click closes the list and does
+/// nothing else.
+#[test]
+fn the_list_of_keys_closes_on_any_key_or_click() {
+    let mut state = started();
+    let press = |state: &mut TuiState, code| {
+        state.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    };
+    let shown = |state: &mut TuiState| rows(state, 80, 24).join("\n");
+    assert!(shown(&mut state).contains("? help"));
+
+    press(&mut state, KeyCode::Char('?'));
+    let open = shown(&mut state);
+    for text in ["Keys", "switch tab", "stop the server, asks first"] {
+        assert!(open.contains(text), "{text} in\n{open}");
+    }
+    press(&mut state, KeyCode::Char('q'));
+    assert!(!shown(&mut state).contains("Stop mentisdb?"));
+    assert!(!state.should_quit);
+    assert!(!shown(&mut state).contains("asks first"));
+
+    press(&mut state, KeyCode::Char('?'));
+    shown(&mut state);
+    assert_eq!(state.click(Position::new(2, 12)), None);
+    assert!(!shown(&mut state).contains("asks first"));
+    assert_eq!(state.tab_index, 0);
+
+    press(&mut state, KeyCode::Char('/'));
+    press(&mut state, KeyCode::Char('?'));
+    let searching = shown(&mut state);
+    assert!(searching.contains("/ ?") && !searching.contains("asks first"));
+}

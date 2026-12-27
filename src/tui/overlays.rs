@@ -205,6 +205,57 @@ pub(super) fn render_quit_overlay(frame: &mut Frame, full_area: Rect) {
     );
 }
 
+/// The keys the view takes, and what each does.
+const KEYS: [(&str, &str); 14] = [
+    ("← →", "switch tab"),
+    ("↑ ↓", "move one row"),
+    ("PgUp, PgDn", "move one page"),
+    ("Home, End", "first or last row"),
+    ("Tab", "next panel"),
+    ("Enter", "read a chain's thoughts"),
+    ("/", "search this tab"),
+    ("s, S", "sort by next column, reverse"),
+    ("l", "log level"),
+    ("c", "copy what is selected"),
+    ("a", "copy the agent prompt"),
+    ("e", "show the environment"),
+    ("Esc", "close or clear, never stops"),
+    ("q", "stop the server, asks first"),
+];
+
+pub(super) fn render_help_overlay(frame: &mut Frame, full_area: Rect) {
+    let lines: Vec<Line> = KEYS
+        .iter()
+        .map(|(key, does)| {
+            Line::from(vec![
+                Span::styled(
+                    format!("  {key:<14}"),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(*does),
+            ])
+        })
+        .collect();
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .border_style(Style::default().fg(Color::Yellow))
+        .title(" Keys ");
+
+    let box_width = 48u16.min(full_area.width);
+    let box_height = (lines.len() as u16 + 2).min(full_area.height);
+    let popup = Rect {
+        x: full_area.width.saturating_sub(box_width) / 2,
+        y: full_area.height.saturating_sub(box_height) / 2,
+        width: box_width,
+        height: box_height,
+    };
+    let inner = block.inner(popup);
+    frame.render_widget(Clear, popup);
+    frame.render_widget(block, popup);
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
 /// The copy notice, on the last line of `over`.
 pub(super) fn render_toast(frame: &mut Frame, msg: &str, over: Rect) {
     if over.height == 0 {
