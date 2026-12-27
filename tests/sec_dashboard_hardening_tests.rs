@@ -51,7 +51,7 @@ fn router(dir: &Path) -> axum::Router {
         dashboard_pin: None,
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     })
 }

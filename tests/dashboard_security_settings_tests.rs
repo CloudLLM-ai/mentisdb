@@ -76,7 +76,7 @@ fn dashboard(
         dashboard_pin: pin.map(str::to_string),
         sessions: sessions.clone(),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     });
     (router, sessions)

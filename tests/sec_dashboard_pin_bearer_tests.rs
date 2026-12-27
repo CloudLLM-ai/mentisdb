@@ -48,7 +48,7 @@ fn router() -> (axum::Router, std::path::PathBuf) {
         dashboard_pin: Some(PIN.to_string()),
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     });
     (app, dir)

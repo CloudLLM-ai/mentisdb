@@ -92,7 +92,7 @@ pub fn state(dir: &Path, pin: Option<&str>) -> DashboardState {
         dashboard_pin: pin.map(str::to_string),
         sessions: Arc::new(Mutex::new(HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     }
 }

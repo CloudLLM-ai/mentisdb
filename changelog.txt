@@ -1,4 +1,10 @@
 UNRELEASED
+  - fix: every live chain is set up the same way, whoever opens it. A chain the web dashboard
+    opened, reloaded or created delivered no webhooks and skipped deduplication, and so did a
+    branch made from the dashboard, REST or MCP, which also took neither the auto flush setting
+    nor its managed vector sidecars. The dashboard's auto flush setting now reaches chains that
+    REST and MCP open (`tests/dashboard_live_settings_tests.rs`,
+    `tests/rest_branch_settings_tests.rs`).
   - fix(dashboard): the web dashboard opens, creates, reloads and branches a chain under the same
     per-chain lock as REST and MCP. A dashboard request and another request reaching a chain
     that was not yet loaded could each open it, leaving two live handles on one chain file:

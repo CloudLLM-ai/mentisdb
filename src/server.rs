@@ -168,7 +168,7 @@
 use crate::audience::Audience;
 use crate::auth::{bearer_token_access_from_env, BearerTokenScope, BearerTokenStore};
 pub use crate::dashboard::ListenerTls;
-use crate::dashboard::{lock_chain_open, OpenLocks};
+use crate::dashboard::{lock_chain_open, ChainSettings, OpenLocks};
 use crate::lineage::SuccessorNote;
 use crate::migration::{MigrationBlock, MigrationManager};
 use crate::server_conn::{CappedAcceptor, CappedListener, PeerConnections};
@@ -2014,7 +2014,7 @@ pub async fn start_servers_with_migrations(
             dashboard_pin: config.dashboard_pin.clone(),
             sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             default_storage_adapter: config.service.default_storage_adapter,
-            auto_flush: Arc::new(AtomicBool::new(config.service.auto_flush)),
+            chain_settings: service.chain_settings.clone(),
             bearer_token_access: config.service.bearer_token_access.clone(),
             #[cfg(not(test))]
             tui_state,
@@ -2599,6 +2599,8 @@ pub struct MentisDbService {
     /// Per-key single-flight locks so a chain is replayed from disk by exactly
     /// one task even when many requests race to open it.
     open_locks: Arc<OpenLocks>,
+    /// How a chain handle is set up before it goes into `chains`.
+    chain_settings: ChainSettings,
     /// Chains with a derived-state repair task currently on the blocking pool.
     repair_inflight: Arc<DashMap<String, ()>>,
     interaction_log: Arc<InteractionLogSink>,
@@ -4231,7 +4233,14 @@ impl MentisDbService {
         let body_budget =
             crate::server_body::BodyBudget::new(inflight, body_cap.saturating_mul(2).min(inflight));
         let connections = PeerConnections::new(config.connection_cap);
+        let chain_settings = ChainSettings {
+            auto_flush: Arc::new(AtomicBool::new(config.auto_flush)),
+            dedup_threshold: config.dedup_threshold,
+            dedup_scan_window: config.dedup_scan_window,
+            webhooks: Some(webhook_manager.clone()),
+        };
         Ok(Self {
+            chain_settings,
             body_budget,
             connections,
             skills: Arc::new(RwLock::new(skills)),
@@ -4575,19 +4584,12 @@ impl MentisDbService {
         }
         let storage_kind = storage_adapter.unwrap_or(self.config.default_storage_adapter);
         let chain_dir = self.config.chain_dir.clone();
-        let auto_flush = self.config.auto_flush;
-        let dedup_threshold = self.config.dedup_threshold;
-        let dedup_scan_window = self.config.dedup_scan_window;
-        let webhook_manager = self.webhook_manager.clone();
+        let settings = self.chain_settings.clone();
         let key_for_open = chain_key.clone();
         let opened = tokio::task::spawn_blocking(move || {
             MentisDb::open_with_key_and_storage_kind(&chain_dir, &key_for_open, storage_kind)
                 .and_then(|mut db| {
-                    db.set_auto_flush(auto_flush)?;
-                    db.with_dedup_threshold(dedup_threshold);
-                    db.with_dedup_scan_window(dedup_scan_window);
-                    db.with_webhook_manager(webhook_manager);
-                    db.apply_persisted_managed_vector_sidecars()?;
+                    settings.apply(&mut db)?;
                     Ok(db)
                 })
         })
@@ -7456,8 +7458,13 @@ impl MentisDbService {
                 ),
             )));
         }
+        let settings = self.chain_settings.clone();
         let branch = tokio::task::spawn_blocking(move || {
-            source.branch_into(branch_thought_id, &branch_chain_key)
+            let mut branch = source.branch_into(branch_thought_id, &branch_chain_key)?;
+            // Writers on the source do not wait for the branch to be set up.
+            drop(source);
+            settings.apply(&mut branch)?;
+            Ok::<_, io::Error>(branch)
         })
         .await
         .map_err(|e| {
