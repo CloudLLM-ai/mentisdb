@@ -1,21 +1,16 @@
 //! The event loop: keys, the mouse and the clipboard of a real terminal.
 
-use super::{draw, FocusedPane, LogLine, TuiState};
+use super::{draw, LogLine, TuiState};
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind, MouseEventKind,
 };
-use ratatui::{
-    backend::CrosstermBackend,
-    buffer::Buffer,
-    layout::{Position, Rect},
-    Terminal,
-};
+use ratatui::{backend::CrosstermBackend, buffer::Buffer, layout::Position, Terminal};
 use std::io;
 use std::io::IsTerminal;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Restores the terminal on drop. This ensures the terminal is cleaned up even when an error propagates
 /// through `?` before reaching explicit cleanup code.
@@ -122,28 +117,13 @@ pub fn run_tui(
             }
         })?;
 
-        // If we extracted text this frame, copy it to clipboard and show toast.
-        if let Some(text) = extracted_text.take() {
-            if let Some(ref mut cb) = clipboard {
-                let _ = cb.set_text(&text);
-            }
-            write_osc52(&text);
-            state.lock().unwrap().toast =
-                Some(("Text copied to clipboard!".to_string(), Instant::now()));
-        }
+        // Text dragged over is read from the frame just drawn.
+        let mut copy = extracted_text.take();
 
         if event::poll(Duration::from_millis(100))? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    let copy = state.lock().unwrap().handle_key(key);
-                    if let Some(text) = copy {
-                        if let Some(ref mut cb) = clipboard {
-                            let _ = cb.set_text(&text);
-                        }
-                        write_osc52(&text);
-                        state.lock().unwrap().toast =
-                            Some(("Text copied to clipboard!".to_string(), Instant::now()));
-                    }
+                    copy = state.lock().unwrap().handle_key(key).or(copy);
                 }
 
                 Event::Mouse(mouse) => {
@@ -152,86 +132,47 @@ pub fn run_tui(
                         y: mouse.row,
                     };
                     match mouse.kind {
-                        // ── Mouse button down: start drag, update focus ──────────
+                        // A drag selects text; a press and release in one
+                        // cell is a click.
                         MouseEventKind::Down(_) => {
                             drag_start = Some(pos);
                             let mut s = state.lock().unwrap();
                             s.drag_start = Some(pos);
                             s.drag_current = Some(pos);
-                            if s.last_top_left_area.contains(pos) {
-                                s.focused_pane = FocusedPane::TopLeft;
-                            } else if s.last_top_right_area.contains(pos) {
-                                s.focused_pane = FocusedPane::TopRight;
-                            } else if s.last_prime_area.contains(pos) {
-                                s.focused_pane = FocusedPane::Prime;
-                            } else if s.last_logs_area.contains(pos) {
-                                s.focused_pane = FocusedPane::Logs;
-                            } else if s.last_tables_area.contains(pos)
-                                || s.last_tabs_area.contains(pos)
-                            {
-                                s.focused_pane = FocusedPane::Tables;
-                                if s.last_tabs_area.contains(pos) {
-                                    if let Some(idx) =
-                                        tab_index_from_click(&s.tab_titles, s.last_tabs_area, pos.x)
-                                    {
-                                        s.tab_index = idx;
-                                    }
-                                }
-                            }
                         }
-
-                        // ── Drag: update selection rectangle for highlight ────────
                         MouseEventKind::Drag(_) => {
                             let mut s = state.lock().unwrap();
                             s.drag_current = Some(pos);
                         }
-
-                        // ── Mouse up: schedule text extraction ──────────────────
                         MouseEventKind::Up(_) => {
                             let mut s = state.lock().unwrap();
                             s.drag_start = None;
                             s.drag_current = None;
-                            drop(s);
-                            if let Some(start) = drag_start.take() {
-                                if start.y != pos.y || start.x != pos.x {
-                                    // Queue extraction for the next draw() closure,
-                                    // where frame.buffer_mut() is the live buffer.
+                            match drag_start.take() {
+                                Some(start) if start != pos => {
+                                    // Read from the buffer of the next draw.
                                     pending_extract = Some((start, pos));
                                 }
+                                Some(_) => copy = s.click(pos),
+                                None => {}
                             }
                         }
-
-                        // ── Scroll ───────────────────────────────────────────────
-                        MouseEventKind::ScrollUp => {
-                            let mut s = state.lock().unwrap();
-                            if s.last_tables_area.contains(pos) {
-                                s.select_row_prev();
-                            } else if s.last_logs_area.contains(pos) {
-                                s.scroll_logs_up();
-                            } else if s.last_top_right_area.contains(pos) {
-                                s.scroll_right_up();
-                            } else if s.last_top_left_area.contains(pos) {
-                                s.scroll_left_up();
-                            }
-                        }
-                        MouseEventKind::ScrollDown => {
-                            let mut s = state.lock().unwrap();
-                            if s.last_tables_area.contains(pos) {
-                                s.select_row_next();
-                            } else if s.last_logs_area.contains(pos) {
-                                s.scroll_logs_down();
-                            } else if s.last_top_right_area.contains(pos) {
-                                s.scroll_right_down();
-                            } else if s.last_top_left_area.contains(pos) {
-                                s.scroll_left_down();
-                            }
-                        }
+                        MouseEventKind::ScrollUp => state.lock().unwrap().wheel(pos, false),
+                        MouseEventKind::ScrollDown => state.lock().unwrap().wheel(pos, true),
                         _ => {}
                     }
                 }
 
                 _ => {}
             }
+        }
+
+        if let Some(text) = copy {
+            if let Some(ref mut cb) = clipboard {
+                let _ = cb.set_text(&text);
+            }
+            write_osc52(&text);
+            state.lock().unwrap().note_copy(&text);
         }
 
         if state.lock().unwrap().should_quit {
@@ -310,19 +251,6 @@ fn extract_from_buffer(buffer: &Buffer, start: Position, end: Position) -> Optio
     } else {
         Some(lines.join("\n"))
     }
-}
-
-/// Determines which tab index was clicked based on x position within the tab bar.
-fn tab_index_from_click(titles: &[&str], tabs_area: Rect, click_x: u16) -> Option<usize> {
-    let mut x = tabs_area.x + 1; // 1-char left border
-    for (i, title) in titles.iter().enumerate() {
-        let tab_width = title.len() as u16 + 2; // " {title} "
-        if click_x >= x && click_x < x + tab_width {
-            return Some(i);
-        }
-        x += tab_width + 1; // +1 for "|" divider
-    }
-    None
 }
 
 #[cfg(test)]

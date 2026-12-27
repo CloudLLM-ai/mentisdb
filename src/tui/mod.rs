@@ -1,16 +1,21 @@
 //! Terminal user interface for mentisdb.
 //!
-//! Provides a live three-pane TUI with scrollable tables for chains, agents,
-//! and skills, plus an event log and agent primer. Uses the standard 8-color
-//! ANSI palette so colors adapt to dark and light terminal backgrounds.
+//! A banner, a row of figures, a main panel with the chains, agents, skills and
+//! log, boxes with the agent prompt, the endpoints and the data folder, and a
+//! line of key hints. Only the terminal's own palette colours are used, so the
+//! view reads on dark and light backgrounds.
 
 #![allow(missing_docs)]
 
+mod boxes;
 mod data;
+mod header;
 mod keys;
 mod logger;
+mod mouse;
 mod overlays;
 mod terminal;
+mod text;
 
 pub(crate) use data::keep_tables_current;
 pub use data::{TableReader, Tables};
@@ -18,6 +23,7 @@ pub use data::{TableReader, Tables};
 pub use logger::{init_tui_logger, LogLine, TuiLogger, LOG_CHANNEL_CAPACITY};
 pub use terminal::{run_tui, tui_can_run};
 
+use crossterm::event::KeyCode;
 use log::Level;
 use overlays::{
     render_crash_overlay, render_quit_overlay, render_startup_overlay, render_toast,
@@ -29,7 +35,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, BorderType, Borders, Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation,
-        ScrollbarState, Table, TableState, Tabs, Wrap,
+        ScrollbarState, Table, TableState, Tabs,
     },
     Frame,
 };
@@ -53,7 +59,8 @@ pub struct ChainInfo {
     pub adapter: String,
     pub thoughts: usize,
     pub agents: usize,
-    pub total_storage: String,
+    /// Bytes of the chain file and its sidecars; zero for a private chain.
+    pub storage_bytes: u64,
     pub storage_path: String,
     /// The chain has private segments: `thoughts` counts the public ones, and
     /// its agents and size are not shown.
@@ -79,36 +86,52 @@ pub struct SkillInfo {
     pub uploaded_by: String,
 }
 
-/// Which pane currently has keyboard focus.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum FocusedPane {
-    TopLeft,
-    TopRight,
-    Prime,
-    Tables,
-    Logs,
+/// A listener of the daemon.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    /// `MCP` or `REST`; the address says whether it is served over TLS.
+    pub name: String,
+    /// The address clients use.
+    pub url: String,
 }
 
-impl FocusedPane {
-    fn next(self) -> Self {
-        match self {
-            Self::TopLeft => Self::TopRight,
-            Self::TopRight => Self::Prime,
-            Self::Prime => Self::Tables,
-            Self::Tables => Self::Logs,
-            Self::Logs => Self::TopLeft,
-        }
-    }
+/// A setting the daemon reads from its environment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnvVar {
+    /// The variable's name.
+    pub name: String,
+    /// What it is set to, `None` when unset. Secrets are not put here.
+    pub value: Option<String>,
+    /// What applies when it is unset.
+    pub default: String,
+}
 
-    fn prev(self) -> Self {
-        match self {
-            Self::TopLeft => Self::Logs,
-            Self::TopRight => Self::TopLeft,
-            Self::Prime => Self::TopRight,
-            Self::Tables => Self::Prime,
-            Self::Logs => Self::Tables,
-        }
-    }
+/// Which pane currently has keyboard focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusedPane {
+    /// The tables in the main panel.
+    Tables,
+    /// The log in the main panel.
+    Logs,
+    /// The agent prompt box.
+    Prompt,
+    /// The endpoints box.
+    Endpoints,
+    /// The data folder box, on wide screens.
+    Data,
+    /// The environment table, while it takes the boxes' place.
+    Env,
+}
+
+/// Something on the screen that answers a click.
+#[derive(Clone, Copy)]
+enum Hit {
+    Dashboard,
+    Prompt,
+    Endpoint(usize),
+    Data,
+    EnvRow(usize),
+    Key(KeyCode),
 }
 
 pub struct TuiState {
@@ -118,10 +141,22 @@ pub struct TuiState {
     /// If startup failed, this holds the error shown in a full-screen red
     /// overlay. The TUI stays running so the user can read the error and logs.
     pub startup_error: Option<String>,
-    pub config_lines: Vec<String>,
-    pub migration_lines: Vec<String>,
-    pub endpoint_lines: Vec<String>,
-    pub tls_info_lines: Vec<String>,
+    /// The dashboard's address, `None` when it is off.
+    pub dashboard_url: Option<String>,
+    /// The MCP and REST listeners.
+    pub endpoints: Vec<Endpoint>,
+    /// The data directory.
+    pub data_dir: String,
+    /// The chain used when a request names none.
+    pub default_chain: String,
+    /// The settings shown by `e`.
+    pub env: Vec<EnvVar>,
+    /// Warnings shown at the top of the main panel until Esc hides them.
+    pub warnings: Vec<String>,
+    /// The environment table takes the place of the boxes.
+    pub show_env: bool,
+    /// The endpoint that `c` copies from the endpoints box.
+    pub endpoint_index: usize,
     pub chains: Vec<ChainInfo>,
     pub agents: Vec<AgentInfo>,
     pub skills: Vec<SkillInfo>,
@@ -135,8 +170,6 @@ pub struct TuiState {
     pub skill_table_state: TableState,
     pub log_scroll: usize,
     pub log_auto_scroll: bool,
-    pub left_scroll: usize,
-    pub right_scroll: usize,
     pub focused_pane: FocusedPane,
     pub should_quit: bool,
     /// Set while the view asks whether to stop the daemon.
@@ -158,10 +191,13 @@ pub struct TuiState {
     /// Active drag-select gesture: start and current screen positions.
     pub drag_start: Option<Position>,
     pub drag_current: Option<Position>,
+    env_table_state: TableState,
+    started_at: Instant,
+    /// What answers a click in the view as last drawn.
+    hits: Vec<(Rect, Hit)>,
+    /// The data folder box was drawn, so it can take the focus.
+    data_box_drawn: bool,
     /// Layout areas cached during the last render pass for mouse hit-testing.
-    last_top_left_area: Rect,
-    last_top_right_area: Rect,
-    last_prime_area: Rect,
     last_tables_area: Rect,
     last_tabs_area: Rect,
     last_logs_area: Rect,
@@ -174,10 +210,14 @@ impl TuiState {
             started: false,
             startup_status: "Starting…".to_string(),
             startup_error: None,
-            config_lines: Vec::new(),
-            migration_lines: Vec::new(),
-            endpoint_lines: Vec::new(),
-            tls_info_lines: Vec::new(),
+            dashboard_url: None,
+            endpoints: Vec::new(),
+            data_dir: String::new(),
+            default_chain: String::new(),
+            env: Vec::new(),
+            warnings: Vec::new(),
+            show_env: false,
+            endpoint_index: 0,
             chains: Vec::new(),
             agents: Vec::new(),
             skills: Vec::new(),
@@ -191,8 +231,6 @@ impl TuiState {
             skill_table_state: TableState::default(),
             log_scroll: 0,
             log_auto_scroll: true,
-            left_scroll: 0,
-            right_scroll: 0,
             focused_pane: FocusedPane::Tables,
             should_quit: false,
             confirm_quit: false,
@@ -203,9 +241,10 @@ impl TuiState {
             toast: None,
             drag_start: None,
             drag_current: None,
-            last_top_left_area: Rect::default(),
-            last_top_right_area: Rect::default(),
-            last_prime_area: Rect::default(),
+            env_table_state: TableState::default(),
+            started_at: Instant::now(),
+            hits: Vec::new(),
+            data_box_drawn: false,
             last_tables_area: Rect::default(),
             last_tabs_area: Rect::default(),
             last_logs_area: Rect::default(),
@@ -252,26 +291,47 @@ impl TuiState {
         }
     }
 
-    pub fn scroll_left_up(&mut self) {
-        self.left_scroll = self.left_scroll.saturating_sub(1);
+    /// Records what a setting is now set to, `None` for unset, keeping its
+    /// default. A name the table does not hold is added.
+    ///
+    /// The value is shown as given: hide a secret before passing it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::tui::TuiState;
+    ///
+    /// let mut state = TuiState::new("1.0.0");
+    /// state.set_env("MENTISDB_VERBOSE", Some("false".to_string()));
+    /// assert_eq!(state.env[0].value.as_deref(), Some("false"));
+    /// ```
+    pub fn set_env(&mut self, name: &str, value: Option<String>) {
+        match self.env.iter_mut().find(|var| var.name == name) {
+            Some(var) => var.value = value,
+            None => self.env.push(EnvVar {
+                name: name.to_string(),
+                value,
+                default: String::new(),
+            }),
+        }
     }
 
-    pub fn scroll_left_down(&mut self) {
-        let content_lines = self.left_content_len();
-        let visible = self.last_top_left_area.height.saturating_sub(2) as usize;
-        let max = content_lines.saturating_sub(visible);
-        self.left_scroll = (self.left_scroll + 1).min(max);
+    /// Shows `message` as a warning until it is hidden, and logs it. A warning
+    /// that is already in the log goes into [`TuiState::warnings`] instead.
+    pub fn warn(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        self.add_log(LogLine::new(Level::Warn, "", message.clone()));
+        self.warnings.push(message);
     }
 
-    pub fn scroll_right_up(&mut self) {
-        self.right_scroll = self.right_scroll.saturating_sub(1);
-    }
-
-    pub fn scroll_right_down(&mut self) {
-        let content_lines = self.endpoint_lines.len() + self.tls_info_lines.len() + 3;
-        let visible = self.last_top_right_area.height.saturating_sub(2) as usize;
-        let max = content_lines.saturating_sub(visible);
-        self.right_scroll = (self.right_scroll + 1).min(max);
+    /// Says on screen that `text` was copied.
+    pub(super) fn note_copy(&mut self, text: &str) {
+        let line = text::plain(text.lines().next().unwrap_or_default());
+        let mut shown: String = line.chars().take(44).collect();
+        if shown.len() < line.len() {
+            shown.push('…');
+        }
+        self.toast = Some((format!("Copied: {shown}"), Instant::now()));
     }
 
     pub fn scroll_logs_up(&mut self) {
@@ -288,13 +348,6 @@ impl TuiState {
         let visible = self.last_logs_area.height.saturating_sub(2) as usize;
         let max = self.log_lines.len().saturating_sub(visible);
         self.log_scroll = (self.log_scroll + 1).min(max);
-    }
-
-    /// Number of content lines in the top-left panel (banner + version + config + migrations).
-    fn left_content_len(&self) -> usize {
-        let banner_lines = MENTIS_PART.lines().count();
-        // banner + version + status + blank + "Configuration:" header + config + migrations
-        banner_lines + 2 + 1 + 1 + self.config_lines.len() + self.migration_lines.len()
     }
 
     pub fn select_chain_prev(&mut self) {
@@ -323,14 +376,22 @@ impl TuiState {
 
     /// Text of the currently focused/selected item — used for clipboard copy.
     pub fn selected_item_text(&self) -> Option<String> {
+        let filled = |text: &str| (!text.is_empty()).then(|| text.to_string());
         match self.focused_pane {
-            FocusedPane::Prime => {
-                if self.primer_text.is_empty() {
-                    None
-                } else {
-                    Some(self.primer_text.clone())
-                }
-            }
+            FocusedPane::Prompt => filled(&self.primer_text),
+            FocusedPane::Endpoints => self
+                .endpoints
+                .get(self.endpoint_index)
+                .map(|endpoint| endpoint.url.clone()),
+            FocusedPane::Data => filled(&self.data_dir),
+            FocusedPane::Env => self
+                .env_table_state
+                .selected()
+                .and_then(|i| self.env.get(i))
+                .map(|var| {
+                    let value = var.value.as_ref().unwrap_or(&var.default);
+                    format!("{}={value}", var.name)
+                }),
             FocusedPane::Tables => match self.tab_index {
                 0 => self
                     .chain_table_state
@@ -351,32 +412,16 @@ impl TuiState {
             },
             FocusedPane::Logs => {
                 // Copy the visible log lines (newest-first, as rendered).
-                if self.log_lines.is_empty() {
-                    None
-                } else {
-                    let visible: Vec<String> = self
-                        .log_lines
-                        .iter()
-                        .rev()
-                        .skip(self.log_scroll)
-                        .take(50)
-                        .map(LogLine::to_string)
-                        .collect();
-                    Some(visible.join("\n"))
-                }
+                let visible: Vec<String> = self
+                    .log_lines
+                    .iter()
+                    .rev()
+                    .skip(self.log_scroll)
+                    .take(50)
+                    .map(LogLine::to_string)
+                    .collect();
+                filled(&visible.join("\n"))
             }
-            _ => None,
-        }
-    }
-
-    /// Rect of the pane that anchors the copy toast.
-    pub fn toast_anchor(&self) -> Rect {
-        match self.focused_pane {
-            FocusedPane::Prime => self.last_prime_area,
-            FocusedPane::Tables => self.last_tables_area,
-            FocusedPane::Logs => self.last_logs_area,
-            FocusedPane::TopLeft => self.last_top_left_area,
-            FocusedPane::TopRight => self.last_top_right_area,
         }
     }
 
@@ -454,21 +499,6 @@ fn cycle_table_selection(table_state: &mut TableState, len: usize, forward: bool
     table_state.select(Some(i));
 }
 
-const MENTIS_PART: &str = "\
-███╗   ███╗███████╗███╗   ██╗████████╗██╗███████╗
-████╗ ████║██╔════╝████╗  ██║╚══██╔══╝██║██╔════╝
-██╔████╔██║█████╗  ██╔██╗ ██║   ██║   ██║███████╗
-██║╚██╔╝██║██╔══╝  ██║╚██╗██║   ██║   ██║╚════██║
-██║ ╚═╝ ██║███████╗██║ ╚████║   ██║   ██║███████║
-╚═╝     ╚═╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚══════╝";
-
-const DB_PART: &str = r" ██████╗ ██████╗
- ██╔══██╗██╔══██╗
- ██║  ██║██████╔╝
- ██║  ██║██╔══██╗
- ██████╔╝██████╔╝
- ╚═════╝ ╚═════╝ ";
-
 /// Draws the whole view into `frame`.
 ///
 /// # Examples
@@ -484,45 +514,30 @@ const DB_PART: &str = r" ██████╗ ██████╗
 /// ```
 pub fn draw(frame: &mut Frame, state: &mut TuiState) {
     let full_area = frame.area();
+    state.hits.clear();
+    state.data_box_drawn = !state.show_env && full_area.width >= boxes::DATA_BOX_FROM;
+    if state.focused_pane == FocusedPane::Data && !state.data_box_drawn {
+        state.focused_pane = FocusedPane::Tables;
+    }
 
-    let main_layout = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(17),
-            Constraint::Length(5),
-            Constraint::Max(14),
-            Constraint::Min(14),
-            Constraint::Length(1),
-        ])
-        .split(full_area);
+    let [banner, tiles, main, boxes, hints] = Layout::vertical([
+        Constraint::Length(header::banner_height(full_area)),
+        Constraint::Length(3),
+        Constraint::Fill(1),
+        Constraint::Length(boxes::boxes_height(state, full_area)),
+        Constraint::Length(1),
+    ])
+    .areas(full_area);
 
-    let top_area = main_layout[0];
-    let prime_area = main_layout[1];
-    let tables_area = main_layout[2];
-    let logs_area = main_layout[3];
-    let hint_area = main_layout[4];
-
-    let top_split = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(85), Constraint::Percentage(100)])
-        .split(top_area);
-
-    let top_left = top_split[0];
-    let top_right = top_split[1];
-
-    // Cache layout areas for mouse hit-testing and scroll clamping.
-    state.last_top_left_area = top_left;
-    state.last_top_right_area = top_right;
-    state.last_tables_area = tables_area;
-    state.last_prime_area = prime_area;
-    state.last_logs_area = logs_area;
-
-    render_top_left(frame, state, top_left);
-    render_top_right(frame, state, top_right);
-    render_prime(frame, state, prime_area);
-    render_tables(frame, state, tables_area);
-    render_logs(frame, state, logs_area);
-    render_hint_bar(frame, state, hint_area);
+    header::draw_banner(frame, state, banner);
+    header::draw_tiles(frame, state, tiles);
+    draw_main(frame, state, main);
+    if state.show_env {
+        boxes::draw_env(frame, state, boxes);
+    } else {
+        boxes::draw_boxes(frame, state, boxes);
+    }
+    boxes::draw_hints(frame, state, hints);
 
     // Overlays: at most one modal is shown at a time.
     if let Some(ref err) = state.startup_error {
@@ -559,9 +574,36 @@ pub fn draw(frame: &mut Frame, state: &mut TuiState) {
     }
 
     if let Some((ref msg, _)) = state.toast {
-        let anchor = state.toast_anchor();
-        render_toast(frame, msg, anchor);
+        render_toast(frame, msg, main);
     }
+}
+
+/// The warnings, then the tables over the log.
+fn draw_main(frame: &mut Frame, state: &mut TuiState, area: Rect) {
+    let width = usize::from(area.width.saturating_sub(2));
+    let warnings: Vec<Line> = state
+        .warnings
+        .iter()
+        .flat_map(|warning| text::wrap(&format!("! {}", text::plain(warning)), width))
+        .map(|line| {
+            Line::from(Span::styled(
+                format!(" {line}"),
+                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ))
+        })
+        .collect();
+    let [notices, rest] = Layout::vertical([
+        Constraint::Length((warnings.len() as u16).min(area.height / 2)),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    frame.render_widget(Paragraph::new(warnings), notices);
+
+    let [tables, logs] = Layout::vertical([Constraint::Fill(3), Constraint::Fill(2)]).areas(rest);
+    state.last_tables_area = tables;
+    state.last_logs_area = logs;
+    render_tables(frame, state, tables);
+    render_logs(frame, state, logs);
 }
 
 /// Returns the border style for a pane — highlighted when focused.
@@ -573,136 +615,6 @@ fn border_style_for(state: &TuiState, pane: FocusedPane) -> Style {
     } else {
         Style::default().fg(Color::DarkGray)
     }
-}
-
-fn render_top_left(frame: &mut Frame, state: &TuiState, area: Rect) {
-    let mut lines: Vec<Line> = Vec::new();
-
-    for (mentis, db) in MENTIS_PART.lines().zip(DB_PART.lines()) {
-        lines.push(Line::from(vec![
-            Span::styled(mentis.to_string(), Style::default().fg(Color::Green)),
-            Span::styled(db.to_string(), Style::default().fg(Color::Cyan)),
-        ]));
-    }
-
-    lines.push(Line::from(Span::styled(
-        format!("mentisdb v{}", state.version),
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-
-    if state.started {
-        lines.push(Line::from(Span::styled(
-            "mentisdb running",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        )));
-    } else {
-        lines.push(Line::from(Span::styled(
-            "mentisdb starting…",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        )));
-    }
-
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "Configuration:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-
-    for config_line in &state.config_lines {
-        lines.push(Line::from(config_line.clone()));
-    }
-
-    if !state.migration_lines.is_empty() {
-        for m in &state.migration_lines {
-            lines.push(Line::from(m.clone()));
-        }
-    }
-
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(border_style_for(state, FocusedPane::TopLeft));
-
-    let paragraph = Paragraph::new(lines)
-        .block(block)
-        .scroll((state.left_scroll as u16, 0));
-    frame.render_widget(paragraph, area);
-
-    let total = state.left_content_len();
-    if total + 2 > area.height as usize {
-        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .begin_symbol(Some("↑"))
-            .end_symbol(Some("↓"));
-        let mut scrollbar_state = ScrollbarState::new(total).position(state.left_scroll);
-        frame.render_stateful_widget(scrollbar, area, &mut scrollbar_state);
-    }
-}
-
-fn render_top_right(frame: &mut Frame, state: &TuiState, area: Rect) {
-    let mut lines: Vec<Line> = Vec::new();
-
-    // Endpoints first — most important to see at a glance.
-    lines.push(Line::from(Span::styled(
-        "Endpoints",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-    for ep_line in &state.endpoint_lines {
-        lines.push(Line::from(ep_line.clone()));
-    }
-
-    if !state.tls_info_lines.is_empty() {
-        lines.push(Line::from(""));
-        for tls_line in &state.tls_info_lines {
-            lines.push(Line::from(tls_line.clone()));
-        }
-    }
-
-    let total_content = lines.len();
-
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(border_style_for(state, FocusedPane::TopRight))
-        .title(" Endpoints & TLS ");
-
-    let paragraph = Paragraph::new(lines)
-        .block(block)
-        .scroll((state.right_scroll as u16, 0))
-        .wrap(Wrap { trim: false });
-
-    frame.render_widget(paragraph, area);
-
-    if total_content + 2 > area.height as usize {
-        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .begin_symbol(Some("↑"))
-            .end_symbol(Some("↓"));
-        let mut scrollbar_state = ScrollbarState::new(total_content).position(state.right_scroll);
-        frame.render_stateful_widget(scrollbar, area, &mut scrollbar_state);
-    }
-}
-
-fn render_prime(frame: &mut Frame, state: &TuiState, area: Rect) {
-    let mut lines: Vec<Line> = Vec::new();
-
-    lines.push(Line::from(Span::styled(
-        "Prime your agent — paste into your AI chat:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-
-    let primer_span = Span::styled(format!(" {} ", state.primer_text), HIGHLIGHT_STYLE);
-    lines.push(Line::from(primer_span));
-
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(border_style_for(state, FocusedPane::Prime));
-
-    let paragraph = Paragraph::new(lines).block(block);
-    frame.render_widget(paragraph, area);
 }
 
 fn render_tables(frame: &mut Frame, state: &mut TuiState, area: Rect) {
@@ -775,7 +687,7 @@ fn render_chain_table(frame: &mut Frame, state: &mut TuiState, area: Rect) {
                 if c.private {
                     "private".to_string()
                 } else {
-                    c.total_storage.clone()
+                    data::format_bytes(c.storage_bytes)
                 },
                 c.storage_path.clone(),
             ])
@@ -1018,98 +930,4 @@ fn render_logs(frame: &mut Frame, state: &TuiState, area: Rect) {
         let mut scrollbar_state = ScrollbarState::new(total).position(state.log_scroll);
         frame.render_stateful_widget(scrollbar, area, &mut scrollbar_state);
     }
-}
-
-/// Renders a contextual hint bar showing keyboard shortcuts for the focused pane.
-fn render_hint_bar(frame: &mut Frame, state: &TuiState, area: Rect) {
-    let bar_style = Style::default().bg(Color::Black).fg(Color::White);
-    let key_style = Style::default()
-        .fg(Color::Black)
-        .bg(Color::Yellow)
-        .add_modifier(Modifier::BOLD);
-    let sep_style = bar_style.fg(Color::Cyan).add_modifier(Modifier::BOLD);
-    let desc_style = bar_style.fg(Color::White);
-
-    let sep = Span::styled(" │ ", sep_style);
-
-    let pane_label = match state.focused_pane {
-        FocusedPane::TopLeft => "Server Info",
-        FocusedPane::TopRight => "Endpoints & TLS",
-        FocusedPane::Prime => "Agent Primer",
-        FocusedPane::Tables => match state.tab_index {
-            0 => "Chains",
-            1 => "Agents",
-            2 => "Skills",
-            _ => "Tables",
-        },
-        FocusedPane::Logs => "Logs",
-    };
-
-    let mut spans = vec![
-        Span::styled(
-            format!(" {pane_label} "),
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        ),
-        sep.clone(),
-    ];
-
-    // Context-specific hints.
-    match state.focused_pane {
-        FocusedPane::TopLeft | FocusedPane::TopRight => {
-            spans.extend_from_slice(&[
-                Span::styled("↑↓", key_style),
-                Span::styled(" scroll  ", desc_style),
-            ]);
-        }
-        FocusedPane::Logs => {
-            spans.extend_from_slice(&[
-                Span::styled("↑↓", key_style),
-                Span::styled(" scroll  ", desc_style),
-                sep.clone(),
-                Span::styled("c", key_style),
-                Span::styled(" copy visible logs  ", desc_style),
-            ]);
-        }
-        FocusedPane::Prime => {
-            spans.extend_from_slice(&[
-                Span::styled("c", key_style),
-                Span::styled(" copy primer text  ", desc_style),
-            ]);
-        }
-        FocusedPane::Tables => {
-            spans.extend_from_slice(&[
-                Span::styled("↑↓", key_style),
-                Span::styled(" select row  ", desc_style),
-                sep.clone(),
-                Span::styled("←→", key_style),
-                Span::styled(" switch tab  ", desc_style),
-                sep.clone(),
-                Span::styled("c", key_style),
-                Span::styled(" copy key  ", desc_style),
-            ]);
-        }
-    }
-
-    // Global hints.
-    spans.extend_from_slice(&[
-        sep.clone(),
-        Span::styled("Tab", key_style),
-        Span::styled(" next pane  ", desc_style),
-        sep.clone(),
-        Span::styled("Click", key_style),
-        Span::styled(" focus  ", desc_style),
-        sep.clone(),
-        Span::styled("Scroll", key_style),
-        Span::styled(" mouse wheel  ", desc_style),
-        sep,
-        Span::styled("q", key_style),
-        Span::styled(" quit", desc_style),
-    ]);
-
-    let hint_line = Line::from(spans);
-    let paragraph = Paragraph::new(hint_line).style(bar_style);
-    frame.render_widget(paragraph, area);
 }

@@ -1,11 +1,5 @@
 //! Behavioral tests for the public terminal UI state, logger, scroll,
 //! selection, modal-dialog handoff, and non-TTY guard in `mentisdb::tui`.
-//!
-//! Note: `fn ui`, the `render_*` pane/overlay helpers, `FocusedPane::{next,prev}`,
-//! `extract_from_buffer`, `tab_index_from_click`, `base64_encode`, and the inline
-//! key/mouse event dispatch inside `run_tui` are private in `src/tui.rs` and
-//! cannot be driven with `ratatui::backend::TestBackend` from an external test
-//! without widening visibility in `src/tui.rs`.
 #![cfg(feature = "server")]
 
 use log::{Level, Log, Metadata, Record};
@@ -13,7 +7,6 @@ use mentisdb::tui::{
     init_tui_logger, run_tui, tui_can_run, AgentInfo, ChainInfo, FocusedPane, LogLine, SkillInfo,
     TuiLogger, TuiState, LOG_CHANNEL_CAPACITY,
 };
-use ratatui::layout::Rect;
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -26,7 +19,7 @@ fn sample_chain(key: &str) -> ChainInfo {
         adapter: "binary".to_string(),
         thoughts: 42,
         agents: 3,
-        total_storage: "12.4 KiB".to_string(),
+        storage_bytes: 12_698,
         storage_path: format!("/tmp/{key}.mdb"),
         private: false,
     }
@@ -118,10 +111,14 @@ fn tui_state_new_initializes_defaults() {
     assert!(!state.started);
     assert_eq!(state.startup_status, "Starting…");
     assert!(state.startup_error.is_none());
-    assert!(state.config_lines.is_empty());
-    assert!(state.migration_lines.is_empty());
-    assert!(state.endpoint_lines.is_empty());
-    assert!(state.tls_info_lines.is_empty());
+    assert!(state.dashboard_url.is_none());
+    assert!(state.endpoints.is_empty());
+    assert!(state.data_dir.is_empty());
+    assert!(state.default_chain.is_empty());
+    assert!(state.env.is_empty());
+    assert!(state.warnings.is_empty());
+    assert!(!state.show_env);
+    assert_eq!(state.endpoint_index, 0);
     assert!(state.chains.is_empty());
     assert!(state.agents.is_empty());
     assert!(state.skills.is_empty());
@@ -135,8 +132,6 @@ fn tui_state_new_initializes_defaults() {
     assert_eq!(state.skill_table_state.selected(), None);
     assert_eq!(state.log_scroll, 0);
     assert!(state.log_auto_scroll);
-    assert_eq!(state.left_scroll, 0);
-    assert_eq!(state.right_scroll, 0);
     assert!(state.focused_pane == FocusedPane::Tables);
     assert!(!state.should_quit);
     assert!(state.update_dialog.is_none());
@@ -171,38 +166,6 @@ fn add_log_handles_auto_scroll_and_trims_past_5000_entries() {
     assert_eq!(state.log_lines.len(), 4000);
     assert_eq!(state.log_lines.first().unwrap().message, "entry-1001");
     assert_eq!(state.log_lines.last().unwrap().message, "entry-5000");
-}
-
-#[test]
-fn scroll_left_and_right_clamp_at_bounds() {
-    let mut state = TuiState::new("0.12.3");
-    state.config_lines = vec!["k1=v1".into(), "k2=v2".into()];
-    state.migration_lines = vec!["migrated 1".into()];
-
-    // Banner (6 lines) + 4 header/status/blank lines + 2 config + 1 migration = 13.
-    state.scroll_left_up();
-    assert_eq!(state.left_scroll, 0);
-    for _ in 0..30 {
-        state.scroll_left_down();
-    }
-    assert_eq!(state.left_scroll, 13);
-    state.scroll_left_up();
-    assert_eq!(state.left_scroll, 12);
-
-    state.endpoint_lines = vec![
-        "http://127.0.0.1:9471".into(),
-        "http://127.0.0.1:9472".into(),
-    ];
-    state.tls_info_lines = vec!["tls: disabled".into()];
-    // endpoint (2) + tls (1) + 3 = 6.
-    state.scroll_right_up();
-    assert_eq!(state.right_scroll, 0);
-    for _ in 0..20 {
-        state.scroll_right_down();
-    }
-    assert_eq!(state.right_scroll, 6);
-    state.scroll_right_up();
-    assert_eq!(state.right_scroll, 5);
 }
 
 #[test]
@@ -300,8 +263,8 @@ fn selected_item_text_covers_all_panes_tabs_and_log_window() {
     state.agents = vec![sample_agent("chain-alpha", "Astro", "agent-astro")];
     state.skills = vec![sample_skill("skill-deploy")];
 
-    // Prime pane: empty -> None, populated -> primer_text.
-    state.focused_pane = FocusedPane::Prime;
+    // Prompt box: empty -> None, populated -> primer_text.
+    state.focused_pane = FocusedPane::Prompt;
     assert_eq!(state.selected_item_text(), None);
     state.primer_text = "Call mentisdb_bootstrap first.".to_string();
     assert_eq!(
@@ -341,27 +304,6 @@ fn selected_item_text_covers_all_panes_tabs_and_log_window() {
     assert_eq!(lines.len(), 50);
     assert!(lines[0].ends_with("[INF] log-57"));
     assert!(lines[49].ends_with("[INF] log-08"));
-
-    // TopLeft and TopRight return None.
-    state.focused_pane = FocusedPane::TopLeft;
-    assert_eq!(state.selected_item_text(), None);
-    state.focused_pane = FocusedPane::TopRight;
-    assert_eq!(state.selected_item_text(), None);
-}
-
-#[test]
-fn toast_anchor_returns_cached_rect_for_each_focused_pane() {
-    let mut state = TuiState::new("0.12.3");
-    for pane in [
-        FocusedPane::Prime,
-        FocusedPane::Tables,
-        FocusedPane::Logs,
-        FocusedPane::TopLeft,
-        FocusedPane::TopRight,
-    ] {
-        state.focused_pane = pane;
-        assert_eq!(state.toast_anchor(), Rect::default());
-    }
 }
 
 #[test]

@@ -4855,7 +4855,7 @@ fn env_file_error(error: mentisdb::paths::EnvFileError) -> (StatusCode, Json<Val
     )
 }
 
-/// What the TUI config pane may show for `name` when it is set to `value`:
+/// What the TUI environment table may show for `name` when it is set to `value`:
 /// the value itself, except for a secret (see [`SettingSpec::secret`]), which
 /// is replaced by `<hidden>` so a PIN saved from the dashboard never lands on
 /// the operator's terminal, in a screen share or in a scrollback.
@@ -4871,18 +4871,13 @@ pub(crate) fn tui_display_value<'a>(name: &str, value: &'a str) -> &'a str {
     }
 }
 
-/// One line of the TUI config pane, `  NAME=value`, after `name` was saved as
-/// `value`. `previous` is the line being replaced, if any: its trailing
-/// `(default: ...)` hint is kept so the pane stays readable. The value goes
-/// through [`tui_display_value`].
+/// What the TUI environment table holds for `name` after it was saved as
+/// `value`: `None`, unset, for an empty value, and otherwise
+/// [`tui_display_value`].
 // Called only from the `cfg(not(test))` TUI push in `api_update_settings`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn tui_config_line(name: &str, value: &str, previous: Option<&str>) -> String {
-    let shown = tui_display_value(name, value);
-    let hint = previous
-        .and_then(|line| line.find(" (default:").map(|idx| &line[idx..]))
-        .unwrap_or("");
-    format!("  {name}={shown}{hint}")
+pub(crate) fn tui_env_value(name: &str, value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| tui_display_value(name, value).to_string())
 }
 
 /// The security-sensitive settings among `names`, sorted and without
@@ -5075,7 +5070,7 @@ async fn api_update_settings(
         }
     }
 
-    // Push updated values back to the TUI config pane if it is active
+    // Push updated values back to the TUI environment table if it is active
     #[cfg(not(test))]
     {
         if !updated.is_empty() {
@@ -5083,18 +5078,7 @@ async fn api_update_settings(
                 if let Ok(mut tui_guard) = tui.lock() {
                     for name in &updated {
                         let value = body.settings.get(name).map_or("", String::as_str);
-                        let prefix = format!("  {name}=");
-                        let slot = tui_guard
-                            .config_lines
-                            .iter_mut()
-                            .find(|line| line.starts_with(prefix.as_str()));
-                        match slot {
-                            Some(line) => *line = tui_config_line(name, value, Some(line)),
-                            None => {
-                                let line = tui_config_line(name, value, None);
-                                tui_guard.config_lines.push(line);
-                            }
-                        }
+                        tui_guard.set_env(name, tui_env_value(name, value));
                     }
                 }
             }
