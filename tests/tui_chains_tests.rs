@@ -314,4 +314,15 @@ fn titles_do_not_take_the_borders_colour() {
         let x = line[..line.find(title).unwrap()].chars().count();
         assert_eq!(buffer[(x as u16, y as u16)].fg, Color::Reset, "{title}");
     }
+
+    // The rule after a title keeps its own colour.
+    let (y, line) = lines
+        .iter()
+        .enumerate()
+        .find(|(_, line)| line.contains("Agents on it (2) "))
+        .unwrap();
+    let after = line[..line.find("(2) ").unwrap()].chars().count() + 4;
+    let rule = &buffer[(after as u16, y as u16)];
+    assert_eq!(rule.symbol(), "─");
+    assert_eq!(rule.fg, Color::DarkGray);
 }

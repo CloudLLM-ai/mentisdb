@@ -137,12 +137,15 @@ fn draw_agents(frame: &mut Frame, state: &TuiState, chain: &ChainInfo, area: Rec
     } else {
         format!(" Agents on it ({}) ", chain.agents)
     };
+    // A line's style covers its whole cell, so the cell is the title's width
+    // and the rule after it stays dim.
+    let width = (Line::raw(title.as_str()).width() as u16).min(area.width.saturating_sub(2));
     put(
         frame,
         area,
         area.x + 1,
         area.y,
-        area.width.saturating_sub(2),
+        width,
         Line::styled(title, strong()),
     );
 
