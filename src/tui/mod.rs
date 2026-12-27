@@ -10,7 +10,8 @@ mod data;
 mod keys;
 mod logger;
 
-pub use data::{load_tables, Tables};
+pub(crate) use data::keep_tables_current;
+pub use data::{TableReader, Tables};
 
 pub use logger::{init_tui_logger, LogLine, TuiLogger, LOG_CHANNEL_CAPACITY};
 
@@ -46,7 +47,7 @@ const HIGHLIGHT_STYLE: Style = Style::new()
     .add_modifier(Modifier::REVERSED)
     .add_modifier(Modifier::BOLD);
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ChainInfo {
     pub key: String,
     pub version: u32,
@@ -212,8 +213,27 @@ impl TuiState {
         }
     }
 
-    /// Replaces the rows of the three tables.
+    /// Replaces the rows of the three tables, keeping each selection on the
+    /// same chain, agent or skill, or at the nearest row if it has gone.
     pub fn set_tables(&mut self, tables: Tables) {
+        reselect(
+            &mut self.chain_table_state,
+            &self.chains,
+            &tables.chains,
+            |a, b| a.key == b.key,
+        );
+        reselect(
+            &mut self.agent_table_state,
+            &self.agents,
+            &tables.agents,
+            |a, b| a.chain_key == b.chain_key && a.id == b.id,
+        );
+        reselect(
+            &mut self.skill_table_state,
+            &self.skills,
+            &tables.skills,
+            |a, b| a.name == b.name,
+        );
         self.chain_count = tables.chains.len();
         self.chains = tables.chains;
         self.agents = tables.agents;
@@ -398,6 +418,17 @@ impl TuiState {
         }
         rx.recv().unwrap_or(false)
     }
+}
+
+/// Moves a selection in `old` rows to the same item in `new` rows.
+fn reselect<T>(table: &mut TableState, old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) {
+    let Some(at) = table.selected() else {
+        return;
+    };
+    let moved = old
+        .get(at)
+        .and_then(|item| new.iter().position(|other| same(item, other)));
+    table.select(moved.or_else(|| new.len().checked_sub(1).map(|last| at.min(last))));
 }
 
 /// Cycles the selected row in a [`TableState`], wrapping around at both ends.
