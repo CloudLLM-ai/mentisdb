@@ -13,12 +13,9 @@ const SIZES: [(u16, u16); 4] = [(80, 24), (120, 40), (160, 52), (40, 10)];
 fn chain(key: &str, thoughts: usize, storage_bytes: u64) -> ChainInfo {
     ChainInfo {
         key: key.to_string(),
-        version: 3,
-        adapter: "binary".to_string(),
         thoughts,
         agents: 1,
         storage_bytes,
-        storage_path: format!("/data/{key}.tcbin"),
         private: false,
         latest: Default::default(),
         unread: false,

@@ -56,13 +56,10 @@ const HIGHLIGHT_STYLE: Style = Style::new()
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChainInfo {
     pub key: String,
-    pub version: u32,
-    pub adapter: String,
     pub thoughts: usize,
     pub agents: usize,
     /// Bytes of the chain file and its sidecars; zero for a private chain.
     pub storage_bytes: u64,
-    pub storage_path: String,
     /// The chain has private segments: `thoughts` counts the public ones, and
     /// its agents, size and thoughts are not shown.
     pub private: bool,

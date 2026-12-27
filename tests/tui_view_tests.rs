@@ -199,12 +199,9 @@ fn ctrl_c_releases_a_waiting_dialog() {
 fn chain(key: &str) -> ChainInfo {
     ChainInfo {
         key: key.to_string(),
-        version: 3,
-        adapter: "binary".to_string(),
         thoughts: 1,
         agents: 1,
         storage_bytes: 1024,
-        storage_path: format!("/data/{key}.tcbin"),
         private: false,
         latest: Default::default(),
         unread: false,

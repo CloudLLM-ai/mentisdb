@@ -33,12 +33,9 @@ fn started() -> TuiState {
     state.started = true;
     state.chains = vec![ChainInfo {
         key: "atlas".to_string(),
-        version: 3,
-        adapter: "binary".to_string(),
         thoughts: 7,
         agents: 3,
         storage_bytes: 2048,
-        storage_path: "/data/atlas.tcbin".to_string(),
         private: false,
         latest: Default::default(),
         unread: false,
