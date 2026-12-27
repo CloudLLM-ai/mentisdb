@@ -1,12 +1,13 @@
 //! What each key press does to the terminal view.
 
 use super::{FocusedPane, TuiState};
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl TuiState {
     /// Applies one key press to the view.
     ///
-    /// An open dialog takes every key until it is answered. `q` asks before
+    /// Ctrl+C stops the view at once. Otherwise an open dialog takes every key
+    /// until it is answered. `q` asks before
     /// stopping the daemon, and Esc only closes things. Returns the text to put
     /// on the clipboard when the key asked for a copy.
     ///
@@ -21,7 +22,12 @@ impl TuiState {
     /// assert!(state.focused_pane == FocusedPane::Logs);
     /// ```
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<String> {
-        if self.update_dialog.is_some() {
+        // Raw mode delivers Ctrl+C as a key, not as a signal.
+        let interrupt = key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'));
+        if interrupt {
+            self.quit();
+        } else if self.update_dialog.is_some() {
             self.answer_update_dialog(key.code);
         } else if self.update_success.is_some() {
             self.answer_update_success(key.code);
@@ -31,6 +37,14 @@ impl TuiState {
             return self.handle_view_key(key.code);
         }
         None
+    }
+
+    /// Ends the view. A startup thread waiting on an update dialog is released
+    /// without an answer.
+    pub(super) fn quit(&mut self) {
+        self.should_quit = true;
+        self.update_response_tx = None;
+        self.update_success_tx = None;
     }
 
     fn answer_update_dialog(&mut self, code: KeyCode) {

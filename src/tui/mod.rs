@@ -1602,6 +1602,8 @@ pub fn run_tui(
             break;
         }
     }
+    // A stop signal or a quit can arrive while startup waits on a dialog.
+    state.lock().unwrap().quit();
 
     Ok(())
 }

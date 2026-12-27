@@ -12,6 +12,9 @@ UNRELEASED
     nor its managed vector sidecars. The dashboard's auto flush setting now reaches chains that
     REST and MCP open (`tests/dashboard_live_settings_tests.rs`,
     `tests/rest_branch_settings_tests.rs`).
+  - fix(tui): Ctrl+C stops the daemon. It copied the selection instead. Stopping it, or a stop
+    signal, while the update dialog is open no longer leaves the process waiting for an answer
+    (`tests/tui_view_tests.rs`).
   - fix(tui): `q` asks before stopping the daemon, and Esc no longer stops it
     (`tests/tui_view_tests.rs`).
   - fix(tui): on the Agents tab the highlighted row is the agent that `c` copies. The chain
