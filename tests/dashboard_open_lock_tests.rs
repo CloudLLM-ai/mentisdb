@@ -217,6 +217,33 @@ async fn an_agent_copy_waits_and_copies_into_the_handle_opened_meanwhile() {
 }
 
 #[tokio::test]
+async fn a_branch_waits_and_does_not_replace_a_chain_created_meanwhile() {
+    let dir = TempDir::new().unwrap();
+    seed_chain(dir.path(), "source", &[("a", ThoughtType::Insight, "one")]);
+    let state = state(dir.path(), None);
+    let point = open_handle(dir.path(), "source").thoughts()[0].id;
+
+    let (theirs, status, body) = while_another_opens(
+        &state,
+        "fork",
+        post(
+            "/dashboard/api/chains/branch",
+            json!({
+                "source_chain_key": "source",
+                "branch_thought_id": point.to_string(),
+                "branch_chain_key": "fork",
+            }),
+        ),
+        || publish(&state, "fork", open_handle(dir.path(), "fork")),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(is_live(&state, "fork", &theirs));
+    assert!(state.open_locks.is_empty());
+}
+
+#[tokio::test]
 async fn the_lock_entry_stays_while_someone_waits_and_goes_with_the_last() {
     let locks = Arc::new(OpenLocks::new());
     let first = lock_chain_open(&locks, "k").await;
