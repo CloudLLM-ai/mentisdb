@@ -12,6 +12,8 @@ UNRELEASED
     nor its managed vector sidecars. The dashboard's auto flush setting now reaches chains that
     REST and MCP open (`tests/dashboard_live_settings_tests.rs`,
     `tests/rest_branch_settings_tests.rs`).
+  - fix(tui): the first line of the "DB" logo lines up with the rest of the letters
+    (`tests/tui_view_tests.rs`).
 
 0.14.0.63 DEC/26/2026
   - fix(security): a bearer token limited to some chains stays in them whatever the shape of the
