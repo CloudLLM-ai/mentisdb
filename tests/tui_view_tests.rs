@@ -5,12 +5,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use log::{Level, Log, Record};
 use mentisdb::tui::{draw, AgentInfo, ChainInfo, FocusedPane, LogLine, TuiLogger, TuiState};
-use ratatui::{
-    backend::TestBackend,
-    buffer::Buffer,
-    style::{Color, Modifier},
-    Terminal,
-};
+use ratatui::{backend::TestBackend, buffer::Buffer, style::Color, Terminal};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -63,24 +58,17 @@ fn agent(chain_key: &str, id: &str) -> AgentInfo {
     }
 }
 
-/// The text of each row that is drawn highlighted.
-fn highlighted_rows(buffer: &Buffer) -> Vec<String> {
+/// The rows that carry the selection mark.
+fn marked_rows(buffer: &Buffer) -> Vec<String> {
     (0..buffer.area.height)
-        .filter_map(|y| {
-            let text: String = (0..buffer.area.width)
-                .map(|x| &buffer[(x, y)])
-                .filter(|cell| cell.modifier.contains(Modifier::REVERSED))
-                .map(|cell| cell.symbol())
-                .collect();
-            (!text.trim().is_empty()).then_some(text)
-        })
+        .map(|y| cells(buffer, y).concat())
+        .filter(|row| row.starts_with("│› "))
         .collect()
 }
 
-/// The highlighted agent row is the one `c` copies, with the chain headings
-/// between the rows never selectable.
+/// The marked agent row is the one `c` copies, whatever the order.
 #[test]
-fn the_highlighted_agent_is_the_one_copied() {
+fn the_marked_agent_is_the_one_copied() {
     let mut state = started();
     state.tab_index = 1;
     state.agents = vec![
@@ -89,19 +77,18 @@ fn the_highlighted_agent_is_the_one_copied() {
         agent("beta", "cedar"),
         agent("gamma", "dogwood"),
     ];
-    for expected in ["ash", "birch", "cedar", "dogwood", "ash"] {
-        state.select_agent_next();
+    for (i, agent) in state.agents.iter_mut().enumerate() {
+        agent.memories = i;
+    }
+    render(&mut state, 160, 70);
+    // Most memories first.
+    for expected in ["dogwood", "cedar", "birch", "ash", "ash"] {
         let buffer = render(&mut state, 160, 70);
-        let rows = highlighted_rows(&buffer);
-        let row = rows
-            .iter()
-            .find(|row| row.contains("name-"))
-            .unwrap_or_else(|| panic!("no agent row is highlighted: {rows:?}"));
-        assert!(
-            row.contains(expected),
-            "highlighted {row:?}, not {expected}"
-        );
+        let rows = marked_rows(&buffer);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert!(rows[0].contains(expected), "{rows:?}, not {expected}");
         assert_eq!(state.selected_item_text().as_deref(), Some(expected));
+        press(&mut state, KeyCode::Down);
     }
 }
 
@@ -111,20 +98,14 @@ fn a_selected_agent_stays_in_view() {
     let mut state = started();
     state.tab_index = 1;
     state.agents = (0..40)
-        .map(|i| agent(&format!("chain{}", i / 4), &format!("agent{i:02}")))
+        .map(|i| agent("alpha", &format!("agent{i:02}")))
         .collect();
     state.agent_table_state.select(Some(39));
-    let buffer = render(&mut state, 160, 70);
-    assert!(highlighted_rows(&buffer)
-        .iter()
-        .any(|row| row.contains("agent39")));
+    let buffer = render(&mut state, 80, 24);
+    assert!(marked_rows(&buffer)[0].contains("agent39"));
     state.agent_table_state.select(Some(0));
-    let buffer = render(&mut state, 160, 70);
-    let all: String = (0..70).flat_map(|y| cells(&buffer, y)).collect();
-    assert!(
-        all.contains("agent00") && all.contains(" chain0"),
-        "heading stays with its first row"
-    );
+    let buffer = render(&mut state, 80, 24);
+    assert!(marked_rows(&buffer)[0].contains("agent00"));
 }
 
 fn press(state: &mut TuiState, code: KeyCode) {
@@ -228,24 +209,18 @@ fn chain(key: &str) -> ChainInfo {
     }
 }
 
-/// PageUp and PageDown move the focused pane by a page and leave the others.
+/// PageUp and PageDown move through the tab on screen by a page, and Home and
+/// End to its ends.
 #[test]
-fn paging_acts_on_the_focused_pane() {
+fn paging_moves_the_tab_on_screen() {
     let mut state = started();
     state.log_lines = (0..200)
         .map(|i| LogLine::info(format!("line {i}")))
         .collect();
     state.chains = (0..40).map(|i| chain(&format!("chain{i:02}"))).collect();
     render(&mut state, 160, 70);
+    assert_eq!(state.focused_pane, FocusedPane::Main);
 
-    state.focused_pane = FocusedPane::Logs;
-    press(&mut state, KeyCode::PageDown);
-    assert!(state.log_scroll > 1);
-    press(&mut state, KeyCode::PageUp);
-    assert_eq!(state.log_scroll, 0);
-
-    state.focused_pane = FocusedPane::Tables;
-    state.chain_table_state.select(Some(0));
     press(&mut state, KeyCode::PageDown);
     let page = state.chain_table_state.selected().unwrap();
     assert!(page > 1, "moved {page} rows");
@@ -254,14 +229,25 @@ fn paging_acts_on_the_focused_pane() {
         press(&mut state, KeyCode::PageDown);
     }
     assert_eq!(state.chain_table_state.selected(), Some(39));
-    for _ in 0..40 {
-        press(&mut state, KeyCode::PageUp);
-    }
+    press(&mut state, KeyCode::Home);
     assert_eq!(state.chain_table_state.selected(), Some(0));
+    press(&mut state, KeyCode::End);
+    assert_eq!(state.chain_table_state.selected(), Some(39));
+
+    state.tab_index = 3;
+    render(&mut state, 160, 70);
+    press(&mut state, KeyCode::PageDown);
+    let line = state.selected_item_text().unwrap();
+    assert!(
+        !line.ends_with("line 199") && !line.ends_with("line 198"),
+        "{line}"
+    );
+    press(&mut state, KeyCode::PageUp);
+    assert!(state.selected_item_text().unwrap().ends_with("line 199"));
 }
 
-/// The foreground colour of the row that holds `text`.
-fn row_colour(buffer: &Buffer, text: &str) -> Color {
+/// The foreground colour of the first cell of `text`.
+fn colour_of(buffer: &Buffer, text: &str) -> Color {
     (0..buffer.area.height)
         .find_map(|y| {
             let row = cells(buffer, y).concat();
@@ -272,8 +258,8 @@ fn row_colour(buffer: &Buffer, text: &str) -> Color {
         .unwrap_or_else(|| panic!("{text:?} is not on screen"))
 }
 
-/// A log line is coloured by the level of its record, not by the words in it,
-/// and shows the time it was logged.
+/// A log line's level is coloured by the level of its record, not by the words
+/// in it, and the line shows the time it was logged without the module.
 #[test]
 fn log_colour_follows_the_record_level() {
     let (tx, rx) = mpsc::sync_channel(8);
@@ -292,14 +278,18 @@ fn log_colour_follows_the_record_level() {
         );
     }
     let mut state = started();
+    state.tab_index = 3;
     for line in rx.try_iter() {
         state.add_log(line);
     }
     let buffer = render(&mut state, 160, 70);
-    assert_eq!(row_colour(&buffer, "disk is full"), Color::Red);
-    assert_eq!(row_colour(&buffer, "certificate expires"), Color::Yellow);
-    assert_eq!(row_colour(&buffer, "recovered from"), Color::DarkGray);
+    assert_eq!(colour_of(&buffer, "ERROR"), Color::Red);
+    assert_eq!(colour_of(&buffer, "WARN "), Color::Yellow);
+    assert_eq!(colour_of(&buffer, "INFO "), Color::Green);
     let time = state.log_lines[0].at.format("%H:%M:%S").to_string();
+    let shown: String = (0..70).flat_map(|y| cells(&buffer, y)).collect();
+    assert!(shown.contains(&format!("{time}  ERROR  disk is full")));
+    assert!(!shown.contains("mentisdb::server"));
     assert_eq!(
         state.log_lines[0].to_string(),
         format!("{time} [ERR] mentisdb::server: disk is full")

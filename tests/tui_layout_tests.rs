@@ -175,7 +175,6 @@ fn the_environment_table_takes_the_place_of_the_boxes() {
     }
 
     press(&mut state, KeyCode::Tab);
-    press(&mut state, KeyCode::Tab);
     assert_eq!(state.focused_pane, FocusedPane::Env);
     for _ in 0..30 {
         press(&mut state, KeyCode::Down);
@@ -188,7 +187,7 @@ fn the_environment_table_takes_the_place_of_the_boxes() {
 
     press(&mut state, KeyCode::Esc);
     assert!(screen(&mut state, 120, 40).contains("AGENT PROMPT"));
-    assert_eq!(state.focused_pane, FocusedPane::Tables);
+    assert_eq!(state.focused_pane, FocusedPane::Main);
 }
 
 /// A value or default too long for its column ends in a mark.
@@ -224,7 +223,7 @@ fn warnings_show_until_hidden() {
     state.warn("the door is open to everyone on the network");
     let buffer = render(&mut state, 80, 24);
     let at = find(&buffer, "! the door is open");
-    assert_eq!(at.y, 6, "under the tiles");
+    assert_eq!(at.y, 7, "first in the main panel");
     assert_eq!(buffer[at].fg, Color::Yellow);
     assert!(rows(&buffer)[23].starts_with("Esc hide warnings"));
 
@@ -253,13 +252,13 @@ fn outside_text_is_shown_plain() {
 /// A hint that does not fit is left out whole.
 #[test]
 fn hints_are_never_cut() {
-    let full = "↑↓ select row  ·  ←→ tab  ·  c copy  ·  Tab next pane  ·  e env  ·  q quit  ·  a agent prompt";
+    let full = "↑↓ select row  ·  ←→ tab  ·  / search  ·  c copy  ·  Tab next pane  ·  e env  ·  q quit  ·  a agent prompt";
     let parts: Vec<&str> = full.split("  ·  ").collect();
     let whole: Vec<String> = (0..=parts.len())
         .map(|n| parts[..n].join("  ·  "))
         .collect();
     let mut state = running();
-    for width in 10..=100 {
+    for width in 10..=120 {
         let shown = rows(&render(&mut state, width, 24));
         let hints = shown[23].trim_end();
         assert!(whole.iter().any(|w| w == hints), "{width}: {hints:?}");
@@ -277,7 +276,6 @@ fn keys_copy_from_the_boxes() {
     );
     render(&mut state, 120, 40);
     let mut copied = Vec::new();
-    state.focused_pane = FocusedPane::Logs;
     for _ in 0..3 {
         press(&mut state, KeyCode::Tab);
         copied.push(press(&mut state, KeyCode::Char('c')).unwrap());
@@ -297,17 +295,17 @@ fn tab_skips_a_box_that_is_not_shown() {
     let mut state = running();
     render(&mut state, 80, 24);
     let mut visited = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..3 {
         press(&mut state, KeyCode::Tab);
         visited.push(state.focused_pane);
     }
-    use FocusedPane::{Data, Endpoints, Logs, Prompt, Tables};
-    assert_eq!(visited, [Logs, Prompt, Endpoints, Tables]);
+    use FocusedPane::{Data, Endpoints, Main, Prompt};
+    assert_eq!(visited, [Prompt, Endpoints, Main]);
 
     render(&mut state, 120, 40);
     state.focused_pane = Data;
     render(&mut state, 80, 24);
-    assert_eq!(state.focused_pane, Tables);
+    assert_eq!(state.focused_pane, Main);
 }
 
 /// A click copies what it lands on, and nothing while a dialog is open.

@@ -1,4 +1,7 @@
-//! Text as it goes on the screen.
+//! Text as it goes on the screen. Widths are screen columns: a wide character,
+//! such as most CJK letters and emoji, takes two.
+
+use ratatui::{style::Style, text::Span};
 
 /// `text` with control and bidirectional formatting characters replaced, so
 /// that stored content cannot move the cursor, recolour or reorder the screen.
@@ -8,7 +11,11 @@ pub(super) fn plain(text: &str) -> String {
             if c.is_control()
                 || matches!(
                     c,
-                    '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+                    '\u{061C}'
+                        | '\u{200E}'
+                        | '\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
                 )
             {
                 '?'
@@ -30,40 +37,108 @@ pub(super) fn home_relative(path: &str) -> String {
     }
 }
 
-/// `text` cut to `width` characters, ending in `…` when something was cut.
-pub(super) fn fit(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_string();
-    }
-    let kept = text.chars().take(width.saturating_sub(1));
-    kept.chain((width > 0).then_some('…')).collect()
+/// Columns `text` takes.
+fn columns(text: &str) -> usize {
+    Span::raw(text).width()
 }
 
-/// `text` broken into lines of at most `width` characters, at spaces where it
-/// can be.
+/// The longest start of `text` that fits in `width` columns, never splitting
+/// what is drawn as one character.
+fn head(text: &str, width: usize) -> &str {
+    let mut used = 0;
+    let mut end = 0;
+    for grapheme in Span::raw(text).styled_graphemes(Style::default()) {
+        used += columns(grapheme.symbol);
+        if used > width {
+            break;
+        }
+        end += grapheme.symbol.len();
+    }
+    &text[..end]
+}
+
+/// `text`, which holds no control characters, cut to `width` columns, ending
+/// in `…` when something was cut.
+pub(super) fn fit(text: &str, width: usize) -> String {
+    if columns(text) <= width {
+        return text.to_string();
+    }
+    match width {
+        0 => String::new(),
+        _ => format!("{}…", head(text, width - 1)),
+    }
+}
+
+/// `text`, which holds no control characters, broken into lines of at most
+/// `width` columns, at spaces where it can be. A width under two takes a wide
+/// character as two.
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
+    let width = width.max(2);
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut used = 0;
-    for word in text.split_whitespace() {
-        let mut word: Vec<char> = word.chars().collect();
-        if used > 0 && used + 1 + word.len() > width {
+    for mut word in text.split_whitespace() {
+        if used > 0 && used + 1 + columns(word) > width {
             lines.push(std::mem::take(&mut line));
             used = 0;
         }
-        while word.len() > width {
-            lines.push(word.drain(..width).collect());
+        while columns(word) > width {
+            let (start, rest) = word.split_at(head(word, width).len());
+            lines.push(start.to_string());
+            word = rest;
         }
         if used > 0 {
             line.push(' ');
             used += 1;
         }
-        used += word.len();
-        line.extend(word);
+        used += columns(word);
+        line.push_str(word);
     }
     if !line.is_empty() {
         lines.push(line);
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{columns, fit, plain, wrap};
+
+    /// Cut text ends in a mark and stays within its columns, with a wide
+    /// character at the cut left out whole.
+    #[test]
+    fn fit_counts_columns() {
+        assert_eq!(fit("memory", 6), "memory");
+        assert_eq!(fit("memory", 4), "mem…");
+        assert_eq!(fit("記憶装置", 8), "記憶装置");
+        assert_eq!(fit("記憶装置", 6), "記憶…");
+        assert_eq!(fit("記憶装置", 5), "記憶…");
+        assert_eq!(fit("a記憶", 3), "a…");
+        assert_eq!(fit("記憶", 0), "");
+    }
+
+    /// Wrapped lines stay within their columns and lose nothing.
+    #[test]
+    fn wrap_counts_columns() {
+        assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+        assert_eq!(wrap("記憶 装置", 5), ["記憶", "装置"]);
+        assert_eq!(wrap("a記憶装置", 4), ["a記", "憶装", "置"]);
+        assert_eq!(wrap("🧠🧠🧠", 1), ["🧠", "🧠", "🧠"]);
+        for width in 2..9 {
+            let lines = wrap("思考の鎖 keeps 🧠 memory 長い言葉です", width);
+            assert!(lines.iter().all(|line| columns(line) <= width), "{lines:?}");
+            assert_eq!(
+                lines.concat().replace(' ', ""),
+                "思考の鎖keeps🧠memory長い言葉です"
+            );
+        }
+    }
+
+    /// Every bidirectional control is replaced.
+    #[test]
+    fn plain_replaces_bidirectional_marks() {
+        let marks = "\u{061C}\u{200E}\u{200F}\u{202A}\u{202E}\u{2066}\u{2069}\u{1b}";
+        assert_eq!(plain(marks), "?".repeat(8));
+        assert_eq!(plain("記憶 🧠"), "記憶 🧠");
+    }
 }

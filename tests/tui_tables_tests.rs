@@ -335,7 +335,6 @@ fn a_refresh_keeps_the_selection() {
 
     note(&mut open(dir.path(), "apex"), "ash");
     state.set_tables(first_read(dir.path()));
-    assert_eq!(state.chain_count, 3);
     assert_eq!(state.selected_item_text().as_deref(), Some("middle"));
     state.tab_index = 1;
     assert_eq!(state.selected_item_text().as_deref(), Some("walrus"));

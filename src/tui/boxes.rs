@@ -2,6 +2,7 @@
 //! place, and the line of key hints.
 
 use super::header::panel;
+use super::lists::Tab;
 use super::text::{fit, home_relative, plain};
 use super::{FocusedPane, Hit, TuiState, HIGHLIGHT_STYLE};
 use crossterm::event::KeyCode;
@@ -181,8 +182,23 @@ pub(super) fn draw_hints(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         hints.push(("Esc", "hide warnings", Some(KeyCode::Esc)));
     }
     match state.focused_pane {
-        FocusedPane::Tables => hints.extend([("↑↓", "select row", None), ("←→", "tab", None)]),
-        FocusedPane::Logs => hints.push(("↑↓", "scroll", None)),
+        FocusedPane::Main => {
+            match Tab::of(state.tab_index) {
+                Some(Tab::Logs) => hints.extend([
+                    ("↑↓", "scroll", None),
+                    ("l", "level", Some(KeyCode::Char('l'))),
+                ]),
+                Some(Tab::Agents | Tab::Skills) => hints.extend([
+                    ("↑↓", "select row", None),
+                    ("s", "sort", Some(KeyCode::Char('s'))),
+                ]),
+                Some(Tab::Chains) | None => hints.push(("↑↓", "select row", None)),
+            }
+            hints.extend([
+                ("←→", "tab", None),
+                ("/", "search", Some(KeyCode::Char('/'))),
+            ]);
+        }
         FocusedPane::Endpoints | FocusedPane::Env => hints.push(("↑↓", "select", None)),
         FocusedPane::Prompt | FocusedPane::Data => {}
     }
@@ -194,6 +210,13 @@ pub(super) fn draw_hints(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         ("q", "quit", Some(KeyCode::Char('q'))),
         ("a", "agent prompt", Some(KeyCode::Char('a'))),
     ]);
+    if state.typing {
+        // The keys go into the search.
+        hints = vec![
+            ("Enter", "keep", Some(KeyCode::Enter)),
+            ("Esc", "clear", Some(KeyCode::Esc)),
+        ];
+    }
 
     let mut x = area.x;
     for (key, what, code) in hints {

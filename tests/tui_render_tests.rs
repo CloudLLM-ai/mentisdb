@@ -1,50 +1,16 @@
-//! Behavioral tests for the public terminal UI state, logger, scroll,
-//! selection, modal-dialog handoff, and non-TTY guard in `mentisdb::tui`.
+//! Behavioral tests for the public terminal UI state, logger,
+//! modal-dialog handoff, and non-TTY guard in `mentisdb::tui`.
 #![cfg(feature = "server")]
 
 use log::{Level, Log, Metadata, Record};
 use mentisdb::tui::{
-    init_tui_logger, run_tui, tui_can_run, AgentInfo, ChainInfo, FocusedPane, LogLine, SkillInfo,
-    TuiLogger, TuiState, LOG_CHANNEL_CAPACITY,
+    init_tui_logger, run_tui, tui_can_run, FocusedPane, LogLine, TuiLogger, TuiState,
+    LOG_CHANNEL_CAPACITY,
 };
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-
-fn sample_chain(key: &str) -> ChainInfo {
-    ChainInfo {
-        key: key.to_string(),
-        version: 2,
-        adapter: "binary".to_string(),
-        thoughts: 42,
-        agents: 3,
-        storage_bytes: 12_698,
-        storage_path: format!("/tmp/{key}.mdb"),
-        private: false,
-    }
-}
-
-fn sample_agent(chain_key: &str, name: &str, id: &str) -> AgentInfo {
-    AgentInfo {
-        chain_key: chain_key.to_string(),
-        name: name.to_string(),
-        id: id.to_string(),
-        status: "active".to_string(),
-        memories: 7,
-        description: "test agent".to_string(),
-    }
-}
-
-fn sample_skill(name: &str) -> SkillInfo {
-    SkillInfo {
-        name: name.to_string(),
-        status: "active".to_string(),
-        versions: 2,
-        tags: vec!["ops".to_string(), "cli".to_string()],
-        uploaded_by: "agent-1".to_string(),
-    }
-}
 
 #[test]
 fn tui_logger_formats_error_warn_info_and_filters_debug_trace() {
@@ -124,15 +90,12 @@ fn tui_state_new_initializes_defaults() {
     assert!(state.skills.is_empty());
     assert!(state.log_lines.is_empty());
     assert!(state.primer_text.is_empty());
-    assert_eq!(state.chain_count, 0);
     assert_eq!(state.tab_index, 0);
-    assert_eq!(state.tab_titles, vec!["Chains", "Agents", "Skills"]);
+    assert_eq!(state.tab_titles, vec!["Chains", "Agents", "Skills", "Logs"]);
     assert_eq!(state.chain_table_state.selected(), None);
     assert_eq!(state.agent_table_state.selected(), None);
     assert_eq!(state.skill_table_state.selected(), None);
-    assert_eq!(state.log_scroll, 0);
-    assert!(state.log_auto_scroll);
-    assert!(state.focused_pane == FocusedPane::Tables);
+    assert_eq!(state.focused_pane, FocusedPane::Main);
     assert!(!state.should_quit);
     assert!(state.update_dialog.is_none());
     assert!(state.update_response_tx.is_none());
@@ -144,166 +107,15 @@ fn tui_state_new_initializes_defaults() {
 }
 
 #[test]
-fn add_log_handles_auto_scroll_and_trims_past_5000_entries() {
+fn add_log_trims_past_5000_entries() {
     let mut state = TuiState::new("0.12.3");
-    state.log_scroll = 5;
-    state.log_auto_scroll = true;
-    state.add_log(LogLine::info("entry-0"));
-    assert_eq!(state.log_scroll, 0, "auto-scroll pins viewport to newest");
-
-    state.log_auto_scroll = false;
-    state.log_scroll = 3;
-    state.add_log(LogLine::info("entry-1"));
-    assert_eq!(
-        state.log_scroll, 3,
-        "manual scroll offset must survive incoming logs"
-    );
-
-    // Push past the 5000-entry cap; should drain oldest lines down to 4000.
-    for i in 2..=5000 {
+    // Past the cap of 5000 the oldest lines are dropped, down to 4000.
+    for i in 0..=5000 {
         state.add_log(LogLine::info(format!("entry-{i}")));
     }
     assert_eq!(state.log_lines.len(), 4000);
     assert_eq!(state.log_lines.first().unwrap().message, "entry-1001");
     assert_eq!(state.log_lines.last().unwrap().message, "entry-5000");
-}
-
-#[test]
-fn scroll_logs_toggles_auto_scroll_and_clamps() {
-    let mut state = TuiState::new("0.12.3");
-    for i in 0..4 {
-        state.add_log(LogLine::info(format!("line {i}")));
-    }
-    assert!(state.log_auto_scroll);
-    assert_eq!(state.log_scroll, 0);
-
-    state.scroll_logs_down();
-    assert!(!state.log_auto_scroll);
-    assert_eq!(state.log_scroll, 1);
-
-    for _ in 0..10 {
-        state.scroll_logs_down();
-    }
-    assert_eq!(state.log_scroll, 4);
-
-    // Stepping up while still > 0 keeps auto-scroll disabled.
-    state.scroll_logs_up();
-    assert_eq!(state.log_scroll, 3);
-    assert!(!state.log_auto_scroll);
-
-    // Returning to 0 re-enables auto-scroll.
-    for _ in 0..5 {
-        state.scroll_logs_up();
-    }
-    assert_eq!(state.log_scroll, 0);
-    assert!(state.log_auto_scroll);
-}
-
-#[test]
-fn table_selection_cycles_and_wraps_for_chains_agents_and_skills() {
-    let mut state = TuiState::new("0.12.3");
-
-    // Empty tables stay unselected.
-    state.select_chain_next();
-    state.select_chain_prev();
-    state.select_agent_next();
-    state.select_agent_prev();
-    state.select_skill_next();
-    state.select_skill_prev();
-    assert_eq!(state.chain_table_state.selected(), None);
-    assert_eq!(state.agent_table_state.selected(), None);
-    assert_eq!(state.skill_table_state.selected(), None);
-
-    // Populate 3 items in each table.
-    state.chains = vec![sample_chain("c0"), sample_chain("c1"), sample_chain("c2")];
-    state.agents = vec![
-        sample_agent("c0", "Alpha", "a0"),
-        sample_agent("c0", "Beta", "a1"),
-        sample_agent("c1", "Gamma", "a2"),
-    ];
-    state.skills = vec![sample_skill("s0"), sample_skill("s1"), sample_skill("s2")];
-
-    // Chains: None -> 0 -> 1 -> 2 -> 0, then prev wraps 0 -> 2 -> 1 -> 0.
-    state.select_chain_next();
-    assert_eq!(state.chain_table_state.selected(), Some(0));
-    state.select_chain_next();
-    assert_eq!(state.chain_table_state.selected(), Some(1));
-    state.select_chain_next();
-    assert_eq!(state.chain_table_state.selected(), Some(2));
-    state.select_chain_next();
-    assert_eq!(state.chain_table_state.selected(), Some(0));
-    state.select_chain_prev();
-    assert_eq!(state.chain_table_state.selected(), Some(2));
-    state.select_chain_prev();
-    assert_eq!(state.chain_table_state.selected(), Some(1));
-
-    // Agents: prev from None selects 0, then wraps to 2.
-    state.select_agent_prev();
-    assert_eq!(state.agent_table_state.selected(), Some(0));
-    state.select_agent_prev();
-    assert_eq!(state.agent_table_state.selected(), Some(2));
-    state.select_agent_next();
-    assert_eq!(state.agent_table_state.selected(), Some(0));
-
-    // Skills: next and prev wrap around.
-    state.select_skill_next();
-    assert_eq!(state.skill_table_state.selected(), Some(0));
-    state.select_skill_prev();
-    assert_eq!(state.skill_table_state.selected(), Some(2));
-    state.select_skill_next();
-    assert_eq!(state.skill_table_state.selected(), Some(0));
-    state.select_skill_next();
-    assert_eq!(state.skill_table_state.selected(), Some(1));
-}
-
-#[test]
-fn selected_item_text_covers_all_panes_tabs_and_log_window() {
-    let mut state = TuiState::new("0.12.3");
-    state.chains = vec![sample_chain("chain-alpha"), sample_chain("chain-beta")];
-    state.agents = vec![sample_agent("chain-alpha", "Astro", "agent-astro")];
-    state.skills = vec![sample_skill("skill-deploy")];
-
-    // Prompt box: empty -> None, populated -> primer_text.
-    state.focused_pane = FocusedPane::Prompt;
-    assert_eq!(state.selected_item_text(), None);
-    state.primer_text = "Call mentisdb_bootstrap first.".to_string();
-    assert_eq!(
-        state.selected_item_text().as_deref(),
-        Some("Call mentisdb_bootstrap first.")
-    );
-
-    // Tables pane across all tabs and unknown tab index.
-    state.focused_pane = FocusedPane::Tables;
-    state.tab_index = 0;
-    assert_eq!(state.selected_item_text(), None);
-    state.chain_table_state.select(Some(1));
-    assert_eq!(state.selected_item_text().as_deref(), Some("chain-beta"));
-
-    state.tab_index = 1;
-    assert_eq!(state.selected_item_text(), None);
-    state.agent_table_state.select(Some(0));
-    assert_eq!(state.selected_item_text().as_deref(), Some("agent-astro"));
-
-    state.tab_index = 2;
-    assert_eq!(state.selected_item_text(), None);
-    state.skill_table_state.select(Some(0));
-    assert_eq!(state.selected_item_text().as_deref(), Some("skill-deploy"));
-
-    state.tab_index = 99;
-    assert_eq!(state.selected_item_text(), None);
-
-    // Logs pane: empty -> None, non-empty -> newest-first, scrolled, capped at 50.
-    state.focused_pane = FocusedPane::Logs;
-    assert_eq!(state.selected_item_text(), None);
-    for i in 0..60 {
-        state.add_log(LogLine::info(format!("log-{i:02}")));
-    }
-    state.log_scroll = 2;
-    let copied = state.selected_item_text().expect("visible logs");
-    let lines: Vec<&str> = copied.lines().collect();
-    assert_eq!(lines.len(), 50);
-    assert!(lines[0].ends_with("[INF] log-57"));
-    assert!(lines[49].ends_with("[INF] log-08"));
 }
 
 #[test]

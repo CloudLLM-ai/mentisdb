@@ -235,7 +235,7 @@ pub(super) fn render_crash_overlay(frame: &mut Frame, err: &str, full_area: Rect
         Line::from(Span::styled(err, Style::default().fg(Color::Red))),
         Line::from(""),
         Line::from(Span::styled(
-            "Check the Logs pane for details.  Press q to quit.",
+            "Check the Logs tab for details.  Press q to quit.",
             Style::default().add_modifier(Modifier::DIM),
         )),
     ];
@@ -253,7 +253,8 @@ pub(super) fn render_crash_overlay(frame: &mut Frame, err: &str, full_area: Rect
     let box_height = (lines.len() as u16 + 4).min(full_area.height);
     let popup = Rect {
         x: full_area.width.saturating_sub(box_width) / 2,
-        y: full_area.height.saturating_sub(box_height) / 2,
+        // At the foot, so the newest log lines above it can be read.
+        y: full_area.bottom().saturating_sub(box_height),
         width: box_width,
         height: box_height,
     };
