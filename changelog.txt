@@ -9,6 +9,13 @@ UNRELEASED
     on one file could break its hash chain. A branch from the dashboard no longer replaces a
     chain made while it ran. A failed branch also keeps the lock while others
     wait for it (`tests/dashboard_open_lock_tests.rs`).
+  - fix(tui): the Chains, Agents and Skills tables follow the running daemon. They were filled
+    once at startup. The first read opens each registered chain, as before, but off the screen's
+    lock and under the daemon's own lock for that chain, so it cannot rewrite an old chain's
+    file while the daemon appends to it. Later reads count only new thoughts of the chains the
+    daemon has loaded. A chain another process writes to the same data directory is not followed
+    until a restart (`tests/tui_tables_tests.rs`). New: `tui::TableReader`, `tui::Tables`,
+    `tui::draw`, `TuiState::handle_key` and `TuiState::set_tables`.
   - fix: every live chain is set up the same way, whoever opens it. A chain the web dashboard
     opened, reloaded or created delivered no webhooks and skipped deduplication, and so did a
     branch made from the dashboard, REST or MCP, which also took neither the auto flush setting

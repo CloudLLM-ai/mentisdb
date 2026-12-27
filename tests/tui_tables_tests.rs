@@ -6,14 +6,47 @@ use ed25519_dalek::{Signer, SigningKey};
 use mentisdb::access::{
     policy_thought_input, AccessMode, AllowedKey, KeyRegistrationProof, PolicyRecord,
 };
+use mentisdb::operator::OperatorIdentity;
 use mentisdb::signing::{key_registration_payload, thought_payload_v2, StoredSignature};
-use mentisdb::tui::{draw, load_tables, TuiState};
+use mentisdb::tui::{draw, TableReader, Tables, TuiState};
 use mentisdb::{
-    load_registered_chains, MentisDb, PublicKeyAlgorithm, SkillFormat, SkillRegistry, SkillUpload,
-    StorageAdapterKind, ThoughtInput, ThoughtType,
+    deregister_chain, load_registered_chains, AgentStatus, MentisDb, PublicKeyAlgorithm,
+    SkillFormat, SkillRegistry, SkillUpload, StorageAdapterKind, ThoughtInput, ThoughtType,
 };
 use ratatui::{backend::TestBackend, Terminal};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::RwLock;
+
+type Loaded = dashmap::DashMap<String, Arc<RwLock<MentisDb>>>;
+type OpenLocks = dashmap::DashMap<String, Arc<tokio::sync::Mutex<()>>>;
+
+/// The tables as a reader that has just started sees them.
+fn first_read(dir: &Path) -> Tables {
+    read(&mut TableReader::new(dir, None), dir, &Loaded::new())
+}
+
+fn read(reader: &mut TableReader, dir: &Path, loaded: &Loaded) -> Tables {
+    let skills = RwLock::new(SkillRegistry::open(dir).unwrap());
+    reader.read(loaded, &OpenLocks::new(), &skills)
+}
+
+/// Opens `key` as the daemon would hold it, and returns the held chain.
+fn load(dir: &Path, loaded: &Loaded, key: &str) -> Arc<RwLock<MentisDb>> {
+    let chain = Arc::new(RwLock::new(open(dir, key)));
+    loaded.insert(key.to_string(), Arc::clone(&chain));
+    chain
+}
+
+fn thoughts_of(tables: &Tables, key: &str) -> Option<usize> {
+    tables
+        .chains
+        .iter()
+        .find(|chain| chain.key == key)
+        .map(|chain| chain.thoughts)
+}
 
 fn open(dir: &Path, key: &str) -> MentisDb {
     MentisDb::open_with_key_and_storage_kind(dir, key, StorageAdapterKind::Binary).unwrap()
@@ -72,6 +105,11 @@ fn add_private_segment(chain: &mut MentisDb) {
             StoredSignature::encode_v2(&key().sign(&payload).to_bytes()),
         )
         .unwrap();
+    add_private_thought(chain);
+}
+
+/// Appends a signed thought to the private segment of `chain`.
+fn add_private_thought(chain: &mut MentisDb) {
     let mut secret = ThoughtInput::new(ThoughtType::Insight, "SECRET zebra plan");
     let payload = thought_payload_v2(chain.chain_key(), "gov", &head(chain), &secret);
     secret.signing_key_id = Some("gov-1".into());
@@ -118,7 +156,7 @@ fn screen(state: &mut TuiState) -> String {
 fn a_private_chain_shows_only_public_data() {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path());
-    let tables = load_tables(dir.path());
+    let tables = first_read(dir.path());
 
     let vault = tables.chains.iter().find(|c| c.key == "vault").unwrap();
     assert!(vault.private);
@@ -158,9 +196,345 @@ fn an_unreadable_private_chain_stays_private() {
     std::fs::remove_file(file).unwrap();
     std::fs::create_dir(file).unwrap();
 
-    let tables = load_tables(dir.path());
+    let tables = first_read(dir.path());
     let vault = tables.chains.iter().find(|c| c.key == "vault").unwrap();
     assert!(vault.private);
     assert_eq!(vault.thoughts, 1);
     assert_eq!((vault.agents, vault.total_storage.as_str()), (0, ""));
+}
+
+/// A later read follows the daemon's loaded chains: appends, agent changes, new
+/// chains and deleted ones.
+#[test]
+fn a_later_read_follows_the_loaded_chains() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let loaded = Loaded::new();
+    let mut reader = TableReader::new(dir.path(), None);
+    let notes = load(dir.path(), &loaded, "notes");
+    assert_eq!(
+        thoughts_of(&read(&mut reader, dir.path(), &loaded), "notes"),
+        Some(3)
+    );
+
+    {
+        let mut notes = notes.blocking_write();
+        note(&mut notes, "cedar");
+        notes
+            .upsert_agent(
+                "birch",
+                Some("Birch"),
+                None,
+                Some("files the notes"),
+                Some(AgentStatus::Revoked),
+            )
+            .unwrap();
+    }
+    load(dir.path(), &loaded, "fresh")
+        .blocking_write()
+        .append("elm", ThoughtType::Insight, "first")
+        .unwrap();
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(thoughts_of(&tables, "notes"), Some(4));
+    assert_eq!(thoughts_of(&tables, "fresh"), Some(1));
+    let birch = tables.agents.iter().find(|a| a.id == "birch").unwrap();
+    assert_eq!(birch.name, "Birch");
+    assert_eq!(birch.description, "files the notes");
+    assert_eq!(birch.status, AgentStatus::Revoked.to_string());
+    let cedar = tables.agents.iter().find(|a| a.id == "cedar").unwrap();
+    assert_eq!(cedar.memories, 1);
+
+    // What deleting or merging away a chain does.
+    loaded.remove("notes");
+    deregister_chain(dir.path(), "notes").unwrap();
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(thoughts_of(&tables, "notes"), None);
+    assert!(tables.agents.iter().all(|a| a.chain_key != "notes"));
+}
+
+/// A loaded chain's own count wins over the registry's, which can lag.
+#[test]
+fn a_loaded_chain_is_counted_exactly() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = Loaded::new();
+    let chain = load(dir.path(), &loaded, "busy");
+    let mut reader = TableReader::new(dir.path(), None);
+    for _ in 0..5 {
+        note(&mut chain.blocking_write(), "ash");
+    }
+    let registry = load_registered_chains(dir.path()).unwrap();
+    assert!(
+        registry.chains["busy"].thought_count < 5,
+        "the registry lags"
+    );
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(thoughts_of(&tables, "busy"), Some(5));
+    assert_eq!(tables.agents[0].memories, 5);
+}
+
+/// A chain being written keeps its previous rows, and one replaced by a shorter
+/// chain under the same key is counted again.
+#[test]
+fn busy_and_replaced_chains_are_handled() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = Loaded::new();
+    let chain = load(dir.path(), &loaded, "notes");
+    let mut reader = TableReader::new(dir.path(), None);
+    for _ in 0..3 {
+        note(&mut chain.blocking_write(), "ash");
+    }
+    assert_eq!(
+        thoughts_of(&read(&mut reader, dir.path(), &loaded), "notes"),
+        Some(3)
+    );
+    {
+        let mut writing = chain.blocking_write();
+        note(&mut writing, "ash");
+        let tables = read(&mut reader, dir.path(), &loaded);
+        assert_eq!(thoughts_of(&tables, "notes"), Some(3));
+    }
+
+    let other = tempfile::tempdir().unwrap();
+    let replacement = load(other.path(), &loaded, "notes");
+    note(&mut replacement.blocking_write(), "birch");
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(thoughts_of(&tables, "notes"), Some(1));
+    let agents: Vec<_> = tables
+        .agents
+        .iter()
+        .map(|a| (a.id.as_str(), a.memories))
+        .collect();
+    assert_eq!(agents, [("birch", 1)]);
+}
+
+/// A chain registered after the first read and never loaded shows the registry's
+/// counts, and is not opened to learn more.
+#[test]
+fn a_chain_the_daemon_has_not_loaded_is_not_opened_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reader = TableReader::new(dir.path(), None);
+    assert!(read(&mut reader, dir.path(), &Loaded::new())
+        .chains
+        .is_empty());
+    note(&mut open(dir.path(), "later"), "ash");
+    let tables = read(&mut reader, dir.path(), &Loaded::new());
+    assert_eq!(thoughts_of(&tables, "later"), Some(1));
+    assert!(tables.agents.is_empty());
+}
+
+/// Each selection stays on its item when rows appear above it.
+#[test]
+fn a_refresh_keeps_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "middle"), "birch");
+    note(&mut open(dir.path(), "zoo"), "walrus");
+    let mut state = TuiState::new("1.0.0");
+    state.set_tables(first_read(dir.path()));
+    state.chain_table_state.select(Some(0));
+    state.agent_table_state.select(Some(1));
+
+    note(&mut open(dir.path(), "apex"), "ash");
+    state.set_tables(first_read(dir.path()));
+    assert_eq!(state.chain_count, 3);
+    assert_eq!(state.selected_item_text().as_deref(), Some("middle"));
+    state.tab_index = 1;
+    assert_eq!(state.selected_item_text().as_deref(), Some("walrus"));
+
+    // A selected row that goes leaves the selection next to where it was.
+    deregister_chain(dir.path(), "zoo").unwrap();
+    state.set_tables(first_read(dir.path()));
+    assert_eq!(state.agent_table_state.selected(), Some(1));
+}
+
+/// A chain the daemon is opening is not opened a second time: the reader waits
+/// for the daemon's lock, then counts the daemon's copy.
+#[test]
+fn the_first_read_waits_for_the_daemons_open_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "notes"), "ash");
+    let loaded = Arc::new(Loaded::new());
+    let open_locks = Arc::new(OpenLocks::new());
+    let lock = Arc::clone(&open_locks.entry("notes".to_string()).or_default());
+    let opening = lock.blocking_lock();
+
+    let (done, tables) = std::sync::mpsc::channel();
+    let reading = {
+        let (loaded, open_locks) = (Arc::clone(&loaded), Arc::clone(&open_locks));
+        let dir = dir.path().to_path_buf();
+        std::thread::spawn(move || {
+            let skills = RwLock::new(SkillRegistry::open(&dir).unwrap());
+            let mut reader = TableReader::new(&dir, None);
+            done.send(reader.read(&loaded, &open_locks, &skills)).ok();
+        })
+    };
+    assert!(
+        tables.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the reader did not wait"
+    );
+    // What the daemon holds is ahead of the file.
+    let mut held = open(dir.path(), "notes");
+    held.set_auto_flush(false).unwrap();
+    note(&mut held, "ash");
+    loaded.insert("notes".to_string(), Arc::new(RwLock::new(held)));
+    drop(opening);
+
+    let tables = tables.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(thoughts_of(&tables, "notes"), Some(2));
+    reading.join().unwrap();
+}
+
+/// A private chain whose new copy is locked shows nothing, whatever an earlier
+/// copy of the same length showed.
+#[test]
+fn a_locked_private_chain_loses_its_count() {
+    let dir = tempfile::tempdir().unwrap();
+    // Verification checkpoints are signed by the operator.
+    OperatorIdentity::load_or_create(dir.path()).unwrap();
+    seed(dir.path());
+    let loaded = Loaded::new();
+    let mut reader = TableReader::new(dir.path(), None);
+    let file = load(dir.path(), &loaded, "vault")
+        .blocking_read()
+        .storage_location();
+    assert_eq!(
+        thoughts_of(&read(&mut reader, dir.path(), &loaded), "vault"),
+        Some(1)
+    );
+
+    // Verifying a longer chain and then cutting it back makes the next open
+    // lock it, with the same length and last thought as before.
+    let earlier = std::fs::read(&file).unwrap();
+    add_private_thought(&mut open(dir.path(), "vault"));
+    drop(open(dir.path(), "vault"));
+    std::fs::write(&file, earlier).unwrap();
+    let locked = load(dir.path(), &loaded, "vault");
+    assert!(locked.blocking_read().segments().is_locked());
+
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(thoughts_of(&tables, "vault"), Some(0));
+}
+
+/// A read that is told to stop opens no further chain.
+#[test]
+fn a_stopping_read_gives_up_between_chains() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let mut reader = TableReader::new(dir.path(), None).stop_when({
+        let asked = Arc::clone(&asked);
+        move || asked.fetch_add(1, Ordering::SeqCst) > 0
+    });
+    let tables = read(&mut reader, dir.path(), &Loaded::new());
+    assert_eq!(tables.chains.len(), 1);
+}
+
+/// How many warnings about the chain registry have been logged.
+static REGISTRY_WARNINGS: AtomicUsize = AtomicUsize::new(0);
+
+struct CountWarnings;
+
+impl log::Log for CountWarnings {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        if record.args().to_string().starts_with("chain registry") {
+            REGISTRY_WARNINGS.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// A registry that cannot be read is reported when it starts failing, not on
+/// every read.
+#[test]
+fn an_unreadable_registry_is_reported_once() {
+    log::set_logger(&CountWarnings).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "notes"), "ash");
+    let mut reader = TableReader::new(dir.path(), None);
+    let loaded = Loaded::new();
+    read(&mut reader, dir.path(), &loaded);
+    let registry = dir.path().join("mentisdb-registry.json");
+    let good = std::fs::read(&registry).unwrap();
+    std::fs::write(&registry, "not json").unwrap();
+    for _ in 0..3 {
+        let tables = read(&mut reader, dir.path(), &loaded);
+        assert_eq!(thoughts_of(&tables, "notes"), Some(1), "rows are kept");
+    }
+    assert_eq!(REGISTRY_WARNINGS.load(Ordering::SeqCst), 1);
+    std::fs::write(&registry, good).unwrap();
+    read(&mut reader, dir.path(), &loaded);
+    std::fs::write(&registry, "not json").unwrap();
+    read(&mut reader, dir.path(), &loaded);
+    assert_eq!(REGISTRY_WARNINGS.load(Ordering::SeqCst), 2);
+}
+
+/// The daemon keeps the view's tables current while it serves.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemon_refreshes_the_view() {
+    use mentisdb::server::{start_servers, MentisDbServerConfig, MentisDbServiceConfig};
+    use std::net::SocketAddr;
+    use std::sync::Mutex;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "notes"), "ash");
+    let service =
+        MentisDbServiceConfig::new(dir.path().into(), "notes", StorageAdapterKind::Binary);
+    let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+    let config = MentisDbServerConfig {
+        service,
+        mcp_addr: any_port,
+        rest_addr: any_port,
+        https_mcp_addr: None,
+        https_rest_addr: None,
+        tls_cert_path: dir.path().join("cert.pem"),
+        tls_key_path: dir.path().join("key.pem"),
+        dashboard_addr: None,
+        dashboard_pin: None,
+    };
+    let view = Arc::new(Mutex::new(TuiState::new("1.0.0")));
+    let handles = start_servers(config, Some(Arc::clone(&view)))
+        .await
+        .unwrap();
+    let shows = |thoughts: usize| {
+        let view = Arc::clone(&view);
+        async move {
+            let count = || {
+                let view = view.lock().unwrap();
+                view.chains
+                    .iter()
+                    .find(|c| c.key == "notes")
+                    .map(|c| c.thoughts)
+            };
+            for _ in 0..200 {
+                if count() == Some(thoughts) {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            false
+        }
+    };
+    assert!(shows(1).await, "the first read");
+
+    let body =
+        r#"{"chain_key":"notes","agent_id":"ash","thought_type":"Insight","content":"more"}"#;
+    let request = format!(
+        "POST /v1/thoughts HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut socket = tokio::net::TcpStream::connect(handles.rest.local_addr())
+        .await
+        .unwrap();
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(shows(2).await, "a later read");
+    view.lock().unwrap().should_quit = true;
 }

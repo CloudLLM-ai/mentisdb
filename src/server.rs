@@ -1954,9 +1954,11 @@ pub async fn start_servers_with_migrations(
     // surface would not be visible on another until a disk reload, because
     // each service holds its own DashMap<chain_key, Arc<RwLock<MentisDb>>>.
     let service = Arc::new(MentisDbService::new(config.service.clone()));
-    if let Some(manager) = migrations {
-        service.set_migration_manager(manager);
+    if let Some(manager) = &migrations {
+        service.set_migration_manager(manager.clone());
     }
+    // The terminal view's tables, when there is one, follow this service.
+    let view = tui_state.as_ref().map(Arc::downgrade);
 
     let (event_handler, broadcaster) = SseEventHandler::new(256);
 
@@ -2032,6 +2034,17 @@ pub async fn start_servers_with_migrations(
     } else {
         None
     };
+
+    if let Some(view) = view {
+        let reader = crate::tui::TableReader::new(&config.service.chain_dir, migrations);
+        crate::tui::keep_tables_current(
+            view,
+            reader,
+            service.chains.clone(),
+            service.open_locks.clone(),
+            service.skills.clone(),
+        );
+    }
 
     Ok(MentisDbServerHandles {
         mcp,

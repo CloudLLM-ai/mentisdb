@@ -4,18 +4,27 @@
 //! public thought count of a private chain, none of its agents or its size, and
 //! no skill that is private to a chain.
 
-use super::{AgentInfo, ChainInfo, SkillInfo};
+use super::{AgentInfo, ChainInfo, SkillInfo, TuiState};
 use crate::audience::Audience;
+use crate::migration::MigrationManager;
 use crate::{
     load_registered_chains, skill_chain_scope, MentisDb, MentisDbRegistration, SkillRegistry,
+    StorageAdapterKind, MENTISDB_CURRENT_VERSION,
 };
-use std::collections::HashMap;
-use std::path::Path;
+use dashmap::DashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+use tokio::sync::{Mutex as OpenLock, RwLock};
+
+/// How often the daemon reads the tables again.
+const REFRESH_EVERY: Duration = Duration::from_secs(2);
 
 /// The rows of the three tables.
 #[derive(Clone, Default)]
 pub struct Tables {
-    /// One row per registered chain, ordered by key.
+    /// One row per chain, ordered by key.
     pub chains: Vec<ChainInfo>,
     /// The agents of every public chain, ordered by chain key then agent id.
     pub agents: Vec<AgentInfo>,
@@ -23,90 +32,339 @@ pub struct Tables {
     pub skills: Vec<SkillInfo>,
 }
 
-/// Reads the tables from the data directory, opening each registered chain.
+/// Reads the tables, remembering what it counted so that a later read looks
+/// only at what is new.
 ///
-/// A chain that cannot be opened keeps the counts the registry holds, and a
-/// directory or registry that cannot be read gives empty tables.
+/// The first read opens each registered chain the daemon has not loaded, to
+/// learn its agents. Opening can rewrite an old chain's file, so it holds the
+/// daemon's lock for that chain. After that a chain is read only from the
+/// daemon's loaded chains; one that appears in the registry without being loaded shows the
+/// registry's counts, which can be some appends behind. Writes by another
+/// process to the same data directory are not seen until a restart.
 ///
 /// # Examples
 ///
 /// ```
-/// let dir = std::env::temp_dir().join("mentisdb-doc-empty");
-/// assert!(mentisdb::tui::load_tables(&dir).chains.is_empty());
+/// use dashmap::DashMap;
+/// use mentisdb::{tui::TableReader, SkillRegistry};
+/// use tokio::sync::RwLock;
+///
+/// let dir = std::env::temp_dir().join("mentisdb-doc-tables");
+/// let skills = RwLock::new(SkillRegistry::open(&dir)?);
+/// let mut reader = TableReader::new(&dir, None);
+/// let tables = reader.read(&DashMap::new(), &DashMap::new(), &skills);
+/// assert!(tables.chains.is_empty());
+/// # Ok::<(), std::io::Error>(())
 /// ```
-pub fn load_tables(chain_dir: &Path) -> Tables {
-    let mut tables = Tables::default();
-    let registry = load_registered_chains(chain_dir).unwrap_or_default();
-    for (chain_key, registration) in &registry.chains {
-        let adapter = registration.storage_adapter;
-        match MentisDb::open_with_storage(adapter.for_chain_key(chain_dir, chain_key)) {
-            Ok(chain) => {
-                let (row, agents) = chain_rows(&chain, chain_key, registration);
-                tables.chains.push(row);
-                tables.agents.extend(agents);
+pub struct TableReader {
+    chain_dir: PathBuf,
+    migrations: Option<MigrationManager>,
+    chains: BTreeMap<String, ChainRead>,
+    /// Chains still to be opened from disk; `None` before the first read.
+    unopened: Option<BTreeSet<String>>,
+    skills: Vec<SkillInfo>,
+    registry_unreadable: bool,
+    stop: Box<dyn Fn() -> bool + Send>,
+}
+
+/// The rows last read for one chain.
+struct ChainRead {
+    row: ChainInfo,
+    agents: Vec<AgentInfo>,
+    /// Set when the rows came from the chain itself, not from the registry.
+    counted: Option<Counted>,
+}
+
+/// What has been counted of a chain: chains only grow, so a later read counts
+/// from `len` on.
+#[derive(Default)]
+struct Counted {
+    len: usize,
+    last_hash: String,
+    public: usize,
+    written: HashMap<String, usize>,
+}
+
+impl TableReader {
+    /// A reader of the data directory `chain_dir`. A chain that `migrations`
+    /// is rewriting is left alone until it is done.
+    pub fn new(chain_dir: impl Into<PathBuf>, migrations: Option<MigrationManager>) -> Self {
+        Self {
+            chain_dir: chain_dir.into(),
+            migrations,
+            chains: BTreeMap::new(),
+            unopened: None,
+            skills: Vec::new(),
+            registry_unreadable: false,
+            stop: Box::new(|| false),
+        }
+    }
+
+    /// Makes a read give up between two chains once `stop` returns `true`, so
+    /// that a long first read does not delay the daemon's exit.
+    #[must_use]
+    pub fn stop_when(mut self, stop: impl Fn() -> bool + Send + 'static) -> Self {
+        self.stop = Box::new(stop);
+        self
+    }
+
+    /// The tables as they stand. `loaded` holds the daemon's open chains and
+    /// `open_locks` its per-chain open locks; a chain or skill registry that is
+    /// being written keeps its previous rows.
+    ///
+    /// This does file and chain work: call it off the UI and async threads.
+    pub fn read(
+        &mut self,
+        loaded: &DashMap<String, Arc<RwLock<MentisDb>>>,
+        open_locks: &DashMap<String, Arc<OpenLock<()>>>,
+        skills: &RwLock<SkillRegistry>,
+    ) -> Tables {
+        // The chains are cloned out so that no shard of the map stays locked.
+        let held: BTreeMap<String, Arc<RwLock<MentisDb>>> = loaded
+            .iter()
+            .map(|entry| (entry.key().clone(), Arc::clone(entry.value())))
+            .collect();
+        match load_registered_chains(&self.chain_dir) {
+            Ok(registry) => {
+                self.registry_unreadable = false;
+                self.chains
+                    .retain(|key, _| registry.chains.contains_key(key) || held.contains_key(key));
+                if self.unopened.is_none() {
+                    self.unopened = Some(registry.chains.keys().cloned().collect());
+                }
+                let keys: BTreeSet<&String> = registry.chains.keys().chain(held.keys()).collect();
+                for key in keys {
+                    if (self.stop)() {
+                        break;
+                    }
+                    let registration = registry.chains.get(key);
+                    match held.get(key) {
+                        Some(chain) => self.read_held(key, chain, registration),
+                        None => self.read_unheld(key, registration, loaded, open_locks),
+                    }
+                }
             }
+            // The rows stay as they were until the registry can be read.
             Err(error) => {
-                log::warn!("chain '{chain_key}' could not be read: {error}");
-                tables.chains.push(registry_row(chain_key, registration));
+                if !self.registry_unreadable {
+                    log::warn!("chain registry could not be read: {error}");
+                }
+                self.registry_unreadable = true;
+            }
+        }
+        if let Ok(registry) = skills.try_read() {
+            self.skills = skill_rows(&registry);
+        }
+        Tables {
+            chains: self.chains.values().map(|read| read.row.clone()).collect(),
+            agents: self
+                .chains
+                .values()
+                .flat_map(|read| read.agents.iter().cloned())
+                .collect(),
+            skills: self.skills.clone(),
+        }
+    }
+
+    fn read_held(
+        &mut self,
+        key: &str,
+        chain: &RwLock<MentisDb>,
+        registration: Option<&MentisDbRegistration>,
+    ) {
+        match chain.try_read() {
+            Ok(chain) => self.count(key, &chain, registration),
+            Err(_) => self.fall_back(key, registration),
+        }
+    }
+
+    /// Reads a chain the daemon did not hold when this read began.
+    fn read_unheld(
+        &mut self,
+        key: &str,
+        registration: Option<&MentisDbRegistration>,
+        loaded: &DashMap<String, Arc<RwLock<MentisDb>>>,
+        open_locks: &DashMap<String, Arc<OpenLock<()>>>,
+    ) {
+        if self
+            .chains
+            .get(key)
+            .is_some_and(|read| read.counted.is_some())
+        {
+            return;
+        }
+        let migrating = self
+            .migrations
+            .as_ref()
+            .is_some_and(|manager| manager.gate(key).is_some());
+        let first_time = !migrating
+            && self
+                .unopened
+                .as_mut()
+                .is_some_and(|unopened| unopened.remove(key));
+        let Some(registration) = registration.filter(|_| first_time) else {
+            return self.fall_back(key, registration);
+        };
+        // The entry stays in the map: the daemon removes it once it has opened
+        // the chain, and removing it here could let two openers through.
+        let lock = Arc::clone(&open_locks.entry(key.to_string()).or_default());
+        let guard = lock.blocking_lock();
+        let held = loaded.get(key).map(|chain| Arc::clone(chain.value()));
+        if let Some(chain) = held {
+            drop(guard);
+            return self.read_held(key, &chain, Some(registration));
+        }
+        let adapter = registration.storage_adapter;
+        let opened = MentisDb::open_with_storage(adapter.for_chain_key(&self.chain_dir, key))
+            .inspect_err(|error| log::warn!("chain '{key}' could not be read: {error}"));
+        drop(guard);
+        match opened {
+            Ok(chain) => self.count(key, &chain, Some(registration)),
+            Err(_) => self.fall_back(key, Some(registration)),
+        }
+    }
+
+    /// Rows for a chain that was not read: those it had if it was ever read,
+    /// otherwise the registry's.
+    fn fall_back(&mut self, key: &str, registration: Option<&MentisDbRegistration>) {
+        let Some(registration) = registration else {
+            return;
+        };
+        match self.chains.get(key) {
+            Some(read) if read.counted.is_some() => {}
+            // Sizing a chain scans the data directory, so only on a change.
+            Some(read) if read.row == registry_row(key, registration, &read.row.total_storage) => {}
+            _ => {
+                let size = storage_size(&registration.storage_location);
+                let read = ChainRead {
+                    row: registry_row(key, registration, &size),
+                    agents: Vec::new(),
+                    counted: None,
+                };
+                self.chains.insert(key.to_string(), read);
             }
         }
     }
-    if let Ok(skills) = SkillRegistry::open(chain_dir) {
-        tables.skills = skill_rows(&skills);
+
+    /// Rows for an open chain, counting what was appended since the last read.
+    fn count(&mut self, key: &str, chain: &MentisDb, registration: Option<&MentisDbRegistration>) {
+        let thoughts = chain.thoughts();
+        let previous = self.chains.remove(key);
+        let (previous_size, counted) = match previous {
+            Some(read) => (Some(read.row.total_storage), read.counted),
+            None => (None, None),
+        };
+        // A chain that shrank or was replaced is counted again from the start.
+        let continues = counted.as_ref().is_some_and(|counted| {
+            counted.len <= thoughts.len()
+                && (counted.len == 0 || thoughts[counted.len - 1].hash == counted.last_hash)
+        });
+        let mut counted = counted.filter(|_| continues).unwrap_or_default();
+        let grew = !continues || counted.len < thoughts.len();
+        for thought in &thoughts[counted.len..] {
+            if chain.is_visible(thought, Audience::Public) {
+                counted.public += 1;
+                *counted.written.entry(thought.agent_id.clone()).or_default() += 1;
+            }
+        }
+        counted.len = thoughts.len();
+        counted.last_hash = thoughts.last().map_or_else(String::new, |t| t.hash.clone());
+
+        let private = chain.segments().has_private();
+        let records = &chain.agent_registry().agents;
+        let storage_path = registration.map_or_else(
+            || chain.storage_location(),
+            |registration| registration.storage_location.clone(),
+        );
+        let row = ChainInfo {
+            key: key.to_string(),
+            version: registration.map_or(MENTISDB_CURRENT_VERSION, |r| r.version),
+            adapter: registration
+                .map_or(StorageAdapterKind::Binary, |r| r.storage_adapter)
+                .to_string(),
+            // A private chain's copy can be locked when it is opened, which
+            // hides thoughts already counted.
+            thoughts: if private {
+                chain.visible_thought_count(Audience::Public)
+            } else {
+                counted.public
+            },
+            agents: if private { 0 } else { records.len() },
+            total_storage: match previous_size.filter(|size| !grew && !size.is_empty()) {
+                _ if private => String::new(),
+                Some(size) => size,
+                None => storage_size(&storage_path),
+            },
+            storage_path,
+            private,
+        };
+        let agents = records
+            .values()
+            .filter(|_| !private)
+            .map(|agent| AgentInfo {
+                chain_key: key.to_string(),
+                name: agent.display_name.clone(),
+                id: agent.agent_id.clone(),
+                status: agent.status.to_string(),
+                memories: counted.written.get(&agent.agent_id).copied().unwrap_or(0),
+                description: agent
+                    .description
+                    .as_deref()
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or("—")
+                    .to_string(),
+            })
+            .collect();
+        let read = ChainRead {
+            row,
+            agents,
+            counted: Some(counted),
+        };
+        self.chains.insert(key.to_string(), read);
     }
-    tables
 }
 
-/// The rows of an open chain: its own, and one per agent unless it is private.
-fn chain_rows(
-    chain: &MentisDb,
-    chain_key: &str,
-    registration: &MentisDbRegistration,
-) -> (ChainInfo, Vec<AgentInfo>) {
-    let private = chain.segments().has_private();
-    let records = &chain.agent_registry().agents;
-    let row = ChainInfo {
-        key: chain_key.to_string(),
-        version: registration.version,
-        adapter: registration.storage_adapter.to_string(),
-        thoughts: chain.visible_thought_count(Audience::Public),
-        agents: if private { 0 } else { records.len() },
-        total_storage: if private {
-            String::new()
-        } else {
-            storage_size(&registration.storage_location)
-        },
-        storage_path: registration.storage_location.clone(),
-        private,
+/// Reads the tables into the view every [`REFRESH_EVERY`] until the view quits
+/// or is dropped.
+pub(crate) fn keep_tables_current(
+    view: Weak<Mutex<TuiState>>,
+    mut reader: TableReader,
+    chains: Arc<DashMap<String, Arc<RwLock<MentisDb>>>>,
+    open_locks: Arc<DashMap<String, Arc<OpenLock<()>>>>,
+    skills: Arc<RwLock<SkillRegistry>>,
+) {
+    let quitting = {
+        let view = view.clone();
+        move || {
+            view.upgrade()
+                .is_none_or(|view| view.lock().map_or(true, |view| view.should_quit))
+        }
     };
-    if private {
-        return (row, Vec::new());
-    }
-    let mut written: HashMap<&str, usize> = HashMap::new();
-    for thought in chain.thoughts() {
-        *written.entry(thought.agent_id.as_str()).or_default() += 1;
-    }
-    let agents = records
-        .values()
-        .map(|agent| AgentInfo {
-            chain_key: chain_key.to_string(),
-            name: agent.display_name.clone(),
-            id: agent.agent_id.clone(),
-            status: agent.status.to_string(),
-            memories: written.get(agent.agent_id.as_str()).copied().unwrap_or(0),
-            description: agent
-                .description
-                .as_deref()
-                .filter(|text| !text.trim().is_empty())
-                .unwrap_or("—")
-                .to_string(),
-        })
-        .collect();
-    (row, agents)
+    reader = reader.stop_when(quitting.clone());
+    tokio::spawn(async move {
+        while !quitting() {
+            let (chains, skills) = (Arc::clone(&chains), Arc::clone(&skills));
+            let open_locks = Arc::clone(&open_locks);
+            let read = tokio::task::spawn_blocking(move || {
+                let tables = reader.read(&chains, &open_locks, &skills);
+                (reader, tables)
+            });
+            let Ok((used, tables)) = read.await else {
+                log::error!("the tables stopped refreshing: reading them failed");
+                break;
+            };
+            reader = used;
+            let Some(view) = view.upgrade() else { break };
+            if let Ok(mut view) = view.lock() {
+                view.set_tables(tables);
+            }
+            tokio::time::sleep(REFRESH_EVERY).await;
+        }
+    });
 }
 
 /// The row of a chain from the registry alone.
-fn registry_row(chain_key: &str, registration: &MentisDbRegistration) -> ChainInfo {
+fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: &str) -> ChainInfo {
     let private = registration.has_private;
     ChainInfo {
         key: chain_key.to_string(),
@@ -121,7 +379,7 @@ fn registry_row(chain_key: &str, registration: &MentisDbRegistration) -> ChainIn
         total_storage: if private {
             String::new()
         } else {
-            storage_size(&registration.storage_location)
+            size.to_string()
         },
         storage_path: registration.storage_location.clone(),
         private,

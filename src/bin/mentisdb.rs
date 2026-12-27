@@ -1581,9 +1581,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         storage_root_migration,
     ) = startup_result;
 
-    // Opening every chain takes a while, so it happens before the screen's lock.
-    let tables = tui::load_tables(&config.service.chain_dir);
-
     // ── Update TUI state with completed startup data ────────────────────────
     {
         let mut s = tui_state.lock().unwrap();
@@ -1626,8 +1623,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
         s.endpoint_lines = build_endpoint_lines(&handles);
         append_exposure_warning_lines(&mut s.endpoint_lines, &config);
-
-        s.set_tables(tables);
 
         let mcp_local = format!("http://{}", handles.mcp.local_addr());
         let rest_local = format!("http://{}", handles.rest.local_addr());
@@ -1976,7 +1971,6 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
         storage_root_migration,
     ) = startup_result;
 
-    let tables = tui::load_tables(&config.service.chain_dir);
     {
         let mut s = tui_state.lock().unwrap();
         s.started = true;
@@ -2019,8 +2013,6 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
 
         s.endpoint_lines = build_endpoint_lines(&handles);
         append_exposure_warning_lines(&mut s.endpoint_lines, &config);
-
-        s.set_tables(tables);
 
         let mcp_local = format!("http://{}", handles.mcp.local_addr());
         let rest_local = format!("http://{}", handles.rest.local_addr());
