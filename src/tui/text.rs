@@ -152,7 +152,7 @@ mod tests {
         }
     }
 
-    /// Every bidirectional control is replaced.
+    /// A character that cannot fit still ends the wrapping.
     #[test]
     fn a_character_wider_than_the_line_gets_its_own() {
         // U+17D8 takes three columns.
@@ -160,6 +160,7 @@ mod tests {
         assert_eq!(wrap("\u{17d8}\u{17d8}a", 2), ["\u{17d8}", "\u{17d8}", "a"]);
     }
 
+    /// Every bidirectional control is replaced.
     #[test]
     fn plain_replaces_bidirectional_marks() {
         let marks = "\u{061C}\u{200E}\u{200F}\u{202A}\u{202E}\u{2066}\u{2069}\u{1b}";

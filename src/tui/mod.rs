@@ -26,7 +26,7 @@ pub use data::{TableReader, Tables};
 pub use logger::{init_tui_logger, LogLine, TuiLogger, LOG_CHANNEL_CAPACITY};
 pub use terminal::{run_tui, tui_can_run};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, Utc};
 use crossterm::event::KeyCode;
 use lists::{LogFilter, Sort, Tab};
 use log::Level;
@@ -68,6 +68,14 @@ pub struct ChainInfo {
     /// The counts are the registry's: the chain itself has not been read, so
     /// its agents and thoughts are not known until it is asked for.
     pub unread: bool,
+}
+
+/// `at` on the clock the view shows.
+fn wall_time(offset: Option<FixedOffset>, at: DateTime<Utc>) -> NaiveDateTime {
+    match offset {
+        Some(offset) => at.with_timezone(&offset).naive_local(),
+        None => at.with_timezone(&Local).naive_local(),
+    }
 }
 
 /// A thought, as the Chains tab shows it.
@@ -221,6 +229,8 @@ pub struct TuiState {
     sorts: [Sort; 2],
     /// The chain whose thoughts were asked for and not yet read.
     requested: Option<String>,
+    /// Where times are shown from UTC; `None` is the machine's time zone.
+    utc_offset: Option<FixedOffset>,
     log_filter: LogFilter,
     log_state: TableState,
     /// The main panel as last drawn, and the rows it had room for.
@@ -281,11 +291,27 @@ impl TuiState {
                 },
             ],
             requested: None,
+            utc_offset: None,
             log_filter: LogFilter::default(),
             log_state: TableState::default(),
             main_area: Rect::default(),
             page_rows: 0,
         }
+    }
+
+    /// Shows times at `offset` from UTC in place of the machine's time zone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use chrono::FixedOffset;
+    /// use mentisdb::tui::TuiState;
+    ///
+    /// let mut state = TuiState::new("1.0.0");
+    /// state.set_utc_offset(FixedOffset::east_opt(0).unwrap());
+    /// ```
+    pub fn set_utc_offset(&mut self, offset: FixedOffset) {
+        self.utc_offset = Some(offset);
     }
 
     /// The chain under the selection of the Chains tab.

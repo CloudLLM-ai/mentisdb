@@ -172,6 +172,7 @@ fn the_environment_table_takes_the_place_of_the_boxes() {
     for text in ["VARIABLE", "MENTISDB_SETTING_00", "(default)", "hide env"] {
         assert!(shown.contains(text), "{text}: {shown}");
     }
+    assert!(shown.contains("│ VARIABLE"), "indented: {shown}");
 
     press(&mut state, KeyCode::Tab);
     assert_eq!(state.focused_pane, FocusedPane::Env);

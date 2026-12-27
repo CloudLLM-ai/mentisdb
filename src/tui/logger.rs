@@ -1,6 +1,6 @@
 //! The logger that feeds the log pane.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveTime, Utc};
 use log::{Level, Record};
 use std::fmt;
 use std::sync::mpsc;
@@ -44,9 +44,9 @@ impl LogLine {
     }
 }
 
-/// The line as the pane shows it: time of day (UTC), level, module, message.
-impl fmt::Display for LogLine {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl LogLine {
+    /// The line with `time` as its time of day, then level, module, message.
+    pub(super) fn with_time(&self, time: NaiveTime) -> String {
         let level = match self.level {
             Level::Error => "ERR",
             Level::Warn => "WRN",
@@ -54,11 +54,18 @@ impl fmt::Display for LogLine {
             Level::Debug => "DBG",
             Level::Trace => "TRC",
         };
-        write!(f, "{} [{level}] ", self.at.format("%H:%M:%S"))?;
-        if !self.target.is_empty() {
-            write!(f, "{}: ", self.target)?;
+        let time = time.format("%H:%M:%S");
+        match self.target.as_str() {
+            "" => format!("{time} [{level}] {}", self.message),
+            target => format!("{time} [{level}] {target}: {}", self.message),
         }
-        f.write_str(&self.message)
+    }
+}
+
+/// The line with its time of day in UTC.
+impl fmt::Display for LogLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.with_time(self.at.time()))
     }
 }
 

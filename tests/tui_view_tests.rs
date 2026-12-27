@@ -277,6 +277,7 @@ fn log_colour_follows_the_record_level() {
         );
     }
     let mut state = started();
+    state.set_utc_offset(chrono::FixedOffset::east_opt(0).unwrap());
     state.tab_index = 3;
     for line in rx.try_iter() {
         state.add_log(line);
