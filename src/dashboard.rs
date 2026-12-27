@@ -78,6 +78,8 @@ const LOGIN_HTML: &str = include_str!("dashboard_static/login.html");
 pub(crate) struct DashboardState {
     /// Live chain map shared with the REST service.
     pub chains: Arc<DashMap<String, Arc<RwLock<MentisDb>>>>,
+    /// Per-chain open locks shared with the REST service.
+    pub open_locks: Arc<OpenLocks>,
     /// Live skill registry shared with the REST service.
     pub skills: Arc<RwLock<SkillRegistry>>,
     /// On-disk directory where chain files are stored.
@@ -101,6 +103,39 @@ pub(crate) struct DashboardState {
     /// to the terminal UI when settings are edited from the web interface.
     #[cfg(not(test))]
     pub tui_state: Option<Arc<std::sync::Mutex<crate::tui::TuiState>>>,
+}
+
+// ── Chain open locks ─────────────────────────────────────────────────────────
+
+/// One lock per chain key, held while the chain's live handle is opened,
+/// created or replaced, so that a chain never has two live handles.
+pub type OpenLocks = DashMap<String, Arc<tokio::sync::Mutex<()>>>;
+
+/// The open lock of one chain, held until dropped. The map entry goes with the
+/// last holder, so no two callers ever hold different locks for one chain.
+pub struct OpenGuard<'a> {
+    locks: &'a OpenLocks,
+    chain_key: String,
+    held: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for OpenGuard<'_> {
+    fn drop(&mut self) {
+        self.held = None;
+        // One reference is the map's own: any other belongs to a waiter.
+        self.locks
+            .remove_if(&self.chain_key, |_, lock| Arc::strong_count(lock) == 1);
+    }
+}
+
+/// Wait for the open lock of `chain_key`.
+pub async fn lock_chain_open<'a>(locks: &'a OpenLocks, chain_key: &str) -> OpenGuard<'a> {
+    let lock = Arc::clone(&locks.entry(chain_key.to_string()).or_default());
+    OpenGuard {
+        locks,
+        chain_key: chain_key.to_string(),
+        held: Some(lock.lock_owned().await),
+    }
 }
 
 // ── Exposure warnings ─────────────────────────────────────────────────────────
@@ -1402,6 +1437,41 @@ fn trusted_registry_location(mentisdb_dir: &std::path::Path, location: &str) -> 
     (located.is_file() && located.starts_with(&root)).then_some(located)
 }
 
+/// The chain's handle in the live cache.
+fn live_chain(state: &DashboardState, chain_key: &str) -> Option<Arc<RwLock<MentisDb>>> {
+    state.chains.get(chain_key).map(|r| r.value().clone())
+}
+
+/// The live handle of a chain that was not found, creating the chain unless
+/// another caller has done so meanwhile.
+async fn create_chain(
+    state: &DashboardState,
+    chain_key: &str,
+) -> Result<Arc<RwLock<MentisDb>>, (StatusCode, Json<Value>)> {
+    let _open = lock_chain_open(&state.open_locks, chain_key).await;
+    if let Some(existing) = live_chain(state, chain_key) {
+        if !operator_may_view(state, &*existing.read().await) {
+            return Err(private_chain_locked());
+        }
+        return Ok(existing);
+    }
+    let mut chain = MentisDb::open_with_key_and_storage_kind(
+        &state.mentisdb_dir,
+        chain_key,
+        state.default_storage_adapter,
+    )
+    .map_err(|e| internal_error(format!("open chain '{chain_key}': {e}")))?;
+    chain
+        .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
+        .map_err(internal_error)?;
+    chain
+        .apply_persisted_managed_vector_sidecars()
+        .map_err(internal_error)?;
+    let arc = Arc::new(RwLock::new(chain));
+    state.chains.insert(chain_key.to_string(), arc.clone());
+    Ok(arc)
+}
+
 /// Look up a chain in the live cache; fall back to opening it from disk.
 ///
 /// The opened chain is inserted into `state.chains` so subsequent requests
@@ -1530,6 +1600,13 @@ async fn open_chain_unchecked(
         });
         if disk_ahead {
             if let Some(storage) = registered_storage {
+                let _open = lock_chain_open(&state.open_locks, chain_key).await;
+                // Another request may have reloaded it while this one waited.
+                if let Some(current) = live_chain(state, chain_key) {
+                    if !Arc::ptr_eq(&current, &arc) {
+                        return Ok(current);
+                    }
+                }
                 if let Ok(mut refreshed) = MentisDb::open_with_storage(storage) {
                     if refreshed
                         .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
@@ -1555,6 +1632,10 @@ async fn open_chain_unchecked(
         return Err(not_found(format!("chain '{chain_key}' not found")));
     };
 
+    let _open = lock_chain_open(&state.open_locks, chain_key).await;
+    if let Some(existing) = live_chain(state, chain_key) {
+        return Ok(existing);
+    }
     let mut chain = MentisDb::open_with_storage(storage).map_err(|e| {
         log::error!(target: "mentisdb::dashboard", "failed to open chain '{chain_key}': {e}");
         not_found(format!("chain '{chain_key}' could not be opened"))
@@ -2351,23 +2432,7 @@ async fn api_bootstrap_chain(
     validate_new_chain_key(&chain_key)?;
     let arc = match get_or_open_chain(&state, &chain_key).await {
         Ok(arc) => arc,
-        Err((StatusCode::NOT_FOUND, _)) => {
-            let mut chain = MentisDb::open_with_key_and_storage_kind(
-                &state.mentisdb_dir,
-                &chain_key,
-                state.default_storage_adapter,
-            )
-            .map_err(internal_error)?;
-            chain
-                .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
-                .map_err(internal_error)?;
-            chain
-                .apply_persisted_managed_vector_sidecars()
-                .map_err(internal_error)?;
-            let arc = Arc::new(RwLock::new(chain));
-            state.chains.insert(chain_key.clone(), arc.clone());
-            arc
-        }
+        Err((StatusCode::NOT_FOUND, _)) => create_chain(&state, &chain_key).await?,
         Err(err) => return Err(err),
     };
     let mut chain = arc.write().await;
@@ -3582,23 +3647,7 @@ async fn api_copy_agent_to_chain(
     // live handle is never replaced by a second one.
     let dst_arc = match get_or_open_chain(&state, &target_chain_key).await {
         Ok(arc) => arc,
-        Err((StatusCode::NOT_FOUND, _)) => {
-            let mut chain = MentisDb::open_with_key_and_storage_kind(
-                &state.mentisdb_dir,
-                &target_chain_key,
-                state.default_storage_adapter,
-            )
-            .map_err(|e| internal_error(format!("open target chain '{target_chain_key}': {e}")))?;
-            chain
-                .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
-                .map_err(internal_error)?;
-            chain
-                .apply_persisted_managed_vector_sidecars()
-                .map_err(internal_error)?;
-            let arc = Arc::new(RwLock::new(chain));
-            state.chains.insert(target_chain_key.clone(), arc.clone());
-            arc
-        }
+        Err((StatusCode::NOT_FOUND, _)) => create_chain(&state, &target_chain_key).await?,
         Err(err) => return Err(err),
     };
 
