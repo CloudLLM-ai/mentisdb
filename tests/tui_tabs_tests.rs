@@ -312,6 +312,16 @@ fn wide_text_stays_in_its_column() {
     assert!(text.contains("記憶装…atlasactive"), "{row}");
 }
 
+/// A number leaves two columns before the next column.
+#[test]
+fn a_number_does_not_touch_the_next_column() {
+    let mut state = started();
+    state.tab_index = 1;
+    let shown = rows(&mut state, 120, 40).join("\n");
+    assert!(shown.contains("MEMORIES ▼  DESCRIPTION"), "{shown}");
+    assert!(shown.contains("9  Ash does things"), "{shown}");
+}
+
 /// A log line shows the time it was logged, once.
 #[test]
 fn a_log_line_drops_its_own_date() {

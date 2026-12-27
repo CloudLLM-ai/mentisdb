@@ -2,9 +2,9 @@
 
 use super::chains::draw_chains;
 use super::header::panel;
-use super::lists::{LogFilter, Tab};
+use super::lists::{Column, LogFilter, Tab};
 use super::text::{fit, one_line, plain, wrap};
-use super::{FocusedPane, Hit, TuiState};
+use super::{wall_time, FocusedPane, Hit, TuiState};
 use chrono::NaiveDateTime;
 use log::Level;
 use ratatui::{
@@ -23,7 +23,8 @@ pub(super) fn dim() -> Style {
 }
 
 pub(super) fn strong() -> Style {
-    Style::new().add_modifier(Modifier::BOLD)
+    // The colour is set so that bold text over a border does not take its.
+    Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD)
 }
 
 pub(super) fn accent() -> Style {
@@ -268,6 +269,16 @@ fn column_widths(state: &TuiState, tab: Tab, rows: &[usize], room: u16) -> Vec<u
     widths
 }
 
+/// Columns left empty after a cell. A number ends against the next column, so
+/// it takes two.
+fn gap(column: &Column) -> u16 {
+    if column.numeric {
+        2
+    } else {
+        1
+    }
+}
+
 fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
     if area.height == 0 {
         return;
@@ -304,7 +315,7 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
             _ => "",
         };
         let title = format!("{}{arrow}", column.title);
-        let cell = width.saturating_sub(1);
+        let cell = width.saturating_sub(gap(column));
         put(
             frame,
             area,
@@ -349,7 +360,7 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
             if chosen {
                 style = style.add_modifier(Modifier::BOLD);
             }
-            let cell = width.saturating_sub(1);
+            let cell = width.saturating_sub(gap(column));
             let text = fit(&one_line(&value), usize::from(cell));
             put(
                 frame,
@@ -393,7 +404,9 @@ fn draw_log(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         let chosen = selected == Some(row);
         mark_row(frame, state, area, y, row, chosen);
         let line = &state.log_lines[item];
-        let time = line.at.format("%H:%M:%S").to_string();
+        let time = wall_time(state.utc_offset, line.at)
+            .format("%H:%M:%S")
+            .to_string();
         let (level, colour) = level_word(line.level);
         let message = without_stamp(&line.message);
         let text = if line.target.is_empty() || line.target.starts_with("mentisdb") {

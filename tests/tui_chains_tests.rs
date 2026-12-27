@@ -2,10 +2,11 @@
 //! thoughts, as drawn from what the view holds.
 #![cfg(feature = "server")]
 
-use chrono::{TimeZone, Utc};
+use chrono::{FixedOffset, TimeZone, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mentisdb::tui::{draw, AgentInfo, ChainInfo, ThoughtInfo, TuiState};
-use ratatui::{backend::TestBackend, layout::Position, Terminal};
+use log::Level;
+use mentisdb::tui::{draw, AgentInfo, ChainInfo, LogLine, ThoughtInfo, TuiState};
+use ratatui::{backend::TestBackend, layout::Position, style::Color, Terminal};
 
 fn thought(agent: &str, kind: &str, text: &str) -> ThoughtInfo {
     ThoughtInfo {
@@ -42,6 +43,7 @@ fn agent(name: &str, chain: &str, status: &str, memories: usize) -> AgentInfo {
 fn state_with(chains: Vec<ChainInfo>) -> TuiState {
     let mut state = TuiState::new("1.0.0");
     state.started = true;
+    state.set_utc_offset(FixedOffset::east_opt(0).unwrap());
     state.chains = chains;
     state.chain_table_state.select(Some(0));
     state
@@ -227,5 +229,59 @@ fn small_screens_list_chains_and_never_panic() {
         for height in [1, 10, 14, 18, 24] {
             rows(&mut state, width, height);
         }
+    }
+}
+
+/// Thoughts and log lines are shown, and a log line copied, on the view's
+/// clock, the date included.
+#[test]
+fn times_are_shown_on_the_views_clock() {
+    let mut state = two_chains();
+    state.set_utc_offset(FixedOffset::west_opt(7 * 3600).unwrap());
+    let shown = screen(&mut state);
+    assert!(shown.contains("Jan 01 Juniper"), "{shown}");
+
+    let mut today = thought("Juniper", "Insight", "just written");
+    today.at = Utc::now();
+    let clock = (today.at - chrono::Duration::hours(7)).format("%H:%M");
+    state.chains = vec![chain("atlas", vec![today])];
+    let shown = screen(&mut state);
+    assert!(shown.contains(&format!("{clock}  Juniper")), "{shown}");
+
+    let mut line = LogLine::new(Level::Info, "", "started");
+    line.at = Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap();
+    state.add_log(line);
+    state.tab_index = 3;
+    assert!(screen(&mut state).contains("20:04:05"));
+    let copied = state.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
+    assert_eq!(copied.as_deref(), Some("20:04:05 [INF] started"));
+}
+
+/// Titles drawn over a dim border keep the normal text colour.
+#[test]
+fn titles_do_not_take_the_borders_colour() {
+    let mut state = two_chains();
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let lines: Vec<String> = (0..40)
+        .map(|y| (0..120).map(|x| buffer[(x, y)].symbol()).collect())
+        .collect();
+    for title in [
+        "v1.0.0",
+        "DASHBOARD",
+        "THOUGHTS",
+        "AGENT PROMPT",
+        "ENDPOINTS",
+        "DATA",
+        "Agents on it",
+    ] {
+        let (y, line) = lines
+            .iter()
+            .enumerate()
+            .find(|(_, line)| line.contains(title))
+            .unwrap_or_else(|| panic!("{title}"));
+        let x = line[..line.find(title).unwrap()].chars().count();
+        assert_eq!(buffer[(x as u16, y as u16)].fg, Color::Reset, "{title}");
     }
 }

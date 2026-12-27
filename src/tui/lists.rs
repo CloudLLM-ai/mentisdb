@@ -1,7 +1,7 @@
 //! The rows of the main panel's tabs: which are shown, in what order, and
 //! which one is selected.
 
-use super::{LogLine, TuiState};
+use super::{wall_time, LogLine, TuiState};
 use log::Level;
 use ratatui::widgets::TableState;
 use std::cmp::Reverse;
@@ -65,14 +65,14 @@ const AGENT_COLUMNS: &[Column] = &[
     name("AGENT", 12),
     name("CHAIN", 16),
     text("STATUS", 10),
-    count("MEMORIES", 11),
+    count("MEMORIES", 12),
     text("DESCRIPTION", 0),
 ];
 
 const SKILL_COLUMNS: &[Column] = &[
     name("SKILL", 20),
     text("STATUS", 13),
-    count("VERSIONS", 11),
+    count("VERSIONS", 12),
     name("ADDED BY", 11),
     text("TAGS", 0),
 ];
@@ -390,7 +390,10 @@ impl TuiState {
             Tab::Chains => self.chains[item].key.clone(),
             Tab::Agents => self.agents[item].id.clone(),
             Tab::Skills => self.skills[item].name.clone(),
-            Tab::Logs => self.log_lines[item].to_string(),
+            Tab::Logs => {
+                let line = &self.log_lines[item];
+                line.with_time(wall_time(self.utc_offset, line.at).time())
+            }
         })
     }
 }

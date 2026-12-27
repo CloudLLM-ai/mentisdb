@@ -44,7 +44,7 @@ pub(super) fn banner_height(area: Rect) -> u16 {
 pub(super) fn draw_banner(frame: &mut Frame, state: &TuiState, area: Rect) {
     let version = Span::styled(
         format!(" v{} ", state.version),
-        Style::new().add_modifier(Modifier::BOLD),
+        Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD),
     );
     let block = panel(false).title_top(Line::from(version).right_aligned());
     let inner = block.inner(area);
@@ -100,7 +100,7 @@ pub(super) fn draw_tiles(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     ];
     let areas = Layout::horizontal(tile_widths(&tiles, area.width)).split(area);
     for ((label, value), area) in tiles.into_iter().zip(areas.iter().copied()) {
-        let bold = Style::new().add_modifier(Modifier::BOLD);
+        let bold = Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD);
         let value = if label == "DASHBOARD" {
             let dot = if state.dashboard_url.is_some() {
                 Span::styled("● ", bold.fg(Color::Green))

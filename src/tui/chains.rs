@@ -8,8 +8,8 @@ use super::panel::{
     accent, dim, draw_scrollbar, mark_row, nothing, put, scroll_to_selection, strong,
 };
 use super::text::{fit, one_line, wrap};
-use super::{AgentInfo, ChainInfo, Hit, ThoughtInfo, TuiState};
-use chrono::{DateTime, Utc};
+use super::{wall_time, AgentInfo, ChainInfo, Hit, ThoughtInfo, TuiState};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -218,9 +218,10 @@ fn draw_agents(frame: &mut Frame, state: &TuiState, chain: &ChainInfo, area: Rec
     }
 }
 
-/// The time of a thought: the hour today, the date before that (UTC).
-fn when(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    if at.date_naive() == now.date_naive() {
+/// The time of a thought: the hour today, the date before that.
+/// Both times are on the clock the view shows.
+fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    if at.date() == now.date() {
         at.format("%H:%M").to_string()
     } else {
         at.format("%b %d").to_string()
@@ -320,12 +321,19 @@ fn draw_thoughts(frame: &mut Frame, state: &mut TuiState, chain: &ChainInfo, are
     } else if chain.latest.is_empty() {
         say(body.y, "No thoughts yet.", dim());
     } else {
-        draw_latest(frame, &chain.latest, body, now);
+        draw_latest(frame, &chain.latest, body, state.utc_offset, now);
     }
 }
 
 /// As many whole thoughts as fit; the newest is cut if it alone does not.
-fn draw_latest(frame: &mut Frame, thoughts: &[ThoughtInfo], area: Rect, now: DateTime<Utc>) {
+fn draw_latest(
+    frame: &mut Frame,
+    thoughts: &[ThoughtInfo],
+    area: Rect,
+    offset: Option<FixedOffset>,
+    now: DateTime<Utc>,
+) {
+    let today = wall_time(offset, now);
     let width = area.width.saturating_sub(INDENT);
     let gap = u16::from(area.height > 14);
     let mut y = area.y;
@@ -356,7 +364,7 @@ fn draw_latest(frame: &mut Frame, thoughts: &[ThoughtInfo], area: Rect, now: Dat
             area.x,
             y,
             INDENT,
-            Line::styled(when(thought.at, now), dim()),
+            Line::styled(when(wall_time(offset, thought.at), today), dim()),
         );
         put(frame, area, area.x + INDENT, y, width, head);
         y += 1;

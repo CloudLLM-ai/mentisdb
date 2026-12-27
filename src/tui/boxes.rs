@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Cell, Paragraph, Row, Table},
+    widgets::{Block, Cell, Padding, Paragraph, Row, Table},
     Frame,
 };
 
@@ -35,7 +35,8 @@ fn secondary() -> Style {
 }
 
 fn strong() -> Style {
-    Style::new().add_modifier(Modifier::BOLD)
+    // The colour is set so that bold text over a border does not take its.
+    Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD)
 }
 
 fn titled(state: &TuiState, pane: FocusedPane, title: &'static str) -> Block<'static> {
@@ -132,7 +133,7 @@ pub(super) fn draw_boxes(frame: &mut Frame, state: &mut TuiState, area: Rect) {
 pub(super) fn draw_env(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     // The names have a fixed column; the value and the default share the rest.
     const NAMES: u16 = 30;
-    let rest = area.width.saturating_sub(NAMES + 4);
+    let rest = area.width.saturating_sub(NAMES + 5);
     let values = (rest / 2).max(20.min(rest));
     let defaults = rest - values;
     let fitted = |text: &str, width: u16| fit(&plain(text), usize::from(width));
@@ -157,7 +158,7 @@ pub(super) fn draw_env(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         Constraint::Length(values),
         Constraint::Fill(1),
     ];
-    let block = titled(state, FocusedPane::Env, "Environment");
+    let block = titled(state, FocusedPane::Env, "Environment").padding(Padding::left(1));
     let body = block.inner(area);
     let mut table = Table::new(rows, widths).header(header).block(block);
     if state.focused_pane == FocusedPane::Env {
