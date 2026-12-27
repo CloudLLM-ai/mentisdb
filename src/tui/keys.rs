@@ -1,0 +1,111 @@
+//! What each key press does to the terminal view.
+
+use super::{FocusedPane, TuiState};
+use crossterm::event::{KeyCode, KeyEvent};
+
+impl TuiState {
+    /// Applies one key press to the view.
+    ///
+    /// An open update dialog takes every key until it is answered. Returns the
+    /// text to put on the clipboard when the key asked for a copy.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// use mentisdb::tui::{FocusedPane, TuiState};
+    ///
+    /// let mut state = TuiState::new("1.0.0");
+    /// state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    /// assert!(state.focused_pane == FocusedPane::Logs);
+    /// ```
+    pub fn handle_key(&mut self, key: KeyEvent) -> Option<String> {
+        if self.update_dialog.is_some() {
+            self.answer_update_dialog(key.code);
+        } else if self.update_success.is_some() {
+            self.answer_update_success(key.code);
+        } else {
+            return self.handle_view_key(key.code);
+        }
+        None
+    }
+
+    fn answer_update_dialog(&mut self, code: KeyCode) {
+        let install = match code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => true,
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Enter | KeyCode::Esc => false,
+            _ => return,
+        };
+        if let Some(tx) = self.update_response_tx.take() {
+            let _ = tx.send(install);
+        }
+        self.update_dialog = None;
+    }
+
+    fn answer_update_success(&mut self, code: KeyCode) {
+        let restart = match code {
+            KeyCode::Char('r') | KeyCode::Char('R') => true,
+            KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => false,
+            _ => return,
+        };
+        if let Some(tx) = self.update_success_tx.take() {
+            let _ = tx.send(restart);
+        }
+        self.update_success = None;
+        self.should_quit = true;
+    }
+
+    fn handle_view_key(&mut self, code: KeyCode) -> Option<String> {
+        match code {
+            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
+            KeyCode::Char('c') | KeyCode::Char('C') => return self.selected_item_text(),
+            KeyCode::Tab => self.focused_pane = self.focused_pane.next(),
+            KeyCode::BackTab => self.focused_pane = self.focused_pane.prev(),
+            KeyCode::Up => match self.focused_pane {
+                FocusedPane::TopLeft => self.scroll_left_up(),
+                FocusedPane::TopRight => self.scroll_right_up(),
+                FocusedPane::Logs => self.scroll_logs_up(),
+                FocusedPane::Prime => {}
+                FocusedPane::Tables => self.select_row_prev(),
+            },
+            KeyCode::Down => match self.focused_pane {
+                FocusedPane::TopLeft => self.scroll_left_down(),
+                FocusedPane::TopRight => self.scroll_right_down(),
+                FocusedPane::Logs => self.scroll_logs_down(),
+                FocusedPane::Prime => {}
+                FocusedPane::Tables => self.select_row_next(),
+            },
+            KeyCode::Left if self.focused_pane == FocusedPane::Tables => {
+                let len = self.tab_titles.len();
+                self.tab_index = (self.tab_index + len - 1) % len;
+            }
+            KeyCode::Right if self.focused_pane == FocusedPane::Tables => {
+                self.tab_index = (self.tab_index + 1) % self.tab_titles.len();
+            }
+            KeyCode::PageUp => self.scroll_right_up(),
+            KeyCode::PageDown => self.scroll_right_down(),
+            _ => {}
+        }
+        None
+    }
+
+    /// Selects the previous row of the table on the active tab.
+    pub(super) fn select_row_prev(&mut self) {
+        match self.tab_index {
+            0 => self.select_chain_prev(),
+            1 => self.select_agent_prev(),
+            2 => self.select_skill_prev(),
+            _ => {}
+        }
+    }
+
+    /// Selects the next row of the table on the active tab.
+    pub(super) fn select_row_next(&mut self) {
+        match self.tab_index {
+            0 => self.select_chain_next(),
+            1 => self.select_agent_next(),
+            2 => self.select_skill_next(),
+            _ => {}
+        }
+    }
+}
