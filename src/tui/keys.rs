@@ -112,11 +112,58 @@ impl TuiState {
             KeyCode::Right if self.focused_pane == FocusedPane::Tables => {
                 self.tab_index = (self.tab_index + 1) % self.tab_titles.len();
             }
-            KeyCode::PageUp => self.scroll_right_up(),
-            KeyCode::PageDown => self.scroll_right_down(),
+            KeyCode::PageUp => self.page(false),
+            KeyCode::PageDown => self.page(true),
             _ => {}
         }
         None
+    }
+
+    /// Moves the focused pane by one page of what it showed when last drawn.
+    fn page(&mut self, forward: bool) {
+        let (area, chrome) = match self.focused_pane {
+            FocusedPane::TopLeft => (self.last_top_left_area, 2),
+            FocusedPane::TopRight => (self.last_top_right_area, 2),
+            FocusedPane::Logs => (self.last_logs_area, 2),
+            // The tab bar, the table's borders and its column headings.
+            FocusedPane::Tables => (self.last_tables_area, 6),
+            FocusedPane::Prime => return,
+        };
+        let rows = usize::from(area.height.saturating_sub(chrome)).max(1);
+        if self.focused_pane == FocusedPane::Tables {
+            return self.page_selection(rows, forward);
+        }
+        for _ in 0..rows {
+            match (self.focused_pane, forward) {
+                (FocusedPane::TopLeft, true) => self.scroll_left_down(),
+                (FocusedPane::TopLeft, false) => self.scroll_left_up(),
+                (FocusedPane::TopRight, true) => self.scroll_right_down(),
+                (FocusedPane::TopRight, false) => self.scroll_right_up(),
+                (FocusedPane::Logs, true) => self.scroll_logs_down(),
+                (FocusedPane::Logs, false) => self.scroll_logs_up(),
+                (FocusedPane::Prime | FocusedPane::Tables, _) => {}
+            }
+        }
+    }
+
+    /// Moves the selection of the active table by `rows`, stopping at the ends.
+    fn page_selection(&mut self, rows: usize, forward: bool) {
+        let (table, len) = match self.tab_index {
+            0 => (&mut self.chain_table_state, self.chains.len()),
+            1 => (&mut self.agent_table_state, self.agents.len()),
+            2 => (&mut self.skill_table_state, self.skills.len()),
+            _ => return,
+        };
+        if len == 0 {
+            return;
+        }
+        let at = table.selected().unwrap_or(0);
+        let to = if forward {
+            at.saturating_add(rows)
+        } else {
+            at.saturating_sub(rows)
+        };
+        table.select(Some(to.min(len - 1)));
     }
 
     /// Selects the previous row of the table on the active tab.

@@ -3,7 +3,7 @@
 #![cfg(feature = "server")]
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mentisdb::tui::{draw, AgentInfo, FocusedPane, TuiState};
+use mentisdb::tui::{draw, AgentInfo, ChainInfo, FocusedPane, TuiState};
 use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier, Terminal};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -203,4 +203,57 @@ fn ctrl_c_releases_a_waiting_dialog() {
     std::thread::spawn(move || done.send(waiting.join().unwrap()));
     assert_eq!(finished.recv_timeout(Duration::from_secs(10)), Ok(None));
     assert!(state.lock().unwrap().should_quit);
+}
+
+fn chain(key: &str) -> ChainInfo {
+    ChainInfo {
+        key: key.to_string(),
+        version: 3,
+        adapter: "binary".to_string(),
+        thoughts: 1,
+        agents: 1,
+        total_storage: "1 KB".to_string(),
+        storage_path: format!("/data/{key}.tcbin"),
+    }
+}
+
+/// PageUp and PageDown move the focused pane by a page and leave the others.
+#[test]
+fn paging_acts_on_the_focused_pane() {
+    let mut state = started();
+    state.config_lines = (0..60).map(|i| format!("  K{i}=v")).collect();
+    state.endpoint_lines = (0..60).map(|i| format!("  endpoint {i}")).collect();
+    state.log_lines = (0..200).map(|i| format!("line {i}")).collect();
+    state.chains = (0..40).map(|i| chain(&format!("chain{i:02}"))).collect();
+    render(&mut state, 160, 70);
+
+    state.focused_pane = FocusedPane::TopLeft;
+    press(&mut state, KeyCode::PageDown);
+    assert!(state.left_scroll > 1);
+    assert_eq!((state.right_scroll, state.log_scroll), (0, 0));
+    press(&mut state, KeyCode::PageUp);
+    assert_eq!(state.left_scroll, 0);
+
+    state.focused_pane = FocusedPane::Logs;
+    press(&mut state, KeyCode::PageDown);
+    assert!(state.log_scroll > 1);
+    assert_eq!((state.left_scroll, state.right_scroll), (0, 0));
+    press(&mut state, KeyCode::PageUp);
+    assert_eq!(state.log_scroll, 0);
+
+    state.focused_pane = FocusedPane::Tables;
+    state.chain_table_state.select(Some(0));
+    press(&mut state, KeyCode::PageDown);
+    let page = state.chain_table_state.selected().unwrap();
+    assert!(page > 1, "moved {page} rows");
+    assert_eq!((state.left_scroll, state.right_scroll), (0, 0));
+    // Paging stops at the ends instead of wrapping.
+    for _ in 0..40 {
+        press(&mut state, KeyCode::PageDown);
+    }
+    assert_eq!(state.chain_table_state.selected(), Some(39));
+    for _ in 0..40 {
+        press(&mut state, KeyCode::PageUp);
+    }
+    assert_eq!(state.chain_table_state.selected(), Some(0));
 }
