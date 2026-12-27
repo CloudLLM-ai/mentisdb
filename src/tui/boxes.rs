@@ -192,7 +192,12 @@ pub(super) fn draw_hints(frame: &mut Frame, state: &mut TuiState, area: Rect) {
                     ("↑↓", "select row", None),
                     ("s", "sort", Some(KeyCode::Char('s'))),
                 ]),
-                Some(Tab::Chains) | None => hints.push(("↑↓", "select row", None)),
+                Some(Tab::Chains) | None => {
+                    hints.push(("↑↓", "chain", None));
+                    if state.selected_chain().is_some_and(|chain| chain.unread) {
+                        hints.push(("Enter", "read", Some(KeyCode::Enter)));
+                    }
+                }
             }
             hints.extend([
                 ("←→", "tab", None),

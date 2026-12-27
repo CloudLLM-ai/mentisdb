@@ -40,6 +40,8 @@ fn started() -> TuiState {
         storage_bytes: 2048,
         storage_path: "/data/atlas.tcbin".to_string(),
         private: false,
+        latest: Default::default(),
+        unread: false,
     }];
     state.agents = vec![
         agent("Briar", "atlas", "active", 5),
@@ -311,4 +313,21 @@ fn wide_text_stays_in_its_column() {
     // A wide character takes two cells, the second of them blank.
     let text = row.replace(' ', "");
     assert!(text.contains("記憶装…atlasactive"), "{row}");
+}
+
+/// A log line shows the time it was logged, once.
+#[test]
+fn a_log_line_drops_its_own_date() {
+    let mut state = started();
+    state.tab_index = 3;
+    for message in [
+        "[2026-01-02 03:04:05] access=write op=append",
+        "[not a date] stays",
+    ] {
+        state.add_log(LogLine::new(Level::Info, "mentisdb", message));
+    }
+    let shown = rows(&mut state, 120, 40).join("\n");
+    assert!(shown.contains("INFO   access=write op=append"), "{shown}");
+    assert!(shown.contains("[not a date] stays"), "{shown}");
+    assert!(!shown.contains("2026-01-02"), "{shown}");
 }

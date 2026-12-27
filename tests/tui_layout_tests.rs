@@ -20,6 +20,8 @@ fn chain(key: &str, thoughts: usize, storage_bytes: u64) -> ChainInfo {
         storage_bytes,
         storage_path: format!("/data/{key}.tcbin"),
         private: false,
+        latest: Default::default(),
+        unread: false,
     }
 }
 
@@ -252,7 +254,7 @@ fn outside_text_is_shown_plain() {
 /// A hint that does not fit is left out whole.
 #[test]
 fn hints_are_never_cut() {
-    let full = "↑↓ select row  ·  ←→ tab  ·  / search  ·  c copy  ·  Tab next pane  ·  e env  ·  q quit  ·  a agent prompt";
+    let full = "↑↓ chain  ·  ←→ tab  ·  / search  ·  c copy  ·  Tab next pane  ·  e env  ·  q quit  ·  a agent prompt";
     let parts: Vec<&str> = full.split("  ·  ").collect();
     let whole: Vec<String> = (0..=parts.len())
         .map(|n| parts[..n].join("  ·  "))

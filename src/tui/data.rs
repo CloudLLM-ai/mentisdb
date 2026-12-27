@@ -4,15 +4,15 @@
 //! public thought count of a private chain, none of its agents or its size, and
 //! no skill that is private to a chain.
 
-use super::{AgentInfo, ChainInfo, SkillInfo, TuiState};
+use super::{AgentInfo, ChainInfo, SkillInfo, ThoughtInfo, TuiState};
 use crate::audience::Audience;
 use crate::migration::MigrationManager;
 use crate::{
     load_registered_chains, skill_chain_scope, MentisDb, MentisDbRegistration, SkillRegistry,
-    StorageAdapterKind, MENTISDB_CURRENT_VERSION,
+    StorageAdapterKind, Thought, MENTISDB_CURRENT_VERSION,
 };
 use dashmap::DashMap;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -20,6 +20,13 @@ use tokio::sync::{Mutex as OpenLock, RwLock};
 
 /// How often the daemon reads the tables again.
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
+
+/// How often the wait between two reads looks for a request.
+const WAIT_STEP: Duration = Duration::from_millis(100);
+
+/// The thoughts kept of each chain, and the characters kept of each.
+const LATEST_KEPT: usize = 20;
+const TEXT_KEPT: usize = 600;
 
 /// The rows of the three tables.
 #[derive(Clone, Default)]
@@ -39,7 +46,8 @@ pub struct Tables {
 /// learn its agents. Opening can rewrite an old chain's file, so it holds the
 /// daemon's lock for that chain. After that a chain is read only from the
 /// daemon's loaded chains; one that appears in the registry without being
-/// loaded shows the registry's counts, which can be some appends behind.
+/// loaded shows the registry's counts, which can be some appends behind, until
+/// [`TableReader::request`] asks for it.
 /// Writes by another process to the same data directory are not seen until a
 /// restart.
 ///
@@ -84,6 +92,8 @@ struct Counted {
     last_hash: String,
     public: usize,
     written: HashMap<String, usize>,
+    /// The newest public thoughts, oldest first, naming their writers by id.
+    latest: VecDeque<ThoughtInfo>,
 }
 
 impl TableReader {
@@ -107,6 +117,14 @@ impl TableReader {
     pub fn stop_when(mut self, stop: impl Fn() -> bool + Send + 'static) -> Self {
         self.stop = Box::new(stop);
         self
+    }
+
+    /// Has the next read open `chain_key`, whose thoughts have not been read,
+    /// unless the daemon holds it by then.
+    pub fn request(&mut self, chain_key: &str) {
+        if let Some(unopened) = &mut self.unopened {
+            unopened.insert(chain_key.to_string());
+        }
     }
 
     /// The tables as they stand. `loaded` holds the daemon's open chains and
@@ -251,8 +269,8 @@ impl TableReader {
     fn count(&mut self, key: &str, chain: &MentisDb, registration: Option<&MentisDbRegistration>) {
         let thoughts = chain.thoughts();
         let previous = self.chains.remove(key);
-        let (previous_size, counted) = match previous {
-            Some(read) => (Some(read.row.storage_bytes), read.counted),
+        let (previous_row, counted) = match previous {
+            Some(read) => (Some(read.row), read.counted),
             None => (None, None),
         };
         // A chain that shrank or was replaced is counted again from the start.
@@ -268,6 +286,15 @@ impl TableReader {
                 *counted.written.entry(thought.agent_id.clone()).or_default() += 1;
             }
         }
+        let newest: Vec<&Thought> = thoughts[counted.len..]
+            .iter()
+            .rev()
+            .filter(|thought| chain.is_visible(thought, Audience::Public))
+            .take(LATEST_KEPT)
+            .collect();
+        counted.latest.extend(newest.into_iter().rev().map(kept));
+        let excess = counted.latest.len().saturating_sub(LATEST_KEPT);
+        counted.latest.drain(..excess);
         counted.len = thoughts.len();
         counted.last_hash = thoughts.last().map_or_else(String::new, |t| t.hash.clone());
 
@@ -277,6 +304,22 @@ impl TableReader {
             || chain.storage_location(),
             |registration| registration.storage_location.clone(),
         );
+        let latest = match &previous_row {
+            _ if private => Arc::default(),
+            Some(row) if !grew && !row.unread => Arc::clone(&row.latest),
+            _ => counted
+                .latest
+                .iter()
+                .rev()
+                .map(|thought| ThoughtInfo {
+                    agent: records
+                        .get(&thought.agent)
+                        .map_or(&thought.agent, |agent| &agent.display_name)
+                        .clone(),
+                    ..thought.clone()
+                })
+                .collect(),
+        };
         let row = ChainInfo {
             key: key.to_string(),
             version: registration.map_or(MENTISDB_CURRENT_VERSION, |r| r.version),
@@ -291,13 +334,15 @@ impl TableReader {
                 counted.public
             },
             agents: if private { 0 } else { records.len() },
-            storage_bytes: match previous_size.filter(|_| !grew) {
+            storage_bytes: match previous_row.as_ref().filter(|_| !grew) {
                 _ if private => 0,
-                Some(size) => size,
+                Some(row) => row.storage_bytes,
                 None => chain_bytes(Path::new(&storage_path)),
             },
             storage_path,
             private,
+            latest,
+            unread: false,
         };
         let agents = records
             .values()
@@ -325,8 +370,8 @@ impl TableReader {
     }
 }
 
-/// Reads the tables into the view every [`REFRESH_EVERY`] until the view quits
-/// or is dropped.
+/// Reads the tables into the view every [`REFRESH_EVERY`], and at once when a
+/// chain's thoughts are asked for, until the view quits or is dropped.
 pub(crate) fn keep_tables_current(
     view: Weak<Mutex<TuiState>>,
     mut reader: TableReader,
@@ -342,10 +387,22 @@ pub(crate) fn keep_tables_current(
         }
     };
     reader = reader.stop_when(quitting.clone());
+    let requested = {
+        let view = view.clone();
+        move || {
+            let view = view.upgrade()?;
+            let requested = view.lock().ok()?.requested.clone();
+            requested
+        }
+    };
     tokio::spawn(async move {
         while !quitting() {
             let (chains, skills) = (Arc::clone(&chains), Arc::clone(&skills));
             let open_locks = Arc::clone(&open_locks);
+            let asked = requested();
+            if let Some(key) = &asked {
+                reader.request(key);
+            }
             let read = tokio::task::spawn_blocking(move || {
                 let tables = reader.read(&chains, &open_locks, &skills);
                 (reader, tables)
@@ -358,8 +415,16 @@ pub(crate) fn keep_tables_current(
             let Some(view) = view.upgrade() else { break };
             if let Ok(mut view) = view.lock() {
                 view.set_tables(tables);
+                if view.requested == asked {
+                    view.requested = None;
+                }
             }
-            tokio::time::sleep(REFRESH_EVERY).await;
+            drop(view);
+            let mut waited = Duration::ZERO;
+            while waited < REFRESH_EVERY && !quitting() && requested().is_none() {
+                tokio::time::sleep(WAIT_STEP).await;
+                waited += WAIT_STEP;
+            }
         }
     });
 }
@@ -380,6 +445,18 @@ fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: u64)
         storage_bytes: if private { 0 } else { size },
         storage_path: registration.storage_location.clone(),
         private,
+        latest: Arc::default(),
+        unread: !private,
+    }
+}
+
+/// What is kept of a thought for the Chains tab.
+fn kept(thought: &Thought) -> ThoughtInfo {
+    ThoughtInfo {
+        at: thought.timestamp,
+        agent: thought.agent_id.clone(),
+        kind: thought.thought_type.to_string(),
+        text: thought.content.chars().take(TEXT_KEPT).collect(),
     }
 }
 

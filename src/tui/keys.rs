@@ -97,7 +97,12 @@ impl TuiState {
                 query.pop();
                 self.set_query(query);
             }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::ALT) => {
+            // A letter held with Control or Alt is neither text nor a command.
+            KeyCode::Char(_)
+                if key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {}
+            KeyCode::Char(c) => {
                 query.push(c);
                 self.set_query(query);
             }
@@ -131,6 +136,7 @@ impl TuiState {
             KeyCode::PageDown => self.page(true),
             KeyCode::Home => self.go_to_end(false),
             KeyCode::End => self.go_to_end(true),
+            KeyCode::Enter if self.focused_pane == FocusedPane::Main => self.request_thoughts(),
             KeyCode::Char('/') => {
                 self.focused_pane = FocusedPane::Main;
                 self.typing = true;
@@ -143,6 +149,16 @@ impl TuiState {
             _ => {}
         }
         None
+    }
+
+    /// Asks for the thoughts of the selected chain, when they have not been
+    /// read.
+    pub(super) fn request_thoughts(&mut self) {
+        if Tab::of(self.tab_index) == Some(Tab::Chains) {
+            if let Some(chain) = self.selected_chain().filter(|chain| chain.unread) {
+                self.requested = Some(chain.key.clone());
+            }
+        }
     }
 
     /// Esc closes one thing: the search, the warnings, then the environment
