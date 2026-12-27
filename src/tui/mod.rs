@@ -8,6 +8,7 @@
 #![allow(missing_docs)]
 
 mod boxes;
+mod chains;
 mod data;
 mod header;
 mod keys;
@@ -25,8 +26,9 @@ pub use data::{TableReader, Tables};
 pub use logger::{init_tui_logger, LogLine, TuiLogger, LOG_CHANNEL_CAPACITY};
 pub use terminal::{run_tui, tui_can_run};
 
+use chrono::{DateTime, Utc};
 use crossterm::event::KeyCode;
-use lists::{LogFilter, Sort};
+use lists::{LogFilter, Sort, Tab};
 use log::Level;
 use overlays::{
     render_crash_overlay, render_quit_overlay, render_startup_overlay, render_toast,
@@ -62,8 +64,26 @@ pub struct ChainInfo {
     pub storage_bytes: u64,
     pub storage_path: String,
     /// The chain has private segments: `thoughts` counts the public ones, and
-    /// its agents and size are not shown.
+    /// its agents, size and thoughts are not shown.
     pub private: bool,
+    /// The newest public thoughts, newest first; empty for a private chain.
+    pub latest: Arc<[ThoughtInfo]>,
+    /// The counts are the registry's: the chain itself has not been read, so
+    /// its agents and thoughts are not known until it is asked for.
+    pub unread: bool,
+}
+
+/// A thought, as the Chains tab shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThoughtInfo {
+    /// When it was appended.
+    pub at: DateTime<Utc>,
+    /// The writer's display name.
+    pub agent: String,
+    /// The thought's type.
+    pub kind: String,
+    /// The start of its content.
+    pub text: String,
 }
 
 #[derive(Clone)]
@@ -132,6 +152,8 @@ enum Hit {
     Tab(usize),
     Heading(usize),
     Row(usize),
+    /// Asks for the thoughts of the selected chain.
+    Read,
 }
 
 pub struct TuiState {
@@ -200,6 +222,8 @@ pub struct TuiState {
     typing: bool,
     /// How the agents and the skills are ordered.
     sorts: [Sort; 2],
+    /// The chain whose thoughts were asked for and not yet read.
+    requested: Option<String>,
     log_filter: LogFilter,
     log_state: TableState,
     /// The main panel as last drawn, and the rows it had room for.
@@ -259,11 +283,33 @@ impl TuiState {
                     descending: false,
                 },
             ],
+            requested: None,
             log_filter: LogFilter::default(),
             log_state: TableState::default(),
             main_area: Rect::default(),
             page_rows: 0,
         }
+    }
+
+    /// The chain under the selection of the Chains tab.
+    fn selected_chain(&self) -> Option<&ChainInfo> {
+        let row = self.chain_table_state.selected()?;
+        let item = *self.visible(Tab::Chains).get(row)?;
+        self.chains.get(item)
+    }
+
+    /// The chain whose thoughts were asked for with Enter and are still to be
+    /// read.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::tui::TuiState;
+    ///
+    /// assert_eq!(TuiState::new("1.0.0").requested_chain(), None);
+    /// ```
+    pub fn requested_chain(&self) -> Option<&str> {
+        self.requested.as_deref()
     }
 
     /// Replaces the rows of the three tables, keeping each selection on the

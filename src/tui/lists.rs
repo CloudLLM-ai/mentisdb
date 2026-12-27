@@ -1,7 +1,6 @@
 //! The rows of the main panel's tabs: which are shown, in what order, and
 //! which one is selected.
 
-use super::data::format_bytes;
 use super::{LogLine, TuiState};
 use log::Level;
 use ratatui::widgets::TableState;
@@ -59,12 +58,8 @@ const fn count(title: &'static str, width: u16) -> Column {
     }
 }
 
-const CHAIN_COLUMNS: &[Column] = &[
-    name("CHAIN", 20),
-    count("THOUGHTS", 11),
-    count("AGENTS", 9),
-    count("STORAGE", 11),
-];
+/// The chains are a list of keys, which is what the search matches.
+const CHAIN_COLUMNS: &[Column] = &[name("CHAIN", 0)];
 
 const AGENT_COLUMNS: &[Column] = &[
     name("AGENT", 12),
@@ -175,17 +170,7 @@ impl TuiState {
 
     pub(super) fn cell(&self, tab: Tab, item: usize, column: usize) -> CellValue {
         match tab {
-            Tab::Chains => {
-                let chain = &self.chains[item];
-                match column {
-                    0 => words(chain.key.as_str()),
-                    1 => number(chain.thoughts as u64, chain.thoughts.to_string()),
-                    2 if chain.private => number(0, "—"),
-                    2 => number(chain.agents as u64, chain.agents.to_string()),
-                    _ if chain.private => number(0, "private"),
-                    _ => number(chain.storage_bytes, format_bytes(chain.storage_bytes)),
-                }
-            }
+            Tab::Chains => words(self.chains[item].key.as_str()),
             Tab::Agents => {
                 let agent = &self.agents[item];
                 match column {

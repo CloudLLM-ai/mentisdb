@@ -37,6 +37,11 @@ pub(super) fn home_relative(path: &str) -> String {
     }
 }
 
+/// `text` as one plain line: each run of white space becomes a space.
+pub(super) fn one_line(text: &str) -> String {
+    plain(&text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// Columns `text` takes.
 fn columns(text: &str) -> usize {
     Span::raw(text).width()
@@ -55,6 +60,14 @@ fn head(text: &str, width: usize) -> &str {
         end += grapheme.symbol.len();
     }
     &text[..end]
+}
+
+/// Bytes of the first thing drawn as one character in `text`.
+fn first_character(text: &str) -> usize {
+    Span::raw(text)
+        .styled_graphemes(Style::default())
+        .next()
+        .map_or(text.len(), |grapheme| grapheme.symbol.len())
 }
 
 /// `text`, which holds no control characters, cut to `width` columns, ending
@@ -83,7 +96,12 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
             used = 0;
         }
         while columns(word) > width {
-            let (start, rest) = word.split_at(head(word, width).len());
+            // A character wider than the line takes a line of its own.
+            let cut = match head(word, width).len() {
+                0 => first_character(word),
+                cut => cut,
+            };
+            let (start, rest) = word.split_at(cut);
             lines.push(start.to_string());
             word = rest;
         }
@@ -135,6 +153,13 @@ mod tests {
     }
 
     /// Every bidirectional control is replaced.
+    #[test]
+    fn a_character_wider_than_the_line_gets_its_own() {
+        // U+17D8 takes three columns.
+        assert_eq!(columns("\u{17d8}"), 3);
+        assert_eq!(wrap("\u{17d8}\u{17d8}a", 2), ["\u{17d8}", "\u{17d8}", "a"]);
+    }
+
     #[test]
     fn plain_replaces_bidirectional_marks() {
         let marks = "\u{061C}\u{200E}\u{200F}\u{202A}\u{202E}\u{2066}\u{2069}\u{1b}";

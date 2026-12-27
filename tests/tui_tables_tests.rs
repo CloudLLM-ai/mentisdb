@@ -2,6 +2,7 @@
 //! PIN, so private chains and chain-private skills stay hidden.
 #![cfg(feature = "server")]
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ed25519_dalek::{Signer, SigningKey};
 use mentisdb::access::{
     policy_thought_input, AccessMode, AllowedKey, KeyRegistrationProof, PolicyRecord,
@@ -162,6 +163,7 @@ fn a_private_chain_shows_only_public_data() {
     assert!(vault.private);
     assert_eq!(vault.thoughts, 1);
     assert_eq!((vault.agents, vault.storage_bytes), (0, 0));
+    assert!(vault.latest.is_empty() && !vault.unread);
     assert!(tables.agents.iter().all(|agent| agent.chain_key == "notes"));
 
     let notes = tables.chains.iter().find(|c| c.key == "notes").unwrap();
@@ -180,10 +182,96 @@ fn a_private_chain_shows_only_public_data() {
     let mut state = TuiState::new("1.0.0");
     state.started = true;
     state.set_tables(tables);
-    assert!(screen(&mut state).contains("private"));
+    screen(&mut state);
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert!(screen(&mut state).contains("1 public thought · private"));
     state.tab_index = 1;
     let agents = screen(&mut state);
     assert!(!agents.contains("walker") && !agents.contains("gov"));
+}
+
+/// The newest public thoughts come with a chain's row, and none with a private
+/// one, on screen either.
+#[test]
+fn the_chains_tab_holds_no_thought_of_a_private_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let tables = first_read(dir.path());
+
+    let notes = tables.chains.iter().find(|c| c.key == "notes").unwrap();
+    let writers: Vec<&str> = notes.latest.iter().map(|t| t.agent.as_str()).collect();
+    assert_eq!(writers, ["birch", "ash", "ash"]);
+    assert_eq!(notes.latest[0].kind, "Insight");
+    assert_eq!(notes.latest[0].text, "a public note");
+
+    let mut state = TuiState::new("1.0.0");
+    state.started = true;
+    state.set_tables(tables);
+    assert!(screen(&mut state).contains("a public note"));
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    let shown = screen(&mut state);
+    assert!(shown.contains("Private chain."), "{shown}");
+    for text in ["SECRET", "zebra", "walker", "gov", "a public note"] {
+        assert!(!shown.contains(text), "{text} is on screen");
+    }
+}
+
+/// A chain that was not read is offered, and reading it on request does not
+/// load it into the daemon.
+#[test]
+fn a_chain_that_was_not_read_is_read_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let loaded = Loaded::new();
+    let mut reader = TableReader::new(dir.path(), None);
+    read(&mut reader, dir.path(), &loaded);
+
+    note(&mut open(dir.path(), "later"), "ash");
+    let row = |tables: &Tables| {
+        tables
+            .chains
+            .iter()
+            .find(|c| c.key == "later")
+            .cloned()
+            .unwrap()
+    };
+    let offered = row(&read(&mut reader, dir.path(), &loaded));
+    assert!(offered.unread && offered.latest.is_empty());
+
+    reader.request("later");
+    let tables = read(&mut reader, dir.path(), &loaded);
+    let asked = row(&tables);
+    assert!(!asked.unread);
+    assert_eq!(asked.latest.len(), 1);
+    assert!(tables.agents.iter().any(|a| a.chain_key == "later"));
+    assert!(loaded.is_empty());
+}
+
+/// A loaded chain's latest thoughts keep up with appends, the newest first and
+/// no more than twenty.
+#[test]
+fn latest_thoughts_follow_a_loaded_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let loaded = Loaded::new();
+    let mut reader = TableReader::new(dir.path(), None);
+    let notes = load(dir.path(), &loaded, "notes");
+    read(&mut reader, dir.path(), &loaded);
+
+    {
+        let mut chain = notes.try_write().unwrap();
+        for i in 0..25 {
+            chain
+                .append("birch", ThoughtType::Decision, &format!("decision {i}"))
+                .unwrap();
+        }
+    }
+    let tables = read(&mut reader, dir.path(), &loaded);
+    let row = tables.chains.iter().find(|c| c.key == "notes").unwrap();
+    assert_eq!(row.latest.len(), 20);
+    assert_eq!(row.latest[0].text, "decision 24");
+    assert_eq!(row.latest[19].text, "decision 5");
+    assert_eq!(row.latest[0].kind, "Decision");
 }
 
 /// A private chain whose file cannot be read stays private, from the registry.
@@ -535,5 +623,32 @@ async fn the_daemon_refreshes_the_view() {
     socket.read_to_string(&mut answer).await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(shows(2).await, "a later read");
+
+    // A chain another process writes is read when it is asked for.
+    note(&mut open(dir.path(), "zulu"), "ash");
+    let zulu = || {
+        let view = view.lock().unwrap();
+        view.chains.iter().find(|c| c.key == "zulu").cloned()
+    };
+    let wait = |unread: bool| async move {
+        for _ in 0..200 {
+            if zulu().is_some_and(|c| c.unread == unread) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    };
+    assert!(wait(true).await, "the chain is listed");
+    {
+        let mut view = view.lock().unwrap();
+        view.started = true;
+        screen(&mut view);
+        view.handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+        view.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(view.requested_chain(), Some("zulu"));
+    }
+    assert!(wait(false).await, "the chain is read");
+    assert_eq!(view.lock().unwrap().requested_chain(), None);
     view.lock().unwrap().should_quit = true;
 }

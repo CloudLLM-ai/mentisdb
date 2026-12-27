@@ -206,6 +206,8 @@ fn chain(key: &str) -> ChainInfo {
         storage_bytes: 1024,
         storage_path: format!("/data/{key}.tcbin"),
         private: false,
+        latest: Default::default(),
+        unread: false,
     }
 }
 

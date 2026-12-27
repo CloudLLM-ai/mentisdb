@@ -1,0 +1,234 @@
+//! The Chains tab: the list, the agents on the selected chain and its latest
+//! thoughts, as drawn from what the view holds.
+#![cfg(feature = "server")]
+
+use chrono::{TimeZone, Utc};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mentisdb::tui::{draw, AgentInfo, ChainInfo, ThoughtInfo, TuiState};
+use ratatui::{backend::TestBackend, layout::Position, Terminal};
+
+fn thought(agent: &str, kind: &str, text: &str) -> ThoughtInfo {
+    ThoughtInfo {
+        at: Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap(),
+        agent: agent.to_string(),
+        kind: kind.to_string(),
+        text: text.to_string(),
+    }
+}
+
+fn chain(key: &str, latest: Vec<ThoughtInfo>) -> ChainInfo {
+    ChainInfo {
+        key: key.to_string(),
+        version: 3,
+        adapter: "binary".to_string(),
+        thoughts: latest.len(),
+        agents: 2,
+        storage_bytes: 2048,
+        storage_path: format!("/data/{key}.tcbin"),
+        private: false,
+        latest: latest.into(),
+        unread: false,
+    }
+}
+
+fn agent(name: &str, chain: &str, status: &str, memories: usize) -> AgentInfo {
+    AgentInfo {
+        chain_key: chain.to_string(),
+        name: name.to_string(),
+        id: name.to_lowercase(),
+        status: status.to_string(),
+        memories,
+        description: String::new(),
+    }
+}
+
+fn state_with(chains: Vec<ChainInfo>) -> TuiState {
+    let mut state = TuiState::new("1.0.0");
+    state.started = true;
+    state.chains = chains;
+    state.chain_table_state.select(Some(0));
+    state
+}
+
+fn rows(state: &mut TuiState, width: u16, height: u16) -> Vec<String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| draw(frame, state)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..height)
+        .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+        .collect()
+}
+
+fn screen(state: &mut TuiState) -> String {
+    rows(state, 160, 52).join("\n")
+}
+
+fn press(state: &mut TuiState, code: KeyCode) {
+    state.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn two_chains() -> TuiState {
+    let mut state = state_with(vec![
+        chain(
+            "atlas",
+            vec![
+                thought("Juniper", "LessonLearned", "the newest thought"),
+                thought("Marlow", "Constraint", "an older thought"),
+            ],
+        ),
+        chain("billing", vec![thought("Tern", "Insight", "billing note")]),
+    ]);
+    state.agents = vec![
+        agent("Marlow", "atlas", "active", 1),
+        agent("Juniper", "atlas", "active", 8),
+        agent("Sable", "atlas", "revoked", 3),
+        agent("Tern", "billing", "active", 1),
+    ];
+    state
+}
+
+/// The selected chain's agents, most memories first, and its thoughts, newest
+/// first, follow the selection.
+#[test]
+fn the_panes_follow_the_selected_chain() {
+    let mut state = two_chains();
+    let shown = screen(&mut state);
+    for text in [
+        "atlas (2)",
+        "billing (1)",
+        "Agents on it (2)",
+        "2 thoughts · 2 KB · last write",
+        "Jan 02 Juniper  LessonLearned",
+        "Jan 02 Marlow  Constraint",
+        "the newest thought",
+    ] {
+        assert!(shown.contains(text), "{text} in\n{shown}");
+    }
+    let at = |text: &str| shown.find(text).unwrap();
+    assert!(at("the newest thought") < at("an older thought"));
+    let lines = rows(&mut state, 160, 52);
+    let line_of = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap();
+    assert!(line_of("│  Juniper") < line_of("│  Sable"));
+    assert!(lines[line_of("│  Sable")].contains("revoked"));
+    assert!(!shown.contains("billing note"));
+
+    press(&mut state, KeyCode::Down);
+    let shown = screen(&mut state);
+    assert!(shown.contains("billing note") && shown.contains("1 thought · "));
+    assert!(!shown.contains("the newest thought") && !shown.contains("Juniper"));
+}
+
+/// Thoughts wrap inside their pane, and a wide one does not spill over the
+/// border.
+#[test]
+fn long_and_wide_thoughts_stay_in_their_pane() {
+    let long = "alpha bravo charlie delta ".repeat(8);
+    let wide = "記憶装置".repeat(25);
+    let mut state = state_with(vec![chain(
+        "atlas",
+        vec![
+            thought("Juniper", "Insight", &long),
+            thought("Marlow", "Insight", &wide),
+        ],
+    )]);
+    let lines = rows(&mut state, 80, 40);
+    let text: Vec<&String> = lines.iter().filter(|line| line.contains("alpha")).collect();
+    assert!(text.len() > 3, "{lines:#?}");
+    let wide: Vec<&String> = lines.iter().filter(|line| line.contains('記')).collect();
+    assert!(wide.len() > 3, "{lines:#?}");
+    assert!(text.iter().chain(&wide).all(|line| line.ends_with('│')));
+}
+
+/// Stored text reaches the screen without control or bidirectional characters.
+#[test]
+fn thought_text_is_shown_plain() {
+    let hostile = "\u{1b}[31mred\u{1b}[0m \u{7}bell \u{202e}turned \u{61c}mark";
+    let mut state = state_with(vec![chain(
+        "at\u{1b}las",
+        vec![thought("Jun\u{202e}iper", "Ins\u{1b}ight", hostile)],
+    )]);
+    state.chains[0].agents = 1;
+    state.agents = vec![agent("Mar\u{1b}low", "at\u{1b}las", "active", 1)];
+    let shown = screen(&mut state);
+    assert!(shown.contains("bell"));
+    assert!(!shown
+        .chars()
+        .any(|c| (c.is_control() && c != '\n') || matches!(c, '\u{202e}' | '\u{61c}')));
+}
+
+/// A private chain shows no thought and no agent, whatever the view holds.
+#[test]
+fn a_private_chain_has_no_panes_to_read() {
+    let mut state = two_chains();
+    state.chains[0].private = true;
+    let shown = screen(&mut state);
+    assert!(shown.contains("Private chain."), "{shown}");
+    assert!(shown.contains("2 public thoughts · private"), "{shown}");
+    for text in ["the newest thought", "Juniper", "Enter reads"] {
+        assert!(!shown.contains(text), "{text} in\n{shown}");
+    }
+}
+
+/// A chain that was not read asks for nothing until Enter or a click on the
+/// offer.
+#[test]
+fn an_unread_chain_is_read_only_when_asked() {
+    let mut unread = chain("atlas", Vec::new());
+    unread.unread = true;
+    let mut state = state_with(vec![chain("billing", Vec::new()), unread]);
+    screen(&mut state);
+    press(&mut state, KeyCode::Enter);
+    assert_eq!(state.requested_chain(), None, "a chain that was read");
+
+    press(&mut state, KeyCode::Down);
+    let lines = rows(&mut state, 160, 52);
+    let y = lines
+        .iter()
+        .position(|line| line.contains("Enter reads its thoughts."))
+        .unwrap();
+    assert!(lines.iter().any(|line| line.contains("Enter read")));
+    assert_eq!(state.requested_chain(), None, "selecting asks for nothing");
+
+    let x = lines[y]
+        .chars()
+        .collect::<Vec<_>>()
+        .windows(5)
+        .position(|word| word == ['E', 'n', 't', 'e', 'r'])
+        .unwrap();
+    state.click(Position::new(x as u16, y as u16));
+    assert_eq!(state.requested_chain(), Some("atlas"));
+    assert!(screen(&mut state).contains("Reading…"));
+
+    let mut state = state_with(vec![{
+        let mut unread = chain("atlas", Vec::new());
+        unread.unread = true;
+        unread
+    }]);
+    press(&mut state, KeyCode::Enter);
+    assert_eq!(state.requested_chain(), Some("atlas"));
+}
+
+/// The smallest design size lists at least five chains, and smaller screens
+/// draw.
+#[test]
+fn small_screens_list_chains_and_never_panic() {
+    let chains = (0..8)
+        .map(|i| {
+            chain(
+                &format!("chain-{i}"),
+                vec![thought("Juniper", "Insight", "a note that is rather long")],
+            )
+        })
+        .collect();
+    let mut state = state_with(chains);
+    let shown = rows(&mut state, 80, 24).join("\n");
+    let listed = (0..8)
+        .filter(|i| shown.contains(&format!("chain-{i} (")))
+        .count();
+    assert!(listed >= 5, "{shown}");
+    for width in 10..=90 {
+        for height in [1, 10, 14, 18, 24] {
+            rows(&mut state, width, height);
+        }
+    }
+}

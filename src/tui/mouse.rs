@@ -59,6 +59,10 @@ impl TuiState {
                 self.focused_pane = FocusedPane::Main;
                 self.sort_by(column);
             }
+            Some(Hit::Read) => {
+                self.focused_pane = FocusedPane::Main;
+                self.request_thoughts();
+            }
             Some(Hit::Row(row)) => {
                 self.focused_pane = FocusedPane::Main;
                 if let Some(tab) = Tab::of(self.tab_index) {

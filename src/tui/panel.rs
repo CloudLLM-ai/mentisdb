@@ -1,9 +1,11 @@
 //! The main panel: its tabs, the warnings, the tables and the log.
 
+use super::chains::draw_chains;
 use super::header::panel;
 use super::lists::{LogFilter, Tab};
-use super::text::{fit, plain, wrap};
+use super::text::{fit, one_line, plain, wrap};
 use super::{FocusedPane, Hit, TuiState};
+use chrono::NaiveDateTime;
 use log::Level;
 use ratatui::{
     layout::Rect,
@@ -16,20 +18,20 @@ use ratatui::{
 /// Columns the selection mark takes at the left of a row.
 const MARK: u16 = 2;
 
-fn dim() -> Style {
+pub(super) fn dim() -> Style {
     Style::new().fg(Color::DarkGray)
 }
 
-fn strong() -> Style {
+pub(super) fn strong() -> Style {
     Style::new().add_modifier(Modifier::BOLD)
 }
 
-fn accent() -> Style {
+pub(super) fn accent() -> Style {
     strong().fg(Color::Yellow)
 }
 
 /// Draws `span` on the row of `area` that starts at `x`, `width` wide.
-fn put(frame: &mut Frame, area: Rect, x: u16, y: u16, width: u16, line: Line) {
+pub(super) fn put(frame: &mut Frame, area: Rect, x: u16, y: u16, width: u16, line: Line) {
     let cell = Rect {
         x,
         y,
@@ -37,6 +39,16 @@ fn put(frame: &mut Frame, area: Rect, x: u16, y: u16, width: u16, line: Line) {
         height: 1,
     };
     frame.render_widget(line, cell.intersection(area));
+}
+
+/// `message` without a `[date time]` of its own at the start: the line shows
+/// when it was logged.
+fn without_stamp(message: &str) -> &str {
+    message
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+        .filter(|(stamp, _)| NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S").is_ok())
+        .map_or(message, |(_, rest)| rest)
 }
 
 pub(super) fn draw_panel(frame: &mut Frame, state: &mut TuiState, area: Rect) {
@@ -47,6 +59,7 @@ pub(super) fn draw_panel(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     draw_tabs(frame, state, area);
     let inner = draw_warnings(frame, state, inner);
     match Tab::of(state.tab_index) {
+        Some(Tab::Chains) => draw_chains(frame, state, inner),
         Some(Tab::Logs) => draw_log(frame, state, inner),
         Some(tab) => draw_table(frame, state, tab, inner),
         None => {}
@@ -123,7 +136,7 @@ fn draw_warnings(frame: &mut Frame, state: &TuiState, area: Rect) -> Rect {
     let lines: Vec<Line> = state
         .warnings
         .iter()
-        .flat_map(|warning| wrap(&format!("! {}", plain(warning)), width))
+        .flat_map(|warning| wrap(&format!("! {}", one_line(warning)), width))
         .map(|line| Line::styled(format!(" {line}"), accent()))
         .collect();
     let height = (lines.len() as u16).min(area.height / 2);
@@ -137,7 +150,7 @@ fn draw_warnings(frame: &mut Frame, state: &TuiState, area: Rect) -> Rect {
 
 /// Scrolls so that the selection is among the `room` rows shown of `len`,
 /// selecting the first row if none is. Returns the first row to show.
-fn scroll_to_selection(table: &mut TableState, len: usize, room: usize) -> usize {
+pub(super) fn scroll_to_selection(table: &mut TableState, len: usize, room: usize) -> usize {
     if len == 0 {
         table.select(None);
         return 0;
@@ -154,7 +167,7 @@ fn scroll_to_selection(table: &mut TableState, len: usize, room: usize) -> usize
 }
 
 /// A thumb on the right edge when there are more rows than fit.
-fn draw_scrollbar(frame: &mut Frame, area: Rect, len: usize, first: usize) {
+pub(super) fn draw_scrollbar(frame: &mut Frame, area: Rect, len: usize, first: usize) {
     let room = usize::from(area.height);
     if room == 0 || len <= room {
         return;
@@ -167,7 +180,7 @@ fn draw_scrollbar(frame: &mut Frame, area: Rect, len: usize, first: usize) {
     }
 }
 
-fn nothing(state: &TuiState) -> Line<'static> {
+pub(super) fn nothing(state: &TuiState) -> Line<'static> {
     let text = if state.query.is_empty() {
         "Nothing here yet.".to_string()
     } else {
@@ -180,7 +193,7 @@ fn nothing(state: &TuiState) -> Line<'static> {
 }
 
 /// The mark and the click target of one row, at `y`.
-fn mark_row(
+pub(super) fn mark_row(
     frame: &mut Frame,
     state: &mut TuiState,
     area: Rect,
@@ -236,7 +249,7 @@ fn column_widths(state: &TuiState, tab: Tab, rows: &[usize], room: u16) -> Vec<u
             }
             let longest = rows
                 .iter()
-                .map(|&item| Line::raw(plain(&state.cell(tab, item, i).text)).width())
+                .map(|&item| Line::raw(one_line(&state.cell(tab, item, i).text)).width())
                 .max()
                 .unwrap_or(0);
             // One column of space follows the text.
@@ -337,7 +350,7 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
                 style = style.add_modifier(Modifier::BOLD);
             }
             let cell = width.saturating_sub(1);
-            let text = fit(&plain(&value), usize::from(cell));
+            let text = fit(&one_line(&value), usize::from(cell));
             put(
                 frame,
                 body,
@@ -382,19 +395,15 @@ fn draw_log(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         let line = &state.log_lines[item];
         let time = line.at.format("%H:%M:%S").to_string();
         let (level, colour) = level_word(line.level);
-        let words = line
-            .message
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let message = without_stamp(&line.message);
         let text = if line.target.is_empty() || line.target.starts_with("mentisdb") {
-            words
+            message.to_string()
         } else {
-            format!("{}: {words}", line.target)
+            format!("{}: {message}", line.target)
         };
         let room = area.width.saturating_sub(MARK + 18);
         let style = if chosen { strong() } else { Style::new() };
-        let text = fit(&plain(&text), usize::from(room));
+        let text = fit(&one_line(&text), usize::from(room));
         put(frame, area, area.x + MARK, y, 8, Line::styled(time, dim()));
         put(
             frame,
