@@ -19,12 +19,9 @@ fn thought(agent: &str, kind: &str, text: &str) -> ThoughtInfo {
 fn chain(key: &str, latest: Vec<ThoughtInfo>) -> ChainInfo {
     ChainInfo {
         key: key.to_string(),
-        version: 3,
-        adapter: "binary".to_string(),
         thoughts: latest.len(),
         agents: 2,
         storage_bytes: 2048,
-        storage_path: format!("/data/{key}.tcbin"),
         private: false,
         latest: latest.into(),
         unread: false,

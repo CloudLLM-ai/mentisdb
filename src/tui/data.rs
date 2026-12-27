@@ -9,7 +9,7 @@ use crate::audience::Audience;
 use crate::migration::MigrationManager;
 use crate::{
     load_registered_chains, skill_chain_scope, MentisDb, MentisDbRegistration, SkillRegistry,
-    StorageAdapterKind, Thought, MENTISDB_CURRENT_VERSION,
+    Thought,
 };
 use dashmap::DashMap;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -322,10 +322,6 @@ impl TableReader {
         };
         let row = ChainInfo {
             key: key.to_string(),
-            version: registration.map_or(MENTISDB_CURRENT_VERSION, |r| r.version),
-            adapter: registration
-                .map_or(StorageAdapterKind::Binary, |r| r.storage_adapter)
-                .to_string(),
             // A private chain's copy can be locked when it is opened, which
             // hides thoughts already counted.
             thoughts: if private {
@@ -339,7 +335,6 @@ impl TableReader {
                 Some(row) => row.storage_bytes,
                 None => chain_bytes(Path::new(&storage_path)),
             },
-            storage_path,
             private,
             latest,
             unread: false,
@@ -434,8 +429,6 @@ fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: u64)
     let private = registration.has_private;
     ChainInfo {
         key: chain_key.to_string(),
-        version: registration.version,
-        adapter: registration.storage_adapter.to_string(),
         thoughts: if private {
             registration.public_thought_count as usize
         } else {
@@ -443,7 +436,6 @@ fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: u64)
         },
         agents: if private { 0 } else { registration.agent_count },
         storage_bytes: if private { 0 } else { size },
-        storage_path: registration.storage_location.clone(),
         private,
         latest: Arc::default(),
         unread: !private,
