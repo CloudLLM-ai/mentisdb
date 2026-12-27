@@ -12,6 +12,8 @@ UNRELEASED
     nor its managed vector sidecars. The dashboard's auto flush setting now reaches chains that
     REST and MCP open (`tests/dashboard_live_settings_tests.rs`,
     `tests/rest_branch_settings_tests.rs`).
+  - fix(tui): log lines are coloured by their level, so errors are red and warnings yellow
+    whatever their text, and every line shows the time (UTC) it was logged.
   - fix(tui): PageUp and PageDown act on the focused pane instead of always on Endpoints
     (`tests/tui_view_tests.rs`).
   - fix(tui): Ctrl+C stops the daemon. It copied the selection instead. Stopping it, or a stop
@@ -24,6 +26,9 @@ UNRELEASED
     (`tests/tui_view_tests.rs`).
   - fix(tui): the first line of the "DB" logo lines up with the rest of the letters
     (`tests/tui_view_tests.rs`).
+  - BREAKING (public API): the log pane holds `tui::LogLine` values: `TuiLogger::new`,
+    `init_tui_logger`, `run_tui`, `TuiState::add_log` and `TuiState::log_lines` use it instead of
+    `String`.
 
 0.14.0.63 DEC/26/2026
   - fix(security): a bearer token limited to some chains stays in them whatever the shape of the

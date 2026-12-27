@@ -3,8 +3,14 @@
 #![cfg(feature = "server")]
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mentisdb::tui::{draw, AgentInfo, ChainInfo, FocusedPane, TuiState};
-use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier, Terminal};
+use log::{Level, Log, Record};
+use mentisdb::tui::{draw, AgentInfo, ChainInfo, FocusedPane, LogLine, TuiLogger, TuiState};
+use ratatui::{
+    backend::TestBackend,
+    buffer::Buffer,
+    style::{Color, Modifier},
+    Terminal,
+};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -223,7 +229,9 @@ fn paging_acts_on_the_focused_pane() {
     let mut state = started();
     state.config_lines = (0..60).map(|i| format!("  K{i}=v")).collect();
     state.endpoint_lines = (0..60).map(|i| format!("  endpoint {i}")).collect();
-    state.log_lines = (0..200).map(|i| format!("line {i}")).collect();
+    state.log_lines = (0..200)
+        .map(|i| LogLine::info(format!("line {i}")))
+        .collect();
     state.chains = (0..40).map(|i| chain(&format!("chain{i:02}"))).collect();
     render(&mut state, 160, 70);
 
@@ -256,4 +264,50 @@ fn paging_acts_on_the_focused_pane() {
         press(&mut state, KeyCode::PageUp);
     }
     assert_eq!(state.chain_table_state.selected(), Some(0));
+}
+
+/// The foreground colour of the row that holds `text`.
+fn row_colour(buffer: &Buffer, text: &str) -> Color {
+    (0..buffer.area.height)
+        .find_map(|y| {
+            let row = cells(buffer, y).concat();
+            let byte = row.find(text)?;
+            let x = row[..byte].chars().count() as u16;
+            Some(buffer[(x, y)].fg)
+        })
+        .unwrap_or_else(|| panic!("{text:?} is not on screen"))
+}
+
+/// A log line is coloured by the level of its record, not by the words in it,
+/// and shows the time it was logged.
+#[test]
+fn log_colour_follows_the_record_level() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let logger = TuiLogger::new(tx);
+    for (level, message) in [
+        (Level::Error, "disk is full"),
+        (Level::Warn, "certificate expires soon"),
+        (Level::Info, "recovered from an error"),
+    ] {
+        logger.log(
+            &Record::builder()
+                .level(level)
+                .target("mentisdb::server")
+                .args(format_args!("{message}"))
+                .build(),
+        );
+    }
+    let mut state = started();
+    for line in rx.try_iter() {
+        state.add_log(line);
+    }
+    let buffer = render(&mut state, 160, 70);
+    assert_eq!(row_colour(&buffer, "disk is full"), Color::Red);
+    assert_eq!(row_colour(&buffer, "certificate expires"), Color::Yellow);
+    assert_eq!(row_colour(&buffer, "recovered from"), Color::DarkGray);
+    let time = state.log_lines[0].at.format("%H:%M:%S").to_string();
+    assert_eq!(
+        state.log_lines[0].to_string(),
+        format!("{time} [ERR] mentisdb::server: disk is full")
+    );
 }

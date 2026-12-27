@@ -7,11 +7,14 @@
 #![allow(missing_docs)]
 
 mod keys;
+mod logger;
+
+pub use logger::{init_tui_logger, LogLine, TuiLogger, LOG_CHANNEL_CAPACITY};
 
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind, MouseEventKind,
 };
-use log::{Level, Record};
+use log::Level;
 use ratatui::{
     backend::CrosstermBackend,
     buffer::Buffer,
@@ -30,59 +33,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-/// A custom logger that routes log records into the TUI's log buffer via a channel,
-/// preventing raw stderr output from corrupting the ratatui alternate screen.
-pub struct TuiLogger {
-    tx: mpsc::SyncSender<String>,
-}
-
-/// Capacity of the bounded log channel feeding the TUI log panel. When the UI
-/// falls behind, new records are dropped instead of growing memory unboundedly.
-pub const LOG_CHANNEL_CAPACITY: usize = 4096;
-
-impl TuiLogger {
-    /// Creates a logger that forwards formatted records to `tx` without ever
-    /// blocking; records are dropped when the channel is full.
-    pub fn new(tx: mpsc::SyncSender<String>) -> Self {
-        Self { tx }
-    }
-}
-
-impl log::Log for TuiLogger {
-    fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::Level::Info
-    }
-
-    fn log(&self, record: &Record) {
-        if self.enabled(record.metadata()) {
-            let level_color = match record.level() {
-                Level::Error => "ERR",
-                Level::Warn => "WRN",
-                Level::Info => "INF",
-                Level::Debug => "DBG",
-                Level::Trace => "TRC",
-            };
-            let target = record.target();
-            let msg = record.args().to_string();
-            let line = format!("[{level_color}] {target}: {msg}");
-            // Drop on full: logging must never block or balloon memory.
-            let _ = self.tx.try_send(line);
-        }
-    }
-
-    fn flush(&self) {}
-}
-
-/// Initialize the TUI-aware logger. Returns the receiver end of the channel
-/// that the TUI event loop should drain to populate the log panel.
-pub fn init_tui_logger() -> mpsc::Receiver<String> {
-    let (tx, rx) = mpsc::sync_channel(LOG_CHANNEL_CAPACITY);
-    let logger = TuiLogger::new(tx);
-    let _ = log::set_boxed_logger(Box::new(logger));
-    log::set_max_level(log::LevelFilter::Info);
-    rx
-}
 
 /// Standard 8-color palette — adapts to the terminal's own color theme.
 /// On dark backgrounds these render as bright/saturated; on light backgrounds
@@ -169,7 +119,7 @@ pub struct TuiState {
     pub chains: Vec<ChainInfo>,
     pub agents: Vec<AgentInfo>,
     pub skills: Vec<SkillInfo>,
-    pub log_lines: Vec<String>,
+    pub log_lines: Vec<LogLine>,
     pub primer_text: String,
     pub chain_count: usize,
     pub tab_index: usize,
@@ -256,7 +206,7 @@ impl TuiState {
         }
     }
 
-    pub fn add_log(&mut self, line: String) {
+    pub fn add_log(&mut self, line: LogLine) {
         self.log_lines.push(line);
         if self.log_lines.len() > 5000 {
             let keep = self.log_lines.len() - 4000;
@@ -371,13 +321,13 @@ impl TuiState {
                 if self.log_lines.is_empty() {
                     None
                 } else {
-                    let visible: Vec<&str> = self
+                    let visible: Vec<String> = self
                         .log_lines
                         .iter()
                         .rev()
                         .skip(self.log_scroll)
                         .take(50)
-                        .map(|s| s.as_str())
+                        .map(LogLine::to_string)
                         .collect();
                     Some(visible.join("\n"))
                 }
@@ -986,15 +936,13 @@ fn render_logs(frame: &mut Frame, state: &TuiState, area: Rect) {
         .log_lines
         .iter()
         .rev()
-        .map(|l| {
-            let style = if l.contains("ERROR") || l.contains("error") {
-                Style::default().fg(Color::Red)
-            } else if l.contains("WARN") || l.contains("warn") {
-                Style::default().fg(Color::Yellow)
-            } else {
-                Style::default().fg(Color::DarkGray)
+        .map(|line| {
+            let colour = match line.level {
+                Level::Error => Color::Red,
+                Level::Warn => Color::Yellow,
+                Level::Info | Level::Debug | Level::Trace => Color::DarkGray,
             };
-            Line::from(Span::styled(l.as_str(), style))
+            Line::from(Span::styled(line.to_string(), Style::default().fg(colour)))
         })
         .collect();
 
@@ -1411,7 +1359,7 @@ pub fn tui_can_run() -> bool {
 pub fn run_tui(
     state: Arc<std::sync::Mutex<TuiState>>,
     running: Arc<AtomicBool>,
-    log_rx: mpsc::Receiver<String>,
+    log_rx: mpsc::Receiver<LogLine>,
 ) -> io::Result<()> {
     // The TUI cannot be safely driven when stdin/stdout are not TTYs
     // (`docker run` without `-t`, `nohup mentisdb &`, SSH session

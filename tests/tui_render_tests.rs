@@ -10,8 +10,8 @@
 
 use log::{Level, Log, Metadata, Record};
 use mentisdb::tui::{
-    init_tui_logger, run_tui, tui_can_run, AgentInfo, ChainInfo, FocusedPane, SkillInfo, TuiLogger,
-    TuiState, LOG_CHANNEL_CAPACITY,
+    init_tui_logger, run_tui, tui_can_run, AgentInfo, ChainInfo, FocusedPane, LogLine, SkillInfo,
+    TuiLogger, TuiState, LOG_CHANNEL_CAPACITY,
 };
 use ratatui::layout::Rect;
 use std::sync::atomic::AtomicBool;
@@ -80,15 +80,17 @@ fn tui_logger_formats_error_warn_info_and_filters_debug_trace() {
     }
     logger.flush();
 
-    let lines: Vec<String> = rx.try_iter().collect();
-    assert_eq!(
-        lines,
-        vec![
-            "[ERR] mentisdb::test: boom",
-            "[WRN] mentisdb::test: careful",
-            "[INF] mentisdb::test: started",
-        ]
-    );
+    let lines: Vec<(Level, String, String)> = rx
+        .try_iter()
+        .map(|line| (line.level, line.target, line.message))
+        .collect();
+    let expected = [
+        (Level::Error, "boom"),
+        (Level::Warn, "careful"),
+        (Level::Info, "started"),
+    ]
+    .map(|(level, message)| (level, "mentisdb::test".to_string(), message.to_string()));
+    assert_eq!(lines, expected);
 }
 
 #[test]
@@ -97,11 +99,12 @@ fn init_tui_logger_installs_logger_and_returns_receiver() {
     log::info!(target: "tui_init_test", "hello from init_tui_logger");
     // In case another test in the binary already set the global logger, only
     // check that if a line arrived it matches our formatted message.
-    let received: Vec<String> = rx.try_iter().collect();
+    let received: Vec<LogLine> = rx.try_iter().collect();
     assert!(
         received
             .iter()
-            .any(|line| line.contains("[INF] tui_init_test: hello from init_tui_logger"))
+            .any(|line| line.target == "tui_init_test"
+                && line.message == "hello from init_tui_logger")
             || log::max_level() >= log::LevelFilter::Info
     );
     assert_eq!(LOG_CHANNEL_CAPACITY, 4096);
@@ -149,12 +152,12 @@ fn add_log_handles_auto_scroll_and_trims_past_5000_entries() {
     let mut state = TuiState::new("0.12.3");
     state.log_scroll = 5;
     state.log_auto_scroll = true;
-    state.add_log("entry-0".to_string());
+    state.add_log(LogLine::info("entry-0"));
     assert_eq!(state.log_scroll, 0, "auto-scroll pins viewport to newest");
 
     state.log_auto_scroll = false;
     state.log_scroll = 3;
-    state.add_log("entry-1".to_string());
+    state.add_log(LogLine::info("entry-1"));
     assert_eq!(
         state.log_scroll, 3,
         "manual scroll offset must survive incoming logs"
@@ -162,11 +165,11 @@ fn add_log_handles_auto_scroll_and_trims_past_5000_entries() {
 
     // Push past the 5000-entry cap; should drain oldest lines down to 4000.
     for i in 2..=5000 {
-        state.add_log(format!("entry-{i}"));
+        state.add_log(LogLine::info(format!("entry-{i}")));
     }
     assert_eq!(state.log_lines.len(), 4000);
-    assert_eq!(state.log_lines.first().unwrap(), "entry-1001");
-    assert_eq!(state.log_lines.last().unwrap(), "entry-5000");
+    assert_eq!(state.log_lines.first().unwrap().message, "entry-1001");
+    assert_eq!(state.log_lines.last().unwrap().message, "entry-5000");
 }
 
 #[test]
@@ -205,7 +208,7 @@ fn scroll_left_and_right_clamp_at_bounds() {
 fn scroll_logs_toggles_auto_scroll_and_clamps() {
     let mut state = TuiState::new("0.12.3");
     for i in 0..4 {
-        state.add_log(format!("line {i}"));
+        state.add_log(LogLine::info(format!("line {i}")));
     }
     assert!(state.log_auto_scroll);
     assert_eq!(state.log_scroll, 0);
@@ -329,14 +332,14 @@ fn selected_item_text_covers_all_panes_tabs_and_log_window() {
     state.focused_pane = FocusedPane::Logs;
     assert_eq!(state.selected_item_text(), None);
     for i in 0..60 {
-        state.add_log(format!("log-{i:02}"));
+        state.add_log(LogLine::info(format!("log-{i:02}")));
     }
     state.log_scroll = 2;
     let copied = state.selected_item_text().expect("visible logs");
     let lines: Vec<&str> = copied.lines().collect();
     assert_eq!(lines.len(), 50);
-    assert_eq!(lines[0], "log-57");
-    assert_eq!(lines[49], "log-08");
+    assert!(lines[0].ends_with("[INF] log-57"));
+    assert!(lines[49].ends_with("[INF] log-08"));
 
     // TopLeft and TopRight return None.
     state.focused_pane = FocusedPane::TopLeft;

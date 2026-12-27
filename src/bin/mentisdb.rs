@@ -42,7 +42,7 @@ use mentisdb::server::{
     LegacyDefaultStorageMigration, MentisDbMcpProtocol, MentisDbServerConfig,
     MentisDbServerHandles, MentisDbService,
 };
-use mentisdb::tui::{self, AgentInfo, ChainInfo, SkillInfo, TuiState};
+use mentisdb::tui::{self, AgentInfo, ChainInfo, LogLine, SkillInfo, TuiState};
 #[cfg(feature = "startup-sound")]
 use mentisdb::ThoughtType;
 use mentisdb::{
@@ -1581,11 +1581,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Build initial TUI state immediately so the TUI renders right away.
     let mut tui_state = TuiState::new(env!("CARGO_PKG_VERSION"));
     tui_state.startup_status = "Starting…".to_string();
-    tui_state.log_lines.push(format!(
-        "[{}] mentisdb v{} starting",
-        chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+    tui_state.add_log(LogLine::info(format!(
+        "mentisdb v{} starting",
         env!("CARGO_PKG_VERSION")
-    ));
+    )));
 
     let tui_state = Arc::new(std::sync::Mutex::new(tui_state));
     let running = Arc::new(AtomicBool::new(true));
@@ -1746,36 +1745,25 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
         let mcp_local = format!("http://{}", handles.mcp.local_addr());
         let rest_local = format!("http://{}", handles.rest.local_addr());
-        s.log_lines.push(format!(
-            "[{}] MCP  (HTTP)  {}",
-            chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
-            mcp_local
-        ));
-        s.log_lines.push(format!(
-            "[{}] REST (HTTP)  {}",
-            chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
-            rest_local
-        ));
+        s.add_log(LogLine::info(format!("MCP  (HTTP)  {}", mcp_local)));
+        s.add_log(LogLine::info(format!("REST (HTTP)  {}", rest_local)));
         if let Some(ref h) = handles.https_mcp {
-            s.log_lines.push(format!(
-                "[{}] MCP  (TLS)   https://{}",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            s.add_log(LogLine::info(format!(
+                "MCP  (TLS)   https://{}",
                 h.local_addr()
-            ));
+            )));
         }
         if let Some(ref h) = handles.https_rest {
-            s.log_lines.push(format!(
-                "[{}] REST (TLS)   https://{}",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            s.add_log(LogLine::info(format!(
+                "REST (TLS)   https://{}",
                 h.local_addr()
-            ));
+            )));
         }
         if let Some(ref h) = handles.dashboard {
-            s.log_lines.push(format!(
-                "[{}] Dashboard    https://{}/dashboard",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            s.add_log(LogLine::info(format!(
+                "Dashboard    https://{}/dashboard",
                 h.local_addr()
-            ));
+            )));
         }
     }
 
@@ -1988,11 +1976,10 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
 
     let mut tui_state = TuiState::new(env!("CARGO_PKG_VERSION"));
     tui_state.startup_status = "Checking for updates…".to_string();
-    tui_state.log_lines.push(format!(
-        "[{}] mentisdb v{} starting (--force-update)",
-        chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+    tui_state.add_log(LogLine::info(format!(
+        "mentisdb v{} starting (--force-update)",
         env!("CARGO_PKG_VERSION")
-    ));
+    )));
 
     let tui_state = Arc::new(std::sync::Mutex::new(tui_state));
     let running = Arc::new(AtomicBool::new(true));
@@ -2212,36 +2199,25 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
 
         let mcp_local = format!("http://{}", handles.mcp.local_addr());
         let rest_local = format!("http://{}", handles.rest.local_addr());
-        s.log_lines.push(format!(
-            "[{}] MCP  (HTTP)  {}",
-            chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
-            mcp_local
-        ));
-        s.log_lines.push(format!(
-            "[{}] REST (HTTP)  {}",
-            chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
-            rest_local
-        ));
+        s.add_log(LogLine::info(format!("MCP  (HTTP)  {}", mcp_local)));
+        s.add_log(LogLine::info(format!("REST (HTTP)  {}", rest_local)));
         if let Some(ref h) = handles.https_mcp {
-            s.log_lines.push(format!(
-                "[{}] MCP  (TLS)   https://{}",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            s.add_log(LogLine::info(format!(
+                "MCP  (TLS)   https://{}",
                 h.local_addr()
-            ));
+            )));
         }
         if let Some(ref h) = handles.https_rest {
-            s.log_lines.push(format!(
-                "[{}] REST (TLS)   https://{}",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            s.add_log(LogLine::info(format!(
+                "REST (TLS)   https://{}",
                 h.local_addr()
-            ));
+            )));
         }
         if let Some(ref h) = handles.dashboard {
-            s.log_lines.push(format!(
-                "[{}] Dashboard    https://{}/dashboard",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            s.add_log(LogLine::info(format!(
+                "Dashboard    https://{}/dashboard",
                 h.local_addr()
-            ));
+            )));
         }
     }
 
