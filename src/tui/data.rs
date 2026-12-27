@@ -38,9 +38,10 @@ pub struct Tables {
 /// The first read opens each registered chain the daemon has not loaded, to
 /// learn its agents. Opening can rewrite an old chain's file, so it holds the
 /// daemon's lock for that chain. After that a chain is read only from the
-/// daemon's loaded chains; one that appears in the registry without being loaded shows the
-/// registry's counts, which can be some appends behind. Writes by another
-/// process to the same data directory are not seen until a restart.
+/// daemon's loaded chains; one that appears in the registry without being
+/// loaded shows the registry's counts, which can be some appends behind.
+/// Writes by another process to the same data directory are not seen until a
+/// restart.
 ///
 /// # Examples
 ///
@@ -233,11 +234,11 @@ impl TableReader {
         match self.chains.get(key) {
             Some(read) if read.counted.is_some() => {}
             // Sizing a chain scans the data directory, so only on a change.
-            Some(read) if read.row == registry_row(key, registration, &read.row.total_storage) => {}
+            Some(read) if read.row == registry_row(key, registration, read.row.storage_bytes) => {}
             _ => {
-                let size = storage_size(&registration.storage_location);
+                let size = chain_bytes(Path::new(&registration.storage_location));
                 let read = ChainRead {
-                    row: registry_row(key, registration, &size),
+                    row: registry_row(key, registration, size),
                     agents: Vec::new(),
                     counted: None,
                 };
@@ -251,7 +252,7 @@ impl TableReader {
         let thoughts = chain.thoughts();
         let previous = self.chains.remove(key);
         let (previous_size, counted) = match previous {
-            Some(read) => (Some(read.row.total_storage), read.counted),
+            Some(read) => (Some(read.row.storage_bytes), read.counted),
             None => (None, None),
         };
         // A chain that shrank or was replaced is counted again from the start.
@@ -290,10 +291,10 @@ impl TableReader {
                 counted.public
             },
             agents: if private { 0 } else { records.len() },
-            total_storage: match previous_size.filter(|size| !grew && !size.is_empty()) {
-                _ if private => String::new(),
+            storage_bytes: match previous_size.filter(|_| !grew) {
+                _ if private => 0,
                 Some(size) => size,
-                None => storage_size(&storage_path),
+                None => chain_bytes(Path::new(&storage_path)),
             },
             storage_path,
             private,
@@ -364,7 +365,7 @@ pub(crate) fn keep_tables_current(
 }
 
 /// The row of a chain from the registry alone.
-fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: &str) -> ChainInfo {
+fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: u64) -> ChainInfo {
     let private = registration.has_private;
     ChainInfo {
         key: chain_key.to_string(),
@@ -376,11 +377,7 @@ fn registry_row(chain_key: &str, registration: &MentisDbRegistration, size: &str
             registration.thought_count as usize
         },
         agents: if private { 0 } else { registration.agent_count },
-        total_storage: if private {
-            String::new()
-        } else {
-            size.to_string()
-        },
+        storage_bytes: if private { 0 } else { size },
         storage_path: registration.storage_location.clone(),
         private,
     }
@@ -404,12 +401,7 @@ fn skill_rows(registry: &SkillRegistry) -> Vec<SkillInfo> {
         .collect()
 }
 
-/// The size on disk of a chain file and its sidecar files, ready to show.
-fn storage_size(storage_location: &str) -> String {
-    format_bytes(storage_bytes(Path::new(storage_location)))
-}
-
-fn storage_bytes(chain_file: &Path) -> u64 {
+fn chain_bytes(chain_file: &Path) -> u64 {
     let size = |path: &Path| std::fs::metadata(path).map_or(0, |meta| meta.len());
     let directory = chain_file.parent().unwrap_or(Path::new(""));
     let stem = chain_file
@@ -435,7 +427,7 @@ fn storage_bytes(chain_file: &Path) -> u64 {
     size(chain_file) + sidecars + vectors
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub(super) fn format_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         return format!("{bytes} B");
     }

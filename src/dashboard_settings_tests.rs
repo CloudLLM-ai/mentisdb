@@ -4,7 +4,7 @@
 //! compile that file by path; tests inside it would run once per binary.
 
 use crate::dashboard::{
-    setting_spec, tui_config_line, validate_setting, CLIENT_ONLY_ENV_VARS, DAEMON_SETTINGS,
+    setting_spec, tui_env_value, validate_setting, CLIENT_ONLY_ENV_VARS, DAEMON_SETTINGS,
 };
 use std::collections::BTreeSet;
 
@@ -166,35 +166,26 @@ fn secret_settings_never_echo_their_value() {
     assert!(DAEMON_SETTINGS.iter().filter(|s| s.secret).count() == 1);
 }
 
-/// The TUI config pane is redrawn after a save. A secret must not be echoed
-/// into it, whatever the line looked like before.
+/// The TUI environment table is updated after a save. A secret must not be
+/// echoed into it.
 #[test]
-fn tui_config_line_never_shows_a_secret() {
+fn the_tui_environment_never_shows_a_secret() {
     for secret in DAEMON_SETTINGS.iter().filter(|s| s.secret) {
-        let before = format!("  {}=<unset> (default: not set)", secret.name);
-        let line = tui_config_line(secret.name, "hunter2-pin", Some(&before));
-        assert!(!line.contains("hunter2-pin"), "{line}");
         assert_eq!(
-            line,
-            format!("  {}=<hidden> (default: not set)", secret.name)
+            tui_env_value(secret.name, "hunter2-pin").as_deref(),
+            Some("<hidden>")
         );
-        assert!(!tui_config_line(secret.name, "hunter2-pin", None).contains("hunter2-pin"));
     }
 }
 
-/// Non-secret values are shown, and the `(default: ...)` hint survives the
-/// redraw.
+/// Other values are shown, and an empty one reads as unset.
 #[test]
-fn tui_config_line_keeps_value_and_default_hint() {
-    let before = "  MENTISDB_UPDATE_REPO=a/b (default: CloudLLM-ai/mentisdb)";
+fn the_tui_environment_shows_other_values() {
     assert_eq!(
-        tui_config_line("MENTISDB_UPDATE_REPO", "x/y", Some(before)),
-        "  MENTISDB_UPDATE_REPO=x/y (default: CloudLLM-ai/mentisdb)"
+        tui_env_value("MENTISDB_UPDATE_REPO", "x/y").as_deref(),
+        Some("x/y")
     );
-    assert_eq!(
-        tui_config_line("MENTISDB_UPDATE_REPO", "x/y", None),
-        "  MENTISDB_UPDATE_REPO=x/y"
-    );
+    assert_eq!(tui_env_value("MENTISDB_UPDATE_REPO", ""), None);
 }
 
 /// Every setting accepts "unset" and its own documented default, rejects

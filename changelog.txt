@@ -36,6 +36,21 @@ UNRELEASED
     (`tests/tui_view_tests.rs`).
   - fix(tui): the first line of the "DB" logo lines up with the rest of the letters
     (`tests/tui_view_tests.rs`).
+  - feat(tui): the terminal view is laid out as a banner, a row of figures (dashboard address,
+    thoughts, storage, uptime), the main panel, boxes for the agent prompt, the endpoints and, from
+    110 columns, the data folder, and one line of key hints. The settings are a table that `e` puts
+    in the place of the boxes. Exposure, certificate, migration and first-run warnings stay at the
+    top of the main panel until Esc; TLS and migration details are in the log. `a` copies the agent
+    prompt, and a click copies what it lands on. Text on the new parts is shown without control or
+    bidirectional characters (`tests/tui_layout_tests.rs`).
+  - BREAKING (public API): `tui::TuiState` has no `config_lines`, `migration_lines`,
+    `endpoint_lines`, `tls_info_lines`, `left_scroll`, `right_scroll`, `scroll_left_up`,
+    `scroll_left_down`, `scroll_right_up`, `scroll_right_down` or `toast_anchor`. It has
+    `dashboard_url`, `endpoints`, `data_dir`, `default_chain`, `env`, `warnings`, `show_env`,
+    `endpoint_index`, `set_env`, `warn`, `click` and `wheel`, and the types `tui::Endpoint` and
+    `tui::EnvVar`. `tui::FocusedPane` has `Prompt`, `Endpoints`, `Data` and `Env` in place of
+    `TopLeft`, `TopRight` and `Prime`. `tui::ChainInfo::total_storage`, a `String`, is
+    `storage_bytes`, a `u64`.
   - BREAKING (public API): the log pane holds `tui::LogLine` values: `TuiLogger::new`,
     `init_tui_logger`, `run_tui`, `TuiState::add_log` and `TuiState::log_lines` use it instead of
     `String`. `tui::ChainInfo` has a new field, `private`.

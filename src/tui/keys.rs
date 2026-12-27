@@ -1,7 +1,21 @@
 //! What each key press does to the terminal view.
 
-use super::{FocusedPane, TuiState};
+use super::{FocusedPane, Hit, TuiState};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::widgets::TableState;
+
+/// Moves a selection by `rows`, stopping at the ends.
+fn move_selection(table: &mut TableState, len: usize, rows: usize, forward: bool) {
+    if len == 0 {
+        return;
+    }
+    let to = match table.selected() {
+        None => 0,
+        Some(at) if forward => at.saturating_add(rows),
+        Some(at) => at.saturating_sub(rows),
+    };
+    table.select(Some(to.min(len - 1)));
+}
 
 impl TuiState {
     /// Applies one key press to the view.
@@ -19,7 +33,7 @@ impl TuiState {
     ///
     /// let mut state = TuiState::new("1.0.0");
     /// state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
-    /// assert!(state.focused_pane == FocusedPane::Logs);
+    /// assert_eq!(state.focused_pane, FocusedPane::Logs);
     /// ```
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<String> {
         // Raw mode delivers Ctrl+C as a key, not as a signal.
@@ -87,24 +101,16 @@ impl TuiState {
             // After a failed startup there is no daemon to keep running.
             KeyCode::Char('q') if self.startup_error.is_some() => self.should_quit = true,
             KeyCode::Char('q') => self.confirm_quit = true,
-            KeyCode::Esc => self.toast = None,
+            KeyCode::Esc => self.close(),
             KeyCode::Char('c') | KeyCode::Char('C') => return self.selected_item_text(),
-            KeyCode::Tab => self.focused_pane = self.focused_pane.next(),
-            KeyCode::BackTab => self.focused_pane = self.focused_pane.prev(),
-            KeyCode::Up => match self.focused_pane {
-                FocusedPane::TopLeft => self.scroll_left_up(),
-                FocusedPane::TopRight => self.scroll_right_up(),
-                FocusedPane::Logs => self.scroll_logs_up(),
-                FocusedPane::Prime => {}
-                FocusedPane::Tables => self.select_row_prev(),
-            },
-            KeyCode::Down => match self.focused_pane {
-                FocusedPane::TopLeft => self.scroll_left_down(),
-                FocusedPane::TopRight => self.scroll_right_down(),
-                FocusedPane::Logs => self.scroll_logs_down(),
-                FocusedPane::Prime => {}
-                FocusedPane::Tables => self.select_row_next(),
-            },
+            KeyCode::Char('a') => {
+                return (!self.primer_text.is_empty()).then(|| self.primer_text.clone())
+            }
+            KeyCode::Char('e') => self.toggle_env(),
+            KeyCode::Tab => self.move_focus(1),
+            KeyCode::BackTab => self.move_focus(-1),
+            KeyCode::Up => self.step(false),
+            KeyCode::Down => self.step(true),
             KeyCode::Left if self.focused_pane == FocusedPane::Tables => {
                 let len = self.tab_titles.len();
                 self.tab_index = (self.tab_index + len - 1) % len;
@@ -119,30 +125,92 @@ impl TuiState {
         None
     }
 
+    /// Esc closes one thing: the warnings, then the environment table, and
+    /// otherwise returns the focus to the main panel. It never stops the daemon.
+    fn close(&mut self) {
+        self.toast = None;
+        if !self.warnings.is_empty() {
+            self.warnings.clear();
+        } else if self.show_env {
+            self.toggle_env();
+        } else {
+            self.focused_pane = FocusedPane::Tables;
+        }
+    }
+
+    fn toggle_env(&mut self) {
+        self.show_env = !self.show_env;
+        if !matches!(self.focused_pane, FocusedPane::Tables | FocusedPane::Logs) {
+            self.focused_pane = FocusedPane::Tables;
+        }
+    }
+
+    /// Moves the focus `by` panes among those on screen.
+    fn move_focus(&mut self, by: isize) {
+        let mut panes = vec![FocusedPane::Tables, FocusedPane::Logs];
+        if self.show_env {
+            panes.push(FocusedPane::Env);
+        } else {
+            panes.extend([FocusedPane::Prompt, FocusedPane::Endpoints]);
+            if self.data_box_drawn {
+                panes.push(FocusedPane::Data);
+            }
+        }
+        let at = panes.iter().position(|pane| *pane == self.focused_pane);
+        let at = at.map_or(0, |at| at as isize + by);
+        self.focused_pane = panes[at.rem_euclid(panes.len() as isize) as usize];
+    }
+
+    /// Moves the focused pane by one row.
+    fn step(&mut self, forward: bool) {
+        match self.focused_pane {
+            FocusedPane::Tables if forward => self.select_row_next(),
+            FocusedPane::Tables => self.select_row_prev(),
+            FocusedPane::Logs if forward => self.scroll_logs_down(),
+            FocusedPane::Logs => self.scroll_logs_up(),
+            FocusedPane::Endpoints => {
+                let last = self.endpoints.len().saturating_sub(1);
+                self.endpoint_index = if forward {
+                    (self.endpoint_index + 1).min(last)
+                } else {
+                    self.endpoint_index.saturating_sub(1)
+                };
+            }
+            FocusedPane::Env => {
+                move_selection(&mut self.env_table_state, self.env.len(), 1, forward)
+            }
+            FocusedPane::Prompt | FocusedPane::Data => {}
+        }
+    }
+
     /// Moves the focused pane by one page of what it showed when last drawn.
     fn page(&mut self, forward: bool) {
-        let (area, chrome) = match self.focused_pane {
-            FocusedPane::TopLeft => (self.last_top_left_area, 2),
-            FocusedPane::TopRight => (self.last_top_right_area, 2),
-            FocusedPane::Logs => (self.last_logs_area, 2),
+        match self.focused_pane {
             // The tab bar, the table's borders and its column headings.
-            FocusedPane::Tables => (self.last_tables_area, 6),
-            FocusedPane::Prime => return,
-        };
-        let rows = usize::from(area.height.saturating_sub(chrome)).max(1);
-        if self.focused_pane == FocusedPane::Tables {
-            return self.page_selection(rows, forward);
-        }
-        for _ in 0..rows {
-            match (self.focused_pane, forward) {
-                (FocusedPane::TopLeft, true) => self.scroll_left_down(),
-                (FocusedPane::TopLeft, false) => self.scroll_left_up(),
-                (FocusedPane::TopRight, true) => self.scroll_right_down(),
-                (FocusedPane::TopRight, false) => self.scroll_right_up(),
-                (FocusedPane::Logs, true) => self.scroll_logs_down(),
-                (FocusedPane::Logs, false) => self.scroll_logs_up(),
-                (FocusedPane::Prime | FocusedPane::Tables, _) => {}
+            FocusedPane::Tables => {
+                let rows = usize::from(self.last_tables_area.height.saturating_sub(6)).max(1);
+                self.page_selection(rows, forward);
             }
+            FocusedPane::Logs => {
+                let rows = usize::from(self.last_logs_area.height.saturating_sub(2)).max(1);
+                for _ in 0..rows {
+                    self.step(forward);
+                }
+            }
+            FocusedPane::Env => {
+                let shown = self
+                    .hits
+                    .iter()
+                    .filter(|(_, hit)| matches!(hit, Hit::EnvRow(_)))
+                    .count();
+                move_selection(
+                    &mut self.env_table_state,
+                    self.env.len(),
+                    shown.max(1),
+                    forward,
+                );
+            }
+            FocusedPane::Endpoints | FocusedPane::Prompt | FocusedPane::Data => {}
         }
     }
 
@@ -154,16 +222,7 @@ impl TuiState {
             2 => (&mut self.skill_table_state, self.skills.len()),
             _ => return,
         };
-        if len == 0 {
-            return;
-        }
-        let at = table.selected().unwrap_or(0);
-        let to = if forward {
-            at.saturating_add(rows)
-        } else {
-            at.saturating_sub(rows)
-        };
-        table.select(Some(to.min(len - 1)));
+        move_selection(table, len, rows, forward);
     }
 
     /// Selects the previous row of the table on the active tab.

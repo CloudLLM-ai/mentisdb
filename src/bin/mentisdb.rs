@@ -42,7 +42,7 @@ use mentisdb::server::{
     LegacyDefaultStorageMigration, MentisDbMcpProtocol, MentisDbServerConfig,
     MentisDbServerHandles, MentisDbService,
 };
-use mentisdb::tui::{self, LogLine, TuiState};
+use mentisdb::tui::{self, Endpoint, EnvVar, LogLine, TuiState};
 #[cfg(feature = "startup-sound")]
 use mentisdb::ThoughtType;
 use mentisdb::{
@@ -1581,86 +1581,17 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         storage_root_migration,
     ) = startup_result;
 
-    // ── Update TUI state with completed startup data ────────────────────────
-    {
-        let mut s = tui_state.lock().unwrap();
-        s.started = true;
-        s.startup_status = "mentisdb running".to_string();
-        s.primer_text = primer_paste_line.clone();
-        s.config_lines = build_config_lines(&config, &update_config);
-
-        s.migration_lines
-            .extend(migration_summary_lines(&migrations));
-        s.migration_lines.push(skill_registry_msg.clone());
-
-        if let Some(report) = &storage_root_migration {
-            if report.renamed_root_dir {
-                s.migration_lines.push(format!(
-                    "Legacy storage adoption: renamed {} -> {}",
-                    report.source_dir.display(),
-                    report.target_dir.display()
-                ));
-            } else if report.merged_entries > 0 {
-                s.migration_lines.push(format!(
-                    "Legacy storage adoption: merged {} entries from {} into {}",
-                    report.merged_entries,
-                    report.source_dir.display(),
-                    report.target_dir.display()
-                ));
-            }
-            if report.renamed_registry_file {
-                s.migration_lines.push(
-                    "Renamed thoughtchain-registry.json -> mentisdb-registry.json".to_string(),
-                );
-            }
-        }
-
-        s.tls_info_lines = if handles.https_mcp.is_some() || handles.https_rest.is_some() {
-            build_tls_info_lines(&config, &handles)
-        } else {
-            Vec::new()
-        };
-
-        s.endpoint_lines = build_endpoint_lines(&handles);
-        append_exposure_warning_lines(&mut s.endpoint_lines, &config);
-
-        let mcp_local = format!("http://{}", handles.mcp.local_addr());
-        let rest_local = format!("http://{}", handles.rest.local_addr());
-        s.add_log(LogLine::info(format!("MCP  (HTTP)  {}", mcp_local)));
-        s.add_log(LogLine::info(format!("REST (HTTP)  {}", rest_local)));
-        if let Some(ref h) = handles.https_mcp {
-            s.add_log(LogLine::info(format!(
-                "MCP  (TLS)   https://{}",
-                h.local_addr()
-            )));
-        }
-        if let Some(ref h) = handles.https_rest {
-            s.add_log(LogLine::info(format!(
-                "REST (TLS)   https://{}",
-                h.local_addr()
-            )));
-        }
-        if let Some(ref h) = handles.dashboard {
-            s.add_log(LogLine::info(format!(
-                "Dashboard    https://{}/dashboard",
-                h.local_addr()
-            )));
-        }
-    }
-
-    // TUI stays running — no restart, no terminal flash.
-    // If it is the user's first run, show setup instructions in the TUI
-    // rather than an interactive wizard (which cannot run while the TUI is
-    // active since the terminal is in raw/alternate-screen mode).
-    if is_first_run {
-        let mut s = tui_state.lock().unwrap();
-        s.migration_lines.push(String::new());
-        s.migration_lines
-            .push("First-run setup: run `mentisdb wizard` in a separate terminal.".to_string());
-        for line in build_first_run_setup_lines() {
-            s.migration_lines.push(format!("  {line}"));
-        }
-    }
+    show_running_daemon(
+        &mut tui_state.lock().unwrap(),
+        &config,
+        &update_config,
+        &handles,
+        &migrations,
+        &skill_registry_msg,
+        storage_root_migration.as_ref(),
+        primer_paste_line,
+        is_first_run,
+    );
 
     // Wait for the TUI thread (it ends when the user quits or on a stop signal).
     if let Err(te) = tui_handle.join().unwrap() {
@@ -1971,82 +1902,17 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
         storage_root_migration,
     ) = startup_result;
 
-    {
-        let mut s = tui_state.lock().unwrap();
-        s.started = true;
-        let pid = std::process::id();
-        s.startup_status = format!("mentisdb running (PID: {pid})");
-        s.primer_text = primer_paste_line.clone();
-        s.config_lines = build_config_lines(&config, &update_config);
-
-        s.migration_lines
-            .extend(migration_summary_lines(&migrations));
-        s.migration_lines.push(skill_registry_msg.clone());
-
-        if let Some(report) = &storage_root_migration {
-            if report.renamed_root_dir {
-                s.migration_lines.push(format!(
-                    "Legacy storage adoption: renamed {} -> {}",
-                    report.source_dir.display(),
-                    report.target_dir.display()
-                ));
-            } else if report.merged_entries > 0 {
-                s.migration_lines.push(format!(
-                    "Legacy storage adoption: merged {} entries from {} into {}",
-                    report.merged_entries,
-                    report.source_dir.display(),
-                    report.target_dir.display()
-                ));
-            }
-            if report.renamed_registry_file {
-                s.migration_lines.push(
-                    "Renamed thoughtchain-registry.json -> mentisdb-registry.json".to_string(),
-                );
-            }
-        }
-
-        s.tls_info_lines = if handles.https_mcp.is_some() || handles.https_rest.is_some() {
-            build_tls_info_lines(&config, &handles)
-        } else {
-            Vec::new()
-        };
-
-        s.endpoint_lines = build_endpoint_lines(&handles);
-        append_exposure_warning_lines(&mut s.endpoint_lines, &config);
-
-        let mcp_local = format!("http://{}", handles.mcp.local_addr());
-        let rest_local = format!("http://{}", handles.rest.local_addr());
-        s.add_log(LogLine::info(format!("MCP  (HTTP)  {}", mcp_local)));
-        s.add_log(LogLine::info(format!("REST (HTTP)  {}", rest_local)));
-        if let Some(ref h) = handles.https_mcp {
-            s.add_log(LogLine::info(format!(
-                "MCP  (TLS)   https://{}",
-                h.local_addr()
-            )));
-        }
-        if let Some(ref h) = handles.https_rest {
-            s.add_log(LogLine::info(format!(
-                "REST (TLS)   https://{}",
-                h.local_addr()
-            )));
-        }
-        if let Some(ref h) = handles.dashboard {
-            s.add_log(LogLine::info(format!(
-                "Dashboard    https://{}/dashboard",
-                h.local_addr()
-            )));
-        }
-    }
-
-    if is_first_run {
-        let mut s = tui_state.lock().unwrap();
-        s.migration_lines.push(String::new());
-        s.migration_lines
-            .push("First-run setup: run `mentisdb wizard` in a separate terminal.".to_string());
-        for line in build_first_run_setup_lines() {
-            s.migration_lines.push(format!("  {line}"));
-        }
-    }
+    show_running_daemon(
+        &mut tui_state.lock().unwrap(),
+        &config,
+        &update_config,
+        &handles,
+        &migrations,
+        &skill_registry_msg,
+        storage_root_migration.as_ref(),
+        primer_paste_line,
+        is_first_run,
+    );
 
     // TUI stays running — no restart, no terminal flash.
     if let Err(te) = tui_handle.join().unwrap() {
@@ -2877,16 +2743,19 @@ pub(crate) fn build_endpoint_catalog(
     out
 }
 
-/// Build configuration display lines for the TUI top-left pane.
-pub(crate) fn build_config_lines(
+/// The settings of the TUI environment table.
+pub(crate) fn build_env_vars(
     config: &MentisDbServerConfig,
     update_config: &UpdateConfig,
-) -> Vec<String> {
-    let mut lines = Vec::new();
+) -> Vec<EnvVar> {
+    let mut vars = Vec::new();
 
-    let mut add_var = |name: &str, raw: Option<String>, default: String| {
-        let current = raw.unwrap_or_else(|| "<unset>".to_string());
-        lines.push(format!("  {name}={current} (default: {default})"));
+    let mut add_var = |name: &str, value: Option<String>, default: String| {
+        vars.push(EnvVar {
+            name: name.to_string(),
+            value,
+            default,
+        });
     };
 
     add_var(
@@ -2924,7 +2793,7 @@ pub(crate) fn build_config_lines(
             .log_file
             .as_ref()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "<none>".to_string()),
+            .unwrap_or_else(|| "none".to_string()),
     );
     add_var(
         "MENTISDB_BIND_HOST",
@@ -2991,12 +2860,12 @@ pub(crate) fn build_config_lines(
     add_var(
         MENTISDB_BEARER_TOKEN_ACCESS_ENV,
         std::env::var(MENTISDB_BEARER_TOKEN_ACCESS_ENV).ok(),
-        "false (default)".to_string(),
+        "false".to_string(),
     );
     add_var(
         "MENTISDB_GROUP_COMMIT_MS",
         std::env::var("MENTISDB_GROUP_COMMIT_MS").ok(),
-        "2 ms (default)".to_string(),
+        "2 ms".to_string(),
     );
     add_var(
         "MENTISDB_UPDATE_CHECK",
@@ -3011,25 +2880,25 @@ pub(crate) fn build_config_lines(
     add_var(
         "RUST_LOG",
         std::env::var("RUST_LOG").ok(),
-        "info (default)".to_string(),
+        "info".to_string(),
     );
     #[cfg(feature = "startup-sound")]
     add_var(
         "MENTISDB_STARTUP_SOUND",
         std::env::var("MENTISDB_STARTUP_SOUND").ok(),
-        "true (default)".to_string(),
+        "true".to_string(),
     );
     #[cfg(feature = "startup-sound")]
     add_var(
         "MENTISDB_THOUGHT_SOUNDS",
         std::env::var("MENTISDB_THOUGHT_SOUNDS").ok(),
-        "false (default)".to_string(),
+        "false".to_string(),
     );
 
-    lines
+    vars
 }
 
-/// Build TLS info lines for the TUI top-right pane.
+/// What the log says about serving over TLS.
 fn build_tls_info_lines(
     config: &MentisDbServerConfig,
     handles: &MentisDbServerHandles,
@@ -3046,10 +2915,6 @@ fn build_tls_info_lines(
         "TLS Certificate: {}",
         config.tls_cert_path.display()
     ));
-    if let Some(warning) = mentisdb::server::tls_cert_expiry_warning(&config.tls_cert_path) {
-        lines.push(format!("  !! {warning}"));
-    }
-    lines.push(String::new());
     lines.push("  my.mentisdb.com is a public DNS A-record → 127.0.0.1".to_string());
     lines.push(
         "  You can use it as a friendly hostname for this local daemon, over HTTPS only."
@@ -3061,7 +2926,11 @@ fn build_tls_info_lines(
     if let Some(port) = rest_port {
         lines.push(format!("  REST: https://my.mentisdb.com:{port}"));
     }
-    lines.push(String::new());
+    if let Some(port) = handles.dashboard.as_ref().map(|h| h.local_addr().port()) {
+        lines.push(format!(
+            "  Dashboard: https://my.mentisdb.com:{port}/dashboard"
+        ));
+    }
     lines.push("  To avoid certificate warnings, trust the self-signed cert once:".to_string());
 
     if cfg!(target_os = "macos") {
@@ -3084,51 +2953,118 @@ fn build_tls_info_lines(
     lines
 }
 
-/// Append the exposure warnings (see `MentisDbServerConfig::exposure_warnings`)
-/// to the endpoint pane, one wrapped line each, after a blank separator.
-fn append_exposure_warning_lines(lines: &mut Vec<String>, config: &MentisDbServerConfig) {
-    let warnings = config.exposure_warnings();
-    if warnings.is_empty() {
-        return;
-    }
-    lines.push(String::new());
-    for warning in warnings {
-        lines.push(format!("  !! {warning}"));
-    }
+/// The MCP and REST listeners, plain first.
+fn build_endpoints(handles: &MentisDbServerHandles) -> Vec<Endpoint> {
+    let listeners = [
+        ("MCP", "http", Some(&handles.mcp)),
+        ("REST", "http", Some(&handles.rest)),
+        ("MCP", "https", handles.https_mcp.as_ref()),
+        ("REST", "https", handles.https_rest.as_ref()),
+    ];
+    listeners
+        .into_iter()
+        .filter_map(|(name, scheme, handle)| {
+            handle.map(|handle| Endpoint {
+                name: name.to_string(),
+                url: format!("{scheme}://{}", handle.local_addr()),
+            })
+        })
+        .collect()
 }
 
-/// Build endpoint display lines for the TUI top-right pane.
-fn build_endpoint_lines(handles: &MentisDbServerHandles) -> Vec<String> {
-    let mut lines = Vec::new();
+/// Fills the view once the servers are up. What the screen has no box for goes
+/// to the log; warnings also show on screen until they are hidden.
+#[allow(clippy::too_many_arguments)] // Each is a separate result of startup.
+fn show_running_daemon(
+    view: &mut TuiState,
+    config: &MentisDbServerConfig,
+    update_config: &UpdateConfig,
+    handles: &MentisDbServerHandles,
+    migrations: &Option<MigrationManager>,
+    skill_registry_msg: &str,
+    adoption: Option<&LegacyDefaultStorageMigration>,
+    primer: String,
+    is_first_run: bool,
+) {
+    view.started = true;
+    view.primer_text = primer;
+    view.env = build_env_vars(config, update_config);
+    view.data_dir = config.service.chain_dir.display().to_string();
+    view.default_chain = config.service.default_chain_key.clone();
+    view.endpoints = build_endpoints(handles);
+    view.dashboard_url = handles
+        .dashboard
+        .as_ref()
+        .map(|handle| format!("https://{}/dashboard", handle.local_addr()));
 
-    let mcp_local = format!("http://{}", handles.mcp.local_addr());
-    let rest_local = format!("http://{}", handles.rest.local_addr());
-
-    // The plain-HTTP listeners do not accept the `my.mentisdb.com` alias (a
-    // public DNS name; see `HostPolicy`), so no friendly URL is printed for them.
-    lines.push(format!("  MCP  (HTTP)  {mcp_local}"));
-    lines.push(format!("  REST (HTTP)  {rest_local}"));
-
-    if let Some(ref h) = handles.https_mcp {
-        let local = format!("https://{}", h.local_addr());
-        let port = h.local_addr().port();
-        let friendly = format!("https://my.mentisdb.com:{port}");
-        lines.push(format!("  MCP  (TLS)   {local:<32}  {friendly}"));
+    for endpoint in view.endpoints.clone() {
+        view.add_log(LogLine::info(format!(
+            "{:<4} {}",
+            endpoint.name, endpoint.url
+        )));
     }
-    if let Some(ref h) = handles.https_rest {
-        let local = format!("https://{}", h.local_addr());
-        let port = h.local_addr().port();
-        let friendly = format!("https://my.mentisdb.com:{port}");
-        lines.push(format!("  REST (TLS)   {local:<32}  {friendly}"));
+    if let Some(url) = view.dashboard_url.clone() {
+        view.add_log(LogLine::info(format!("Dashboard {url}")));
     }
-    if let Some(ref h) = handles.dashboard {
-        let local = format!("https://{}/dashboard", h.local_addr());
-        let port = h.local_addr().port();
-        let friendly = format!("https://my.mentisdb.com:{port}/dashboard");
-        lines.push(format!("  Dashboard    {local:<32}  {friendly}"));
+    for line in build_tls_info_lines(config, handles) {
+        view.add_log(LogLine::info(line));
+    }
+    for line in migration_summary_lines(migrations) {
+        view.add_log(LogLine::info(line));
+    }
+    view.add_log(LogLine::info(skill_registry_msg));
+    if let Some(report) = adoption {
+        if report.renamed_root_dir {
+            view.add_log(LogLine::info(format!(
+                "Legacy storage adoption: renamed {} -> {}",
+                report.source_dir.display(),
+                report.target_dir.display()
+            )));
+        } else if report.merged_entries > 0 {
+            view.add_log(LogLine::info(format!(
+                "Legacy storage adoption: merged {} entries from {} into {}",
+                report.merged_entries,
+                report.source_dir.display(),
+                report.target_dir.display()
+            )));
+        }
+        if report.renamed_registry_file {
+            view.add_log(LogLine::info(
+                "Renamed thoughtchain-registry.json -> mentisdb-registry.json",
+            ));
+        }
     }
 
-    lines
+    // `start_servers` has logged these; the screen shows them too.
+    view.warnings.extend(config.exposure_warnings());
+    view.warnings.extend(mentisdb::paths::data_dir_mode_warning(
+        &config.service.chain_dir,
+    ));
+    if handles.https_mcp.is_some() || handles.https_rest.is_some() || handles.dashboard.is_some() {
+        view.warnings
+            .extend(mentisdb::server::tls_cert_expiry_warning(
+                &config.tls_cert_path,
+            ));
+    }
+    for status in migrations.iter().flat_map(MigrationManager::statuses) {
+        if matches!(
+            status.phase,
+            MigrationPhase::Failed | MigrationPhase::Skipped | MigrationPhase::RolledBack
+        ) {
+            view.warn(format!(
+                "Migration of {}: {:?} - {}",
+                status.chain_key,
+                status.phase,
+                status.error.unwrap_or_default()
+            ));
+        }
+    }
+    if is_first_run {
+        view.warn("First-run setup: run `mentisdb wizard` in a separate terminal.");
+        for line in build_first_run_setup_lines() {
+            view.add_log(LogLine::info(line));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3158,30 +3094,31 @@ mod tui_config_lines_tests {
         }
     }
 
-    /// Regression: the startup pane printed `MENTISDB_DASHBOARD_PIN=<the PIN>`.
+    fn value_of<'a>(vars: &'a [EnvVar], name: &str) -> Option<&'a str> {
+        vars.iter()
+            .find(|var| var.name == name)
+            .and_then(|var| var.value.as_deref())
+    }
+
+    /// The dashboard PIN is shown as `<hidden>`, never as itself.
     #[test]
-    fn startup_config_pane_never_shows_the_pin() {
+    fn the_environment_table_never_shows_the_pin() {
         let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let secret = "pin-that-must-not-show-4417";
         std::env::set_var("MENTISDB_DASHBOARD_PIN", secret);
-        let lines = build_config_lines(&fixture_config(), &update_config_from_env());
+        let vars = build_env_vars(&fixture_config(), &update_config_from_env());
         std::env::remove_var("MENTISDB_DASHBOARD_PIN");
 
-        assert!(lines.iter().all(|l| !l.contains(secret)), "{lines:?}");
-        assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("MENTISDB_DASHBOARD_PIN=<hidden>")),
-            "{lines:?}"
-        );
+        assert!(!format!("{vars:?}").contains(secret), "{vars:?}");
+        assert_eq!(value_of(&vars, "MENTISDB_DASHBOARD_PIN"), Some("<hidden>"));
     }
 
-    /// The TUI's "Configuration:" pane must list every `MENTISDB_*` env var
+    /// The TUI's environment table must list every `MENTISDB_*` env var
     /// that the daemon consumes so an operator can verify their `.env` is in
     /// effect without grepping the source. This test guards against drift
     /// when new env vars are added.
     #[test]
-    fn tui_config_lines_list_every_mentisdb_env_var() {
+    fn the_environment_table_lists_every_setting() {
         let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
 
         // Unset everything we care about so we observe defaults only.
@@ -3212,33 +3149,33 @@ mod tui_config_lines_tests {
 
         let config = fixture_config();
         let update_config = update_config_from_env();
-        let lines = build_config_lines(&config, &update_config);
+        let vars = build_env_vars(&config, &update_config);
 
         // The TUI must list every env var that gates a behaviour change.
         for required in [
-            "MENTISDB_DIR=",
-            "MENTISDB_DEFAULT_CHAIN_KEY=",
-            "MENTISDB_STORAGE_ADAPTER=",
-            "MENTISDB_AUTO_FLUSH=",
-            "MENTISDB_VERBOSE=",
-            "MENTISDB_LOG_FILE=",
-            "MENTISDB_BIND_HOST=",
-            "MENTISDB_MCP_PORT=",
-            "MENTISDB_REST_PORT=",
-            "MENTISDB_HTTPS_MCP_PORT=",
-            "MENTISDB_HTTPS_REST_PORT=",
-            "MENTISDB_TLS_CERT=",
-            "MENTISDB_TLS_KEY=",
-            "MENTISDB_DASHBOARD_PORT=",
-            "MENTISDB_DASHBOARD_PIN=",
-            "MENTISDB_BEARER_TOKEN_ACCESS=",
-            "MENTISDB_GROUP_COMMIT_MS=",
-            "MENTISDB_UPDATE_CHECK=",
-            "MENTISDB_UPDATE_REPO=",
+            "MENTISDB_DIR",
+            "MENTISDB_DEFAULT_CHAIN_KEY",
+            "MENTISDB_STORAGE_ADAPTER",
+            "MENTISDB_AUTO_FLUSH",
+            "MENTISDB_VERBOSE",
+            "MENTISDB_LOG_FILE",
+            "MENTISDB_BIND_HOST",
+            "MENTISDB_MCP_PORT",
+            "MENTISDB_REST_PORT",
+            "MENTISDB_HTTPS_MCP_PORT",
+            "MENTISDB_HTTPS_REST_PORT",
+            "MENTISDB_TLS_CERT",
+            "MENTISDB_TLS_KEY",
+            "MENTISDB_DASHBOARD_PORT",
+            "MENTISDB_DASHBOARD_PIN",
+            "MENTISDB_BEARER_TOKEN_ACCESS",
+            "MENTISDB_GROUP_COMMIT_MS",
+            "MENTISDB_UPDATE_CHECK",
+            "MENTISDB_UPDATE_REPO",
         ] {
             assert!(
-                lines.iter().any(|l| l.contains(required)),
-                "TUI config pane is missing {required}; lines were {lines:?}"
+                vars.iter().any(|var| var.name == required),
+                "the environment table is missing {required}; it has {vars:?}"
             );
         }
     }
@@ -3247,21 +3184,17 @@ mod tui_config_lines_tests {
     /// value verbatim so users can see at a glance whether bearer tokens are
     /// required.
     #[test]
-    fn tui_config_lines_reflect_bearer_token_access_value() {
+    fn the_environment_table_shows_a_set_value() {
         let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let original = std::env::var("MENTISDB_BEARER_TOKEN_ACCESS").ok();
         std::env::set_var("MENTISDB_BEARER_TOKEN_ACCESS", "true");
 
         let config = fixture_config();
-        let lines = build_config_lines(&config, &update_config_from_env());
+        let vars = build_env_vars(&config, &update_config_from_env());
 
-        let bearer_line = lines
-            .iter()
-            .find(|l| l.contains("MENTISDB_BEARER_TOKEN_ACCESS="))
-            .expect("bearer-token-access line");
-        assert!(
-            bearer_line.contains("=true"),
-            "expected the env-var value `true` in the rendered line, got: {bearer_line}"
+        assert_eq!(
+            value_of(&vars, MENTISDB_BEARER_TOKEN_ACCESS_ENV),
+            Some("true")
         );
 
         match original {

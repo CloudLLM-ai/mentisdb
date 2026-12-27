@@ -205,33 +205,24 @@ pub(super) fn render_quit_overlay(frame: &mut Frame, full_area: Rect) {
     );
 }
 
-pub(super) fn render_toast(frame: &mut Frame, msg: &str, anchor: Rect) {
-    let width = (msg.len() as u16 + 4).min(anchor.width.max(24)).max(24);
-    let height = 3u16;
-    let x = anchor.x + anchor.width.saturating_sub(width) / 2;
-    let y = anchor.y + 1;
-    let full = frame.area();
+/// The copy notice, on the last line of `over`.
+pub(super) fn render_toast(frame: &mut Frame, msg: &str, over: Rect) {
+    if over.height == 0 {
+        return;
+    }
+    let text = format!(" {msg} ");
+    let width = (Line::raw(text.as_str()).width() as u16).min(over.width);
     let area = Rect {
-        x: x.min(full.width.saturating_sub(width)),
-        y: y.min(full.height.saturating_sub(height)),
+        x: over.x + (over.width - width) / 2,
+        y: over.bottom() - 1,
         width,
-        height,
+        height: 1,
     };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Green));
-    let inner = block.inner(area);
+    let style = Style::new()
+        .fg(Color::Green)
+        .add_modifier(Modifier::REVERSED | Modifier::BOLD);
     frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
-    let paragraph = Paragraph::new(Span::styled(
-        msg,
-        Style::default()
-            .fg(Color::Green)
-            .add_modifier(Modifier::BOLD),
-    ))
-    .alignment(ratatui::layout::Alignment::Center);
-    frame.render_widget(paragraph, inner);
+    frame.render_widget(Paragraph::new(Span::styled(text, style)), area);
 }
 
 pub(super) fn render_crash_overlay(frame: &mut Frame, err: &str, full_area: Rect) {

@@ -39,11 +39,15 @@ fn started() -> TuiState {
 #[test]
 fn the_db_logo_keeps_its_first_column() {
     let buffer = render(&mut started(), 200, 60);
-    // Column of the first block of the "D" on each of the first two logo rows.
+    // Where the banner starts, then the first block of the "D" after the 49
+    // columns of "MENTIS", on each of the first two logo rows.
+    let left = cells(&buffer, 1)
+        .iter()
+        .position(|cell| cell == "█")
+        .unwrap();
     let db_column = |y: u16| {
         let row = cells(&buffer, y);
-        // The "MENTIS" letters are 49 columns wide, after a 1-column border.
-        (50..row.len()).find(|&x| row[x] == "█").unwrap()
+        (left + 49..row.len()).find(|&x| row[x] == "█").unwrap()
     };
     assert_eq!(db_column(1), db_column(2));
 }
@@ -180,7 +184,7 @@ fn ctrl_c(state: &mut TuiState) -> Option<String> {
 fn ctrl_c_stops_at_once() {
     let mut state = started();
     state.primer_text = "primer".to_string();
-    state.focused_pane = FocusedPane::Prime;
+    state.focused_pane = FocusedPane::Prompt;
     assert_eq!(ctrl_c(&mut state), None);
     assert!(state.should_quit);
 
@@ -218,7 +222,7 @@ fn chain(key: &str) -> ChainInfo {
         adapter: "binary".to_string(),
         thoughts: 1,
         agents: 1,
-        total_storage: "1 KB".to_string(),
+        storage_bytes: 1024,
         storage_path: format!("/data/{key}.tcbin"),
         private: false,
     }
@@ -228,25 +232,15 @@ fn chain(key: &str) -> ChainInfo {
 #[test]
 fn paging_acts_on_the_focused_pane() {
     let mut state = started();
-    state.config_lines = (0..60).map(|i| format!("  K{i}=v")).collect();
-    state.endpoint_lines = (0..60).map(|i| format!("  endpoint {i}")).collect();
     state.log_lines = (0..200)
         .map(|i| LogLine::info(format!("line {i}")))
         .collect();
     state.chains = (0..40).map(|i| chain(&format!("chain{i:02}"))).collect();
     render(&mut state, 160, 70);
 
-    state.focused_pane = FocusedPane::TopLeft;
-    press(&mut state, KeyCode::PageDown);
-    assert!(state.left_scroll > 1);
-    assert_eq!((state.right_scroll, state.log_scroll), (0, 0));
-    press(&mut state, KeyCode::PageUp);
-    assert_eq!(state.left_scroll, 0);
-
     state.focused_pane = FocusedPane::Logs;
     press(&mut state, KeyCode::PageDown);
     assert!(state.log_scroll > 1);
-    assert_eq!((state.left_scroll, state.right_scroll), (0, 0));
     press(&mut state, KeyCode::PageUp);
     assert_eq!(state.log_scroll, 0);
 
@@ -255,7 +249,6 @@ fn paging_acts_on_the_focused_pane() {
     press(&mut state, KeyCode::PageDown);
     let page = state.chain_table_state.selected().unwrap();
     assert!(page > 1, "moved {page} rows");
-    assert_eq!((state.left_scroll, state.right_scroll), (0, 0));
     // Paging stops at the ends instead of wrapping.
     for _ in 0..40 {
         press(&mut state, KeyCode::PageDown);

@@ -161,7 +161,7 @@ fn a_private_chain_shows_only_public_data() {
     let vault = tables.chains.iter().find(|c| c.key == "vault").unwrap();
     assert!(vault.private);
     assert_eq!(vault.thoughts, 1);
-    assert_eq!((vault.agents, vault.total_storage.as_str()), (0, ""));
+    assert_eq!((vault.agents, vault.storage_bytes), (0, 0));
     assert!(tables.agents.iter().all(|agent| agent.chain_key == "notes"));
 
     let notes = tables.chains.iter().find(|c| c.key == "notes").unwrap();
@@ -200,7 +200,7 @@ fn an_unreadable_private_chain_stays_private() {
     let vault = tables.chains.iter().find(|c| c.key == "vault").unwrap();
     assert!(vault.private);
     assert_eq!(vault.thoughts, 1);
-    assert_eq!((vault.agents, vault.total_storage.as_str()), (0, ""));
+    assert_eq!((vault.agents, vault.storage_bytes), (0, 0));
 }
 
 /// A later read follows the daemon's loaded chains: appends, agent changes, new
