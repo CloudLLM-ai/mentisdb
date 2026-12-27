@@ -226,11 +226,43 @@ Then start the daemon:
 mentisdb
 ```
 
-When run in an interactive terminal, `mentisdb` launches a **full TUI** with
-scrollable panes for configuration, chain/agent/skill tables, and a live event
-log. On an interactive first run with no configured client integrations, it
-offers to launch the setup wizard immediately after startup so you do not have
-to guess the next command.
+When run in an interactive terminal, `mentisdb` launches a **full TUI**. On an
+interactive first run with no configured client integrations, it offers to
+launch the setup wizard immediately after startup so you do not have to guess
+the next command.
+
+The view shows, from the top:
+
+- the dashboard address, the thought count, the storage used and the uptime;
+- the main panel, with the tabs **Chains** (each chain's agents and latest
+  thoughts), **Agents**, **Skills** and **Logs**;
+- the prompt to paste into an agent, the server endpoints and, on a terminal at
+  least 110 columns wide, the data folder.
+
+| Key | Does |
+|---|---|
+| `←` `→` | Switch tab |
+| `↑` `↓`, `PgUp`, `PgDn`, `Home`, `End` | Move through the list |
+| `Tab`, `Shift+Tab` | Next or previous panel |
+| `Enter` | Read the thoughts of a chain that has not been read |
+| `/` | Search the tab on screen |
+| `s`, `S` | Sort the agents or skills by the next column, or reverse |
+| `l` | Show all log lines, warnings and errors, or errors only |
+| `c` | Copy what is selected |
+| `a` | Copy the agent prompt |
+| `e` | Show or hide the `MENTISDB_*` settings |
+| `?` | List the keys |
+| `Esc` | Close or clear; it never stops the server |
+| `q` | Stop the server, after asking |
+| `Ctrl+C` | Stop the server |
+
+A click picks a tab or a row, sorts by a column heading, and copies the
+dashboard address, the prompt, an endpoint or the data folder. Dragging copies
+the text it covers.
+
+The view has no PIN, so of a private chain it shows only the name and the public
+thought count. A chain that another process writes to the same data directory is
+not followed until a restart.
 
 Run persistently after closing your SSH session:
 
