@@ -42,12 +42,12 @@ use mentisdb::server::{
     LegacyDefaultStorageMigration, MentisDbMcpProtocol, MentisDbServerConfig,
     MentisDbServerHandles, MentisDbService,
 };
-use mentisdb::tui::{self, AgentInfo, ChainInfo, LogLine, SkillInfo, TuiState};
+use mentisdb::tui::{self, LogLine, TuiState};
 #[cfg(feature = "startup-sound")]
 use mentisdb::ThoughtType;
 use mentisdb::{
     cli::help_text as cli_help_text, load_registered_chains, migrate_skill_registry,
-    refresh_registered_chain_counts, MentisDb, SkillRegistry,
+    refresh_registered_chain_counts,
 };
 use serde::Deserialize;
 use std::ffi::OsString;
@@ -63,61 +63,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 /// Embedded MentisDB skill markdown for proxy-mode resource reads.
 const MENTISDB_SKILL_MD: &str = include_str!("../../MENTISDB_SKILL.md");
-
-/// Format a byte count as a human-readable file size (KB, MB, GB).
-fn format_file_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let kb = bytes as f64 / 1024.0;
-    if kb < 1024.0 {
-        return format!("{:.0} KB", kb.ceil());
-    }
-    let mb = kb / 1024.0;
-    if mb < 1024.0 {
-        return format!("{:.1} MB", mb);
-    }
-    let gb = mb / 1024.0;
-    format!("{:.2} GB", gb)
-}
-
-/// Sum the on-disk size of a chain file and all its sidecar indices.
-fn total_chain_storage_bytes(storage_location: &str) -> u64 {
-    let mut total = std::fs::metadata(storage_location)
-        .map(|m| m.len())
-        .unwrap_or(0);
-    let path = std::path::PathBuf::from(storage_location);
-    let chain_dir = path.parent().unwrap_or(std::path::Path::new(""));
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-
-    // Agent registry
-    total += std::fs::metadata(chain_dir.join(format!("{stem}.agents.json")))
-        .map(|m| m.len())
-        .unwrap_or(0);
-
-    // Entity-types registry
-    total += std::fs::metadata(chain_dir.join(format!("{stem}.entity-types.json")))
-        .map(|m| m.len())
-        .unwrap_or(0);
-
-    // Vector sidecars and managed config
-    if let Ok(entries) = std::fs::read_dir(chain_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if name_str.starts_with(&format!("{stem}.vectors.")) && name_str.ends_with(".json") {
-                total += entry.metadata().map(|m| m.len()).unwrap_or(0);
-            }
-        }
-    }
-
-    // Auto-edge overlay
-    total += std::fs::metadata(chain_dir.join(format!("{stem}.auto_edges.bin")))
-        .map(|m| m.len())
-        .unwrap_or(0);
-
-    total
-}
 
 type StartupData = (
     MentisDbServerConfig,
@@ -1636,12 +1581,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         storage_root_migration,
     ) = startup_result;
 
+    // Opening every chain takes a while, so it happens before the screen's lock.
+    let tables = tui::load_tables(&config.service.chain_dir);
+
     // ── Update TUI state with completed startup data ────────────────────────
     {
         let mut s = tui_state.lock().unwrap();
         s.started = true;
         s.startup_status = "mentisdb running".to_string();
-        s.chain_count = 0;
         s.primer_text = primer_paste_line.clone();
         s.config_lines = build_config_lines(&config, &update_config);
 
@@ -1680,68 +1627,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         s.endpoint_lines = build_endpoint_lines(&handles);
         append_exposure_warning_lines(&mut s.endpoint_lines, &config);
 
-        let registry = load_registered_chains(&config.service.chain_dir).unwrap_or_default();
-        s.chain_count = registry.chains.len();
-
-        for (key, reg) in &registry.chains {
-            s.chains.push(ChainInfo {
-                key: key.clone(),
-                version: reg.version,
-                adapter: reg.storage_adapter.to_string(),
-                thoughts: reg.thought_count as usize,
-                agents: reg.agent_count,
-                total_storage: format_file_size(total_chain_storage_bytes(&reg.storage_location)),
-                storage_path: reg.storage_location.clone(),
-            });
-        }
-
-        for (chain_key, reg) in &registry.chains {
-            if let Ok(chain) = MentisDb::open_with_storage(
-                reg.storage_adapter
-                    .for_chain_key(&config.service.chain_dir, chain_key),
-            ) {
-                let agents = chain.list_agent_registry();
-                let thoughts = chain.thoughts();
-                let mut counts: std::collections::HashMap<&str, usize> =
-                    std::collections::HashMap::new();
-                for t in thoughts {
-                    *counts.entry(t.agent_id.as_str()).or_default() += 1;
-                }
-                for agent in &agents {
-                    let live_count = counts.get(agent.agent_id.as_str()).copied().unwrap_or(0);
-                    s.agents.push(AgentInfo {
-                        chain_key: chain_key.clone(),
-                        name: agent.display_name.clone(),
-                        id: agent.agent_id.clone(),
-                        status: agent.status.to_string(),
-                        memories: live_count,
-                        description: agent
-                            .description
-                            .as_deref()
-                            .filter(|v| !v.trim().is_empty())
-                            .unwrap_or("—")
-                            .to_string(),
-                    });
-                }
-            }
-        }
-
-        if let Ok(skill_registry) = SkillRegistry::open(&config.service.chain_dir) {
-            let skills = skill_registry.list_skills();
-            for summary in &skills {
-                let uploaded_by = summary
-                    .latest_uploaded_by_agent_name
-                    .as_deref()
-                    .unwrap_or(&summary.latest_uploaded_by_agent_id);
-                s.skills.push(SkillInfo {
-                    name: summary.name.clone(),
-                    status: summary.status.to_string(),
-                    versions: summary.version_count,
-                    tags: summary.tags.clone(),
-                    uploaded_by: uploaded_by.to_string(),
-                });
-            }
-        }
+        s.set_tables(tables);
 
         let mcp_local = format!("http://{}", handles.mcp.local_addr());
         let rest_local = format!("http://{}", handles.rest.local_addr());
@@ -2090,12 +1976,12 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
         storage_root_migration,
     ) = startup_result;
 
+    let tables = tui::load_tables(&config.service.chain_dir);
     {
         let mut s = tui_state.lock().unwrap();
         s.started = true;
         let pid = std::process::id();
         s.startup_status = format!("mentisdb running (PID: {pid})");
-        s.chain_count = 0;
         s.primer_text = primer_paste_line.clone();
         s.config_lines = build_config_lines(&config, &update_config);
 
@@ -2134,68 +2020,7 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
         s.endpoint_lines = build_endpoint_lines(&handles);
         append_exposure_warning_lines(&mut s.endpoint_lines, &config);
 
-        let registry = load_registered_chains(&config.service.chain_dir).unwrap_or_default();
-        s.chain_count = registry.chains.len();
-
-        for (key, reg) in &registry.chains {
-            s.chains.push(ChainInfo {
-                key: key.clone(),
-                version: reg.version,
-                adapter: reg.storage_adapter.to_string(),
-                thoughts: reg.thought_count as usize,
-                agents: reg.agent_count,
-                total_storage: format_file_size(total_chain_storage_bytes(&reg.storage_location)),
-                storage_path: reg.storage_location.clone(),
-            });
-        }
-
-        for (chain_key, reg) in &registry.chains {
-            if let Ok(chain) = MentisDb::open_with_storage(
-                reg.storage_adapter
-                    .for_chain_key(&config.service.chain_dir, chain_key),
-            ) {
-                let agents = chain.list_agent_registry();
-                let thoughts = chain.thoughts();
-                let mut counts: std::collections::HashMap<&str, usize> =
-                    std::collections::HashMap::new();
-                for t in thoughts {
-                    *counts.entry(t.agent_id.as_str()).or_default() += 1;
-                }
-                for agent in &agents {
-                    let live_count = counts.get(agent.agent_id.as_str()).copied().unwrap_or(0);
-                    s.agents.push(AgentInfo {
-                        chain_key: chain_key.clone(),
-                        name: agent.display_name.clone(),
-                        id: agent.agent_id.clone(),
-                        status: agent.status.to_string(),
-                        memories: live_count,
-                        description: agent
-                            .description
-                            .as_deref()
-                            .filter(|v| !v.trim().is_empty())
-                            .unwrap_or("—")
-                            .to_string(),
-                    });
-                }
-            }
-        }
-
-        if let Ok(skill_registry) = SkillRegistry::open(&config.service.chain_dir) {
-            let skills = skill_registry.list_skills();
-            for summary in &skills {
-                let uploaded_by = summary
-                    .latest_uploaded_by_agent_name
-                    .as_deref()
-                    .unwrap_or(&summary.latest_uploaded_by_agent_id);
-                s.skills.push(SkillInfo {
-                    name: summary.name.clone(),
-                    status: summary.status.to_string(),
-                    versions: summary.version_count,
-                    tags: summary.tags.clone(),
-                    uploaded_by: uploaded_by.to_string(),
-                });
-            }
-        }
+        s.set_tables(tables);
 
         let mcp_local = format!("http://{}", handles.mcp.local_addr());
         let rest_local = format!("http://{}", handles.rest.local_addr());

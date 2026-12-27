@@ -28,6 +28,7 @@ fn sample_chain(key: &str) -> ChainInfo {
         agents: 3,
         total_storage: "12.4 KiB".to_string(),
         storage_path: format!("/tmp/{key}.mdb"),
+        private: false,
     }
 }
 

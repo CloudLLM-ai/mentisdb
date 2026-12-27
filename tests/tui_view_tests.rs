@@ -220,6 +220,7 @@ fn chain(key: &str) -> ChainInfo {
         agents: 1,
         total_storage: "1 KB".to_string(),
         storage_path: format!("/data/{key}.tcbin"),
+        private: false,
     }
 }
 

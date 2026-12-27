@@ -6,8 +6,11 @@
 
 #![allow(missing_docs)]
 
+mod data;
 mod keys;
 mod logger;
+
+pub use data::{load_tables, Tables};
 
 pub use logger::{init_tui_logger, LogLine, TuiLogger, LOG_CHANNEL_CAPACITY};
 
@@ -52,6 +55,9 @@ pub struct ChainInfo {
     pub agents: usize,
     pub total_storage: String,
     pub storage_path: String,
+    /// The chain has private segments: `thoughts` counts the public ones, and
+    /// its agents and size are not shown.
+    pub private: bool,
 }
 
 #[derive(Clone)]
@@ -204,6 +210,14 @@ impl TuiState {
             last_tabs_area: Rect::default(),
             last_logs_area: Rect::default(),
         }
+    }
+
+    /// Replaces the rows of the three tables.
+    pub fn set_tables(&mut self, tables: Tables) {
+        self.chain_count = tables.chains.len();
+        self.chains = tables.chains;
+        self.agents = tables.agents;
+        self.skills = tables.skills;
     }
 
     pub fn add_log(&mut self, line: LogLine) {
@@ -723,8 +737,16 @@ fn render_chain_table(frame: &mut Frame, state: &mut TuiState, area: Rect) {
                 c.version.to_string(),
                 c.adapter.clone(),
                 c.thoughts.to_string(),
-                c.agents.to_string(),
-                c.total_storage.clone(),
+                if c.private {
+                    "—".to_string()
+                } else {
+                    c.agents.to_string()
+                },
+                if c.private {
+                    "private".to_string()
+                } else {
+                    c.total_storage.clone()
+                },
                 c.storage_path.clone(),
             ])
         })
