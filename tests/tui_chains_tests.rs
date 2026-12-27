@@ -257,6 +257,36 @@ fn times_are_shown_on_the_views_clock() {
     assert_eq!(copied.as_deref(), Some("20:04:05 [INF] started"));
 }
 
+/// The log is searched as it is shown: by the view's clock, and not by a date
+/// a message carries.
+#[test]
+fn the_log_is_searched_on_the_views_clock() {
+    let mut state = state_with(Vec::new());
+    state.set_utc_offset(FixedOffset::west_opt(7 * 3600).unwrap());
+    let mut line = LogLine::new(Level::Info, "", "[2026-01-02 03:04:05] access=write");
+    line.at = Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap();
+    state.add_log(line);
+    state.tab_index = 3;
+    screen(&mut state);
+    let press =
+        |state: &mut TuiState, code| state.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    let search = |state: &mut TuiState, query: &str| {
+        press(state, KeyCode::Esc);
+        press(state, KeyCode::Char('/'));
+        for letter in query.chars() {
+            press(state, KeyCode::Char(letter));
+        }
+        press(state, KeyCode::Enter);
+        screen(state).contains("access=write")
+    };
+    assert!(search(&mut state, "20:04"));
+    assert!(!search(&mut state, "03:04"));
+    assert!(!search(&mut state, "2026-01-02"));
+    assert!(search(&mut state, "access"));
+    let copied = press(&mut state, KeyCode::Char('c'));
+    assert_eq!(copied.as_deref(), Some("20:04:05 [INF] access=write"));
+}
+
 /// Titles drawn over a dim border keep the normal text colour.
 #[test]
 fn titles_do_not_take_the_borders_colour() {
