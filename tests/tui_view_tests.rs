@@ -3,8 +3,10 @@
 #![cfg(feature = "server")]
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mentisdb::tui::{draw, AgentInfo, TuiState};
+use mentisdb::tui::{draw, AgentInfo, FocusedPane, TuiState};
 use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier, Terminal};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 /// The view drawn at `width` by `height`.
 fn render(state: &mut TuiState, width: u16, height: u16) -> Buffer {
@@ -160,4 +162,45 @@ fn q_quits_at_once_after_a_failed_startup() {
     state.startup_error = Some("port in use".to_string());
     press(&mut state, KeyCode::Char('q'));
     assert!(state.should_quit);
+}
+
+fn ctrl_c(state: &mut TuiState) -> Option<String> {
+    state.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL))
+}
+
+/// Ctrl+C stops at once from the view and from the quit question, and copies
+/// nothing.
+#[test]
+fn ctrl_c_stops_at_once() {
+    let mut state = started();
+    state.primer_text = "primer".to_string();
+    state.focused_pane = FocusedPane::Prime;
+    assert_eq!(ctrl_c(&mut state), None);
+    assert!(state.should_quit);
+
+    let mut state = started();
+    press(&mut state, KeyCode::Char('q'));
+    ctrl_c(&mut state);
+    assert!(state.should_quit);
+}
+
+/// Ctrl+C on an update dialog stops the view and releases the startup thread
+/// that is waiting for the answer.
+#[test]
+fn ctrl_c_releases_a_waiting_dialog() {
+    let state = Arc::new(Mutex::new(TuiState::new("1.0.0")));
+    let waiting = {
+        let state = Arc::clone(&state);
+        std::thread::spawn(move || {
+            TuiState::request_update_dialog(&state, "1.0.0", "v2", "https://example.invalid")
+        })
+    };
+    while state.lock().unwrap().update_dialog.is_none() {
+        std::thread::yield_now();
+    }
+    let (done, finished) = mpsc::channel();
+    ctrl_c(&mut state.lock().unwrap());
+    std::thread::spawn(move || done.send(waiting.join().unwrap()));
+    assert_eq!(finished.recv_timeout(Duration::from_secs(10)), Ok(None));
+    assert!(state.lock().unwrap().should_quit);
 }
