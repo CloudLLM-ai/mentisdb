@@ -95,14 +95,56 @@ pub(crate) struct DashboardState {
     pub sessions: Arc<StdMutex<HashMap<String, Instant>>>,
     /// Storage adapter kind used when opening chains from disk.
     pub default_storage_adapter: StorageAdapterKind,
-    /// Whether newly opened chains should flush immediately on each append.
-    pub auto_flush: Arc<AtomicBool>,
+    /// How newly opened chains are set up, shared with the REST service.
+    pub chain_settings: ChainSettings,
     /// Whether MCP HTTP endpoints require bearer-token authorization.
     pub bearer_token_access: Arc<AtomicBool>,
     /// Optional TUI state so the dashboard can push live config updates back
     /// to the terminal UI when settings are edited from the web interface.
     #[cfg(not(test))]
     pub tui_state: Option<Arc<std::sync::Mutex<crate::tui::TuiState>>>,
+}
+
+// ── Live chain settings ──────────────────────────────────────────────────────
+
+/// What every live chain handle is set up with, whoever opens it. The REST
+/// service and the dashboard share one, so the dashboard's auto flush setting
+/// reaches the handles the service opens too.
+#[derive(Clone)]
+pub struct ChainSettings {
+    /// Whether each append reaches disk by itself rather than in a group.
+    pub auto_flush: Arc<AtomicBool>,
+    /// Similarity above which a new thought supersedes an earlier one.
+    pub dedup_threshold: Option<f32>,
+    /// How many recent thoughts deduplication compares with.
+    pub dedup_scan_window: usize,
+    /// Told of every thought appended; `None` delivers nothing.
+    pub webhooks: Option<mentisdb::webhooks::WebhookManager>,
+}
+
+impl Default for ChainSettings {
+    fn default() -> Self {
+        Self {
+            auto_flush: Arc::new(AtomicBool::new(true)),
+            dedup_threshold: None,
+            dedup_scan_window: 64,
+            webhooks: None,
+        }
+    }
+}
+
+impl ChainSettings {
+    /// Set up a handle just opened, before it goes into the live map.
+    pub fn apply(&self, chain: &mut MentisDb) -> std::io::Result<()> {
+        chain.set_auto_flush(self.auto_flush.load(Ordering::Relaxed))?;
+        chain.with_dedup_threshold(self.dedup_threshold);
+        chain.with_dedup_scan_window(self.dedup_scan_window);
+        if let Some(webhooks) = &self.webhooks {
+            chain.with_webhook_manager(webhooks.clone());
+        }
+        chain.apply_persisted_managed_vector_sidecars()?;
+        Ok(())
+    }
 }
 
 // ── Chain open locks ─────────────────────────────────────────────────────────
@@ -1461,11 +1503,9 @@ async fn create_chain(
         state.default_storage_adapter,
     )
     .map_err(|e| internal_error(format!("open chain '{chain_key}': {e}")))?;
-    chain
-        .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
-        .map_err(internal_error)?;
-    chain
-        .apply_persisted_managed_vector_sidecars()
+    state
+        .chain_settings
+        .apply(&mut chain)
         .map_err(internal_error)?;
     let arc = Arc::new(RwLock::new(chain));
     state.chains.insert(chain_key.to_string(), arc.clone());
@@ -1608,11 +1648,7 @@ async fn open_chain_unchecked(
                     }
                 }
                 if let Ok(mut refreshed) = MentisDb::open_with_storage(storage) {
-                    if refreshed
-                        .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
-                        .is_ok()
-                        && refreshed.apply_persisted_managed_vector_sidecars().is_ok()
-                    {
+                    if state.chain_settings.apply(&mut refreshed).is_ok() {
                         let refreshed = Arc::new(RwLock::new(refreshed));
                         state
                             .chains
@@ -1640,11 +1676,9 @@ async fn open_chain_unchecked(
         log::error!(target: "mentisdb::dashboard", "failed to open chain '{chain_key}': {e}");
         not_found(format!("chain '{chain_key}' could not be opened"))
     })?;
-    chain
-        .set_auto_flush(state.auto_flush.load(Ordering::Relaxed))
-        .map_err(internal_error)?;
-    chain
-        .apply_persisted_managed_vector_sidecars()
+    state
+        .chain_settings
+        .apply(&mut chain)
         .map_err(internal_error)?;
 
     let arc = Arc::new(RwLock::new(chain));
@@ -3981,9 +4015,11 @@ async fn api_branch_chain(
         return Err(taken());
     }
 
+    let settings = state.chain_settings.clone();
     let (branch, genesis_id): (MentisDb, uuid::Uuid) = tokio::task::spawn_blocking(move || {
-        let branch =
+        let mut branch =
             MentisDb::branch_from(&chain_dir, &source_key, branch_thought_id, &branch_key)?;
+        settings.apply(&mut branch)?;
         let gid = branch.thoughts()[0].id;
         Ok((branch, gid))
     })
@@ -5020,7 +5056,10 @@ async fn api_update_settings(
                     effective.trim().to_ascii_lowercase().as_str(),
                     "1" | "true" | "yes" | "on"
                 );
-                state.auto_flush.store(new_bool, Ordering::Relaxed);
+                state
+                    .chain_settings
+                    .auto_flush
+                    .store(new_bool, Ordering::Relaxed);
             }
             MENTISDB_BEARER_TOKEN_ACCESS_ENV => {
                 state

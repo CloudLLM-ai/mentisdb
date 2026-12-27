@@ -54,7 +54,7 @@ fn dashboard_router_with_chains(
         dashboard_pin: None,
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     })
     // Programmatic clients (no Origin/Referer) must send the CSRF opt-in header.
@@ -1188,7 +1188,7 @@ async fn deleting_a_cached_chain_does_not_reregister_it_on_last_drop() {
         dashboard_pin: None,
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     };
     state.chains.insert("source".to_string(), live);
@@ -1250,7 +1250,7 @@ async fn dashboard_skips_deleted_cached_chains_after_external_removal() {
         dashboard_pin: None,
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     };
     state.chains.insert("source".to_string(), Arc::clone(&live));
@@ -1767,7 +1767,7 @@ async fn dashboard_reuses_cached_chain_without_reopen() {
         dashboard_pin: None,
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     };
     state.chains.insert("source".to_string(), live.clone());
@@ -2074,7 +2074,7 @@ fn dashboard_router_with_pin(dir: &PathBuf, pin: &str) -> axum::Router {
         dashboard_pin: Some(pin.to_string()),
         sessions: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         default_storage_adapter: StorageAdapterKind::Binary,
-        auto_flush: Arc::new(AtomicBool::new(true)),
+        chain_settings: Default::default(),
         bearer_token_access: Arc::new(AtomicBool::new(false)),
     })
 }
