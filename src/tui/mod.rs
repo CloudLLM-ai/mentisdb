@@ -823,11 +823,17 @@ fn render_agent_table(frame: &mut Frame, state: &mut TuiState, area: Rect) {
             .add_modifier(Modifier::BOLD),
     );
 
+    // The selection counts agents; the chain headings are rows too, so each
+    // agent's row is recorded to highlight the selected one.
     let mut rows: Vec<Row> = Vec::new();
+    let mut agent_rows: Vec<usize> = Vec::with_capacity(state.agents.len());
+    let mut heading_above: Vec<bool> = Vec::with_capacity(state.agents.len());
     let mut current_chain = String::new();
 
     for agent in &state.agents {
-        if agent.chain_key != current_chain {
+        let new_chain = agent.chain_key != current_chain;
+        heading_above.push(new_chain);
+        if new_chain {
             current_chain = agent.chain_key.clone();
             rows.push(
                 Row::new(vec![
@@ -847,6 +853,7 @@ fn render_agent_table(frame: &mut Frame, state: &mut TuiState, area: Rect) {
             );
         }
 
+        agent_rows.push(rows.len());
         rows.push(Row::new(vec![
             agent.name.clone(),
             agent.id.clone(),
@@ -879,7 +886,16 @@ fn render_agent_table(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         )
         .row_highlight_style(HIGHLIGHT_STYLE);
 
-    frame.render_stateful_widget(table, area, &mut state.agent_table_state);
+    let selected = state.agent_table_state.selected();
+    let row = selected.and_then(|i| agent_rows.get(i).copied());
+    let mut offset = state.agent_table_state.offset();
+    if let (Some(row), Some(true)) = (row, selected.and_then(|i| heading_above.get(i))) {
+        // Scrolling up to a chain's first agent brings its heading along.
+        offset = offset.min(row.saturating_sub(1));
+    }
+    let mut rows_state = TableState::default().with_offset(offset).with_selected(row);
+    frame.render_stateful_widget(table, area, &mut rows_state);
+    *state.agent_table_state.offset_mut() = rows_state.offset();
 
     if !state.agents.is_empty() {
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)

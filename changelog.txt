@@ -12,6 +12,9 @@ UNRELEASED
     nor its managed vector sidecars. The dashboard's auto flush setting now reaches chains that
     REST and MCP open (`tests/dashboard_live_settings_tests.rs`,
     `tests/rest_branch_settings_tests.rs`).
+  - fix(tui): on the Agents tab the highlighted row is the agent that `c` copies. The chain
+    headings between the rows are never selected, and the last agents can be reached
+    (`tests/tui_view_tests.rs`).
   - fix(tui): the first line of the "DB" logo lines up with the rest of the letters
     (`tests/tui_view_tests.rs`).
 
