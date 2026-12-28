@@ -18,6 +18,7 @@ use crate::auth::{BearerTokenScope, BearerTokenStore};
 use crate::backup::{
     create_backup, list_backup_contents, restore_backup, BackupOptions, RestoreOptions,
 };
+use crate::operator::DataDirLock;
 use crate::paths::default_mentisdb_dir;
 
 pub use args::{
@@ -35,7 +36,7 @@ pub use setup::{parse_node_major, render_setup_plan};
 
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Whether `word` names a CLI subcommand or command group the `mentisdb`
@@ -417,26 +418,18 @@ fn run_backup(
         ));
     }
 
-    // Try to flush the running daemon first. If connection is refused, the
-    // daemon is not running — skip flush and proceed with whatever is on disk.
-    match post_admin_flush() {
-        Ok(resp) if resp.status() == 200 => {
+    // Ask the daemon that owns the directory to write what it still holds.
+    match flush_owner(&source_dir) {
+        Ok(true) => {
             let _ = writeln!(out, "Daemon detected — chains flushed.");
         }
-        Err(ureq::Error::ConnectionFailed) => {
+        Ok(false) => {
             let _ = writeln!(out, "Daemon not running — capturing files as-is.");
         }
-        Err(e) => {
+        Err(reason) => {
             let _ = writeln!(
                 out,
-                "Warning: could not flush daemon: {e} — proceeding anyway."
-            );
-        }
-        Ok(resp) => {
-            let _ = writeln!(
-                out,
-                "Warning: unexpected flush response status {}",
-                resp.status()
+                "Warning: {reason}. Recent thoughts may be missing from this backup."
             );
         }
     }
@@ -483,40 +476,6 @@ fn run_restore(
             "backup archive not found: {}",
             archive_path.display()
         ));
-    }
-
-    // Abort if the daemon is running — restoring while the daemon is active
-    // risks the daemon's in-memory state overwriting restored files on next flush.
-    match post_admin_flush() {
-        Ok(resp) if resp.status() == 200 => {
-            return Err(
-                "Restore aborted: mentisdb is running. Stop the daemon first \
-                 (mentisdb stop or kill the process), then restore."
-                    .to_string(),
-            );
-        }
-        Err(ureq::Error::ConnectionFailed) => {
-            // Daemon not running — safe to proceed
-        }
-        Err(ureq::Error::StatusCode(_)) => {
-            // The daemon answered (for example 401 without a bearer token),
-            // so it is running.
-            return Err(
-                "Restore aborted: mentisdb is running (it rejected the flush request; \
-                 set MENTISDB_BEARER_TOKEN to a global token or stop the daemon first)."
-                    .to_string(),
-            );
-        }
-        Err(_) => {
-            // Other connection error (timeout, etc.) — assume not running
-        }
-        Ok(_) => {
-            // Unexpected response — treat as daemon running
-            return Err(
-                "Restore aborted: mentisdb appears to be running. Stop the daemon first, then restore."
-                    .to_string(),
-            );
-        }
     }
 
     let target_dir = cmd
@@ -578,7 +537,7 @@ fn run_restore(
     }
 
     // Restoring writes chain files: never while a daemon owns the directory.
-    let _lock = crate::operator::DataDirLock::claim(&target_dir).map_err(|e| e.to_string())?;
+    let _lock = DataDirLock::claim(&target_dir).map_err(|e| e.to_string())?;
     restore_backup(
         archive_path,
         target_dir.clone(),
@@ -606,17 +565,62 @@ pub fn bearer_authorization_header(token: Option<&str>) -> Option<String> {
         .map(|token| format!("Bearer {token}"))
 }
 
-/// POST `/v1/admin/flush` to the local daemon, authenticating with
-/// `MENTISDB_BEARER_TOKEN` when it is set.
-fn post_admin_flush() -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
-    // No redirects: the request carries the bearer token.
-    let mut request = ureq::post("http://127.0.0.1:9472/v1/admin/flush")
+/// Ask the process that holds `data_dir` to flush its chains.
+///
+/// `Ok(false)` when no process holds it, and then nothing is sent. The bearer
+/// token goes only to the address that the holder itself published there.
+///
+/// # Errors
+///
+/// Why the holder's latest thoughts may not be on disk.
+fn flush_owner(data_dir: &Path) -> Result<bool, String> {
+    match DataDirLock::is_held(data_dir) {
+        Ok(false) => return Ok(false),
+        Ok(true) => {}
+        Err(error) => {
+            return Err(format!(
+                "cannot tell whether a daemon is using {}: {error}",
+                data_dir.display()
+            ))
+        }
+    }
+    let Some(url) = DataDirLock::published_rest_url(data_dir) else {
+        return Err(format!(
+            "{} is in use by a process that published no REST address, so nothing was flushed",
+            data_dir.display()
+        ));
+    };
+    // No redirects and no proxy: the request carries the bearer token.
+    let mut request = ureq::post(format!("{url}/v1/admin/flush"))
         .config()
         .max_redirects(0)
+        .proxy(None)
+        .http_status_as_error(false)
         .build();
     let token = std::env::var(BEARER_TOKEN_ENV).ok();
     if let Some(value) = bearer_authorization_header(token.as_deref()) {
         request = request.header("Authorization", value);
     }
-    request.send_empty()
+    let mut response = request
+        .send_empty()
+        .map_err(|error| format!("could not reach the daemon at {url}: {error}"))?;
+    let status = response.status().as_u16();
+    if status == 200 {
+        return Ok(true);
+    }
+    let body = response.body_mut().read_to_string().unwrap_or_default();
+    let failed_chains = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|body| {
+            let chains = body.get("failed_chains")?.as_array()?;
+            let names: Vec<&str> = chains.iter().filter_map(|chain| chain.as_str()).collect();
+            Some(names.join(", "))
+        });
+    Err(match (failed_chains, status) {
+        (Some(chains), _) => format!("the daemon could not flush these chains: {chains}"),
+        (None, 401 | 403) => format!(
+            "the daemon refused the flush (HTTP {status}); set {BEARER_TOKEN_ENV} to a global token"
+        ),
+        (None, _) => format!("the daemon did not flush (HTTP {status})"),
+    })
 }

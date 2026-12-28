@@ -180,3 +180,41 @@ fn migrate_writes_are_refused_while_a_daemon_holds_the_lock() {
     child.kill().unwrap();
     child.wait().unwrap();
 }
+
+/// The published address belongs to the holder that wrote it: a later holder
+/// starts without one, an unspecified address is published as loopback, and
+/// asking whether the directory is held writes nothing.
+#[test]
+fn published_rest_url_is_the_current_holders() {
+    let dir = dir("url");
+    assert!(!DataDirLock::is_held(&dir).unwrap());
+    assert!(
+        !dir.join("mentisdb.lock").exists(),
+        "a probe creates nothing"
+    );
+
+    // An earlier holder's address, even under a PID that now matches.
+    let left = format!("{}\nhttp://127.0.0.1:1\n", std::process::id());
+    std::fs::write(dir.join("mentisdb.rest-url"), left).unwrap();
+
+    let lock = DataDirLock::claim(&dir).unwrap();
+    assert!(DataDirLock::is_held(&dir).unwrap());
+    assert_eq!(DataDirLock::published_rest_url(&dir), None);
+    lock.publish_rest_addr("0.0.0.0:4321".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        DataDirLock::published_rest_url(&dir).as_deref(),
+        Some("http://127.0.0.1:4321")
+    );
+    lock.publish_rest_addr("[::]:4321".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        DataDirLock::published_rest_url(&dir).as_deref(),
+        Some("http://[::1]:4321")
+    );
+    drop(lock);
+
+    // A holder that never removed it: the PID no longer matches.
+    std::fs::write(dir.join("mentisdb.rest-url"), "1\nhttp://127.0.0.1:1\n").unwrap();
+    assert_eq!(DataDirLock::published_rest_url(&dir), None);
+}

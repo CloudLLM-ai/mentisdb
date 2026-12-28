@@ -62,6 +62,7 @@ use crate::{AgentStatus, MentisDb, PublicKeyAlgorithm};
 use ed25519_dalek::{Signer, SigningKey};
 use serde::{Deserialize, Serialize};
 use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 /// Agent id under which the operator signs governance records on every chain.
@@ -217,7 +218,12 @@ impl OperatorIdentity {
 #[derive(Debug)]
 pub struct DataDirLock {
     _file: std::fs::File,
+    data_dir: PathBuf,
 }
+
+const LOCK_FILE: &str = "mentisdb.lock";
+/// Where the holder of the lock says it serves REST: its PID, then the URL.
+const REST_URL_FILE: &str = "mentisdb.rest-url";
 
 impl DataDirLock {
     /// Try to take the lock on `<data_dir>/mentisdb.lock`, creating the file.
@@ -233,25 +239,103 @@ impl DataDirLock {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(data_dir.join("mentisdb.lock"))?;
+            .open(data_dir.join(LOCK_FILE))?;
         match file.try_lock() {
             Ok(()) => {
+                // An address left by an earlier holder is not this one's.
+                let _ = std::fs::remove_file(data_dir.join(REST_URL_FILE));
                 // Name the holder for whoever is refused later. Best effort: the
                 // lock itself is the authority, the PID is only a courtesy.
                 use std::io::Write;
                 let _ = file.set_len(0);
                 let _ = write!(file, "{}", std::process::id());
-                Ok(Some(Self { _file: file }))
+                Ok(Some(Self {
+                    _file: file,
+                    data_dir: data_dir.to_path_buf(),
+                }))
             }
             Err(std::fs::TryLockError::WouldBlock) => Ok(None),
             Err(std::fs::TryLockError::Error(error)) => Err(error),
         }
     }
 
+    /// Whether a process holds the lock on `data_dir`.
+    ///
+    /// Unlike [`Self::try_acquire`] this creates and writes nothing. When the
+    /// lock is free it is taken for an instant, so a daemon starting at that
+    /// exact moment is refused.
+    ///
+    /// # Errors
+    ///
+    /// I/O errors opening or locking the lock file.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::operator::DataDirLock;
+    ///
+    /// let dir = tempfile::tempdir()?;
+    /// assert!(!DataDirLock::is_held(dir.path())?);
+    /// let _lock = DataDirLock::claim(dir.path())?;
+    /// assert!(DataDirLock::is_held(dir.path())?);
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn is_held(data_dir: &Path) -> io::Result<bool> {
+        let file = match std::fs::File::open(data_dir.join(LOCK_FILE)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        // Dropping the file releases a lock this call took.
+        match file.try_lock() {
+            Ok(()) => Ok(false),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+            Err(std::fs::TryLockError::Error(error)) => Err(error),
+        }
+    }
+
+    /// Record where the holder serves REST, so that commands run against the
+    /// same directory reach this process and no other. An unspecified address
+    /// (`0.0.0.0`, `::`) is recorded as loopback.
+    ///
+    /// # Errors
+    ///
+    /// I/O errors writing the file.
+    pub fn publish_rest_addr(&self, addr: SocketAddr) -> io::Result<()> {
+        let ip = match addr.ip() {
+            IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+            ip => ip,
+        };
+        let url = format!("http://{}", SocketAddr::new(ip, addr.port()));
+        let pid = std::process::id();
+        let temp = self.data_dir.join(format!("{REST_URL_FILE}.tmp-{pid}"));
+        crate::private_fs::write(&temp, format!("{pid}\n{url}\n"))?;
+        std::fs::rename(&temp, self.data_dir.join(REST_URL_FILE))
+    }
+
+    /// The REST URL published by the process now recorded as the lock holder.
+    ///
+    /// Meaningful only while [`Self::is_held`] is true. `None` when that process
+    /// published none.
+    ///
+    /// Windows does not let another process read a locked file, so there the
+    /// PID cannot be compared and the guarantee is that claiming the lock
+    /// removes an earlier holder's address.
+    #[must_use]
+    pub fn published_rest_url(data_dir: &Path) -> Option<String> {
+        let published = std::fs::read_to_string(data_dir.join(REST_URL_FILE)).ok()?;
+        let (pid, url) = published.trim().split_once('\n')?;
+        let pid: u32 = pid.parse().ok()?;
+        Self::holder(data_dir)
+            .is_none_or(|holder| holder == pid)
+            .then(|| url.to_string())
+    }
+
     /// PID of the process that holds the lock, when it recorded one.
     #[must_use]
     pub fn holder(data_dir: &Path) -> Option<u32> {
-        std::fs::read_to_string(data_dir.join("mentisdb.lock"))
+        std::fs::read_to_string(data_dir.join(LOCK_FILE))
             .ok()?
             .trim()
             .parse()
