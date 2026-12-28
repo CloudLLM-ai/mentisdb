@@ -262,8 +262,9 @@ the text it covers. The wheel scrolls what is under it. Warnings show as one lin
 each at the top of the main panel, and whole on the **Logs** tab.
 
 The view has no PIN, so of a private chain it shows only the name and the public
-thought count. A chain that another process writes to the same data directory is
-not followed until a restart.
+thought count, and the log says only that an operation on it ran; the file set with
+`MENTISDB_LOG_FILE` has the details. A chain that another process writes to the
+same data directory is not followed until a restart.
 
 Run persistently after closing your SSH session:
 
@@ -628,7 +629,7 @@ and `cert` work on the data directory directly and do not need the daemon.
 - `MENTISDB_LOG_FILE`
   Optional path for interaction logs. When set, MentisDB writes interaction logs to that file
   even if console verbosity is disabled. If `MENTISDB_VERBOSE=true`, the same lines are also
-  mirrored to the console logger.
+  mirrored to the console logger, without the details of operations on private chains.
 - `MENTISDB_BIND_HOST`
   Bind host for both HTTP servers. Default: `127.0.0.1`. It is also one of the names the
   daemon answers to in the `Host` header (see "Host allowlist" below).

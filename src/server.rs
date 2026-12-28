@@ -2659,9 +2659,10 @@ impl InteractionLogSink {
         Ok(Self { file })
     }
 
-    fn write(&self, line: &str, also_console: bool) {
-        if also_console {
-            log::info!(target: "mentisdb::interaction", "{line}");
+    /// Append `line` to the log file, and log `console_line` when there is one.
+    fn write(&self, line: &str, console_line: Option<&str>) {
+        if let Some(console_line) = console_line {
+            log::info!(target: "mentisdb::interaction", "{console_line}");
         }
 
         let Some(file) = &self.file else {
@@ -4510,7 +4511,7 @@ impl MentisDbService {
         if let Some(existing) = self.chains.get(&chain_key) {
             return Ok(self.repair_if_idle(&chain_key, existing.clone()));
         }
-        self.open_chain_single_flight(chain_key, storage_adapter)
+        self.open_chain_single_flight(chain_key, storage_adapter, true)
             .await
     }
 
@@ -6761,13 +6762,10 @@ impl MentisDbService {
         let registry = self.skills.read().await;
         let mut skills = registry.list_skills_in(access.view());
         skills.retain(|skill| access.shows(&skill.skill_id));
-        let chain_key = request
-            .chain_key
-            .unwrap_or_else(|| "<skill-registry>".to_string());
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "list_skills",
-            chain_key,
+            chain_key: access.logged_chain(None),
             metadata: InteractionMetadata::default(),
             result_count: Some(skills.len()),
             note: Some(format!(
@@ -6932,10 +6930,6 @@ impl MentisDbService {
         &self,
         request: SearchSkillRequest,
     ) -> Result<SkillListResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = request
-            .chain_key
-            .clone()
-            .unwrap_or_else(|| "<skills>".to_string());
         let mut query = build_skill_query(&request)?;
         let access = self
             .skill_access(request.chain_key.as_deref(), request.all_chains, None)
@@ -6951,7 +6945,7 @@ impl MentisDbService {
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "search_skill",
-            chain_key,
+            chain_key: access.logged_chain(None),
             metadata: InteractionMetadata::default(),
             result_count: Some(skills.len()),
             note: None,
@@ -6963,10 +6957,6 @@ impl MentisDbService {
         &self,
         request: ReadSkillRequest,
     ) -> Result<ReadSkillResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = request
-            .chain_key
-            .clone()
-            .unwrap_or_else(|| "<skills>".to_string());
         let format = parse_skill_format(request.format.as_deref())?;
         let access = self
             .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
@@ -6989,7 +6979,7 @@ impl MentisDbService {
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "read_skill",
-            chain_key,
+            chain_key: access.logged_chain(Some(&request.skill_id)),
             metadata: InteractionMetadata::default(),
             result_count: Some(1),
             note: Some(format!(
@@ -7013,10 +7003,6 @@ impl MentisDbService {
         &self,
         request: SkillVersionsRequest,
     ) -> Result<SkillVersionsResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = request
-            .chain_key
-            .clone()
-            .unwrap_or_else(|| "<skills>".to_string());
         let access = self
             .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
             .await?;
@@ -7027,7 +7013,7 @@ impl MentisDbService {
         self.log_interaction(InteractionLogEntry {
             access: "read",
             operation: "skill_versions",
-            chain_key,
+            chain_key: access.logged_chain(Some(&request.skill_id)),
             metadata: InteractionMetadata::default(),
             result_count: Some(versions.len()),
             note: Some(format!("skill_id={}", request.skill_id)),
@@ -7042,10 +7028,6 @@ impl MentisDbService {
         &self,
         request: SkillLifecycleRequest,
     ) -> Result<SkillSummaryResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = request
-            .chain_key
-            .clone()
-            .unwrap_or_else(|| "<skills>".to_string());
         let access = self
             .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
             .await?;
@@ -7056,7 +7038,7 @@ impl MentisDbService {
         self.log_interaction(InteractionLogEntry {
             access: "write",
             operation: "deprecate_skill",
-            chain_key,
+            chain_key: access.logged_chain(Some(&request.skill_id)),
             metadata: InteractionMetadata::default(),
             result_count: Some(1),
             note: Some(format!("skill_id={}", request.skill_id)),
@@ -7068,10 +7050,6 @@ impl MentisDbService {
         &self,
         request: SkillLifecycleRequest,
     ) -> Result<SkillSummaryResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = request
-            .chain_key
-            .clone()
-            .unwrap_or_else(|| "<skills>".to_string());
         let access = self
             .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
             .await?;
@@ -7082,7 +7060,7 @@ impl MentisDbService {
         self.log_interaction(InteractionLogEntry {
             access: "write",
             operation: "revoke_skill",
-            chain_key,
+            chain_key: access.logged_chain(Some(&request.skill_id)),
             metadata: InteractionMetadata::default(),
             result_count: Some(1),
             note: Some(format!("skill_id={}", request.skill_id)),
@@ -7094,10 +7072,6 @@ impl MentisDbService {
         &self,
         request: SkillLifecycleRequest,
     ) -> Result<SkillSummaryResponse, Box<dyn Error + Send + Sync>> {
-        let chain_key = request
-            .chain_key
-            .clone()
-            .unwrap_or_else(|| "<skills>".to_string());
         let access = self
             .skill_access(request.chain_key.as_deref(), false, Some(&request.skill_id))
             .await?;
@@ -7108,7 +7082,7 @@ impl MentisDbService {
         self.log_interaction(InteractionLogEntry {
             access: "write",
             operation: "delete_skill",
-            chain_key,
+            chain_key: access.logged_chain(Some(&request.skill_id)),
             metadata: InteractionMetadata::default(),
             result_count: Some(1),
             note: Some(format!("skill_id={}", request.skill_id)),
@@ -7328,13 +7302,52 @@ impl MentisDbService {
         (resolved_agent_id, resolved_agent_name, resolved_agent_owner)
     }
 
+    /// Whether `chain_key` has private segments. The caller may hold the
+    /// chain's lock: a busy or unloaded chain is looked up in the registry, and
+    /// counts as private when that cannot be read.
+    fn is_private_chain(&self, chain_key: &str) -> bool {
+        // "<all>" and "<skills>" name no chain.
+        if chain_key.starts_with('<') {
+            return false;
+        }
+        let live = self
+            .chains
+            .get(chain_key)
+            .map(|chain| chain.value().clone());
+        if let Some(chain) = live.as_ref().and_then(|chain| chain.try_read().ok()) {
+            return chain.segments().has_private();
+        }
+        load_registered_chains(&self.config.chain_dir).map_or(true, |registry| {
+            registry
+                .chains
+                .get(chain_key)
+                .is_some_and(|entry| entry.has_private)
+        })
+    }
+
     fn log_interaction(&self, entry: InteractionLogEntry) {
         if !self.config.verbose && self.config.log_file.is_none() {
             return;
         }
 
-        self.interaction_log
-            .write(&format_interaction_log_entry(&entry), self.config.verbose);
+        let line = format_interaction_log_entry(&entry);
+        let console_line = self.config.verbose.then(|| {
+            // The terminal view shows this line to whoever is at the screen,
+            // with no PIN. The owner-only log file keeps the whole entry.
+            if self.is_private_chain(&entry.chain_key) {
+                format_interaction_log_entry(&InteractionLogEntry {
+                    access: entry.access,
+                    operation: entry.operation,
+                    chain_key: entry.chain_key.clone(),
+                    metadata: InteractionMetadata::default(),
+                    result_count: None,
+                    note: Some("private".to_string()),
+                })
+            } else {
+                line.clone()
+            }
+        });
+        self.interaction_log.write(&line, console_line.as_deref());
 
         if entry.access == "read" {
             if let Some(ref cb) = self.config.on_read_logged {
@@ -8432,6 +8445,18 @@ impl SkillAccess {
             // No skill is private to the chain "".
             crate::skills::SkillView::Chain(self.chain.as_deref().unwrap_or_default())
         }
+    }
+
+    /// The chain an operation on `skill_id`, or on the whole view, is logged
+    /// under. A private skill counts for its own chain, whichever the request
+    /// named, so that the log can tell what is private.
+    fn logged_chain(&self, skill_id: Option<&str>) -> String {
+        skill_id
+            .and_then(crate::skills::skill_chain_scope)
+            .map(str::trim)
+            .or(self.chain.as_deref().filter(|_| !self.all_chains))
+            .unwrap_or("<skills>")
+            .to_string()
     }
 
     /// Whether the skill is in the caller's view and not of a closed chain.
