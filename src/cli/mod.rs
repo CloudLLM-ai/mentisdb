@@ -439,19 +439,21 @@ fn run_backup(
         }
     }
 
-    let output_path = cmd.output_path.as_ref().map(PathBuf::from);
+    // Named here, once: a generated name holds the time.
+    let output = cmd
+        .output_path
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(crate::backup::generate_backup_filename()));
 
     let options = BackupOptions {
         source_dir,
-        output_path,
+        output_path: Some(output.clone()),
         flush_before_backup: cmd.flush,
         include_tls: cmd.include_tls,
     };
 
     let manifest = create_backup(&options).map_err(|e| format!("create_backup: {e}"))?;
-    let output = options
-        .output_path
-        .unwrap_or_else(|| PathBuf::from(crate::backup::generate_backup_filename()));
 
     writeln!(out, "Backup created: {}", output.display()).map_err(|e| e.to_string())?;
     writeln!(

@@ -87,7 +87,13 @@ fn spawn_daemon(command: &mut Command) -> Daemon {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Output {
+    run_in(Path::new("."), dir, args)
+}
+
+/// [`run`] from the working directory `cwd`.
+fn run_in(cwd: &Path, dir: &Path, args: &[&str]) -> Output {
     command(dir)
+        .current_dir(cwd)
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -328,4 +334,32 @@ fn backup_warns_when_the_daemon_refuses_the_flush() {
     );
     assert!(archive.exists());
     kill(daemon);
+}
+
+/// Without `--output` the archive is named after the time, and backup prints the
+/// name it used even when it took longer than a second.
+#[test]
+fn backup_prints_the_name_of_the_archive_it_wrote() {
+    let dir = scratch("named");
+    let out = scratch("named_out");
+    seed_chain(&dir);
+    std::fs::write(
+        dir.join("filler.vectors.model.json"),
+        vec![b' '; 96 * 1024 * 1024],
+    )
+    .unwrap();
+
+    let backup = run_in(&out, &dir, &["backup"]);
+
+    assert!(backup.status.success(), "{}", text(&backup));
+    let archives: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(archives.len(), 1, "{archives:?}");
+    assert!(
+        text(&backup).contains(&format!("Backup created: {}", archives[0])),
+        "{archives:?} {}",
+        text(&backup)
+    );
 }
