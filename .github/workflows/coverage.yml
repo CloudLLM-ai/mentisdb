@@ -16,6 +16,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # As in test.yml: full debug info for every test binary overfills the runner's
+  # disk. Coverage does not use it; line tables keep backtraces readable.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   coverage:
