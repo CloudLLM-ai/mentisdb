@@ -83,7 +83,7 @@ pub(super) struct Column {
     pub(super) title: &'static str,
     /// Columns it takes, spacing included; zero takes what is left.
     pub(super) width: u16,
-    /// Holds a number: aligned right and sorted largest first to begin with.
+    /// Holds a number: sorted largest first to begin with.
     pub(super) numeric: bool,
     /// Holds a name: widens to show the longest in full when there is room.
     pub(super) grows: bool,
