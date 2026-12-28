@@ -248,7 +248,7 @@ fn a_chain_that_was_not_read_is_read_when_asked() {
 }
 
 /// A loaded chain's latest thoughts keep up with appends, the newest first and
-/// no more than twenty.
+/// no more than a hundred.
 #[test]
 fn latest_thoughts_follow_a_loaded_chain() {
     let dir = tempfile::tempdir().unwrap();
@@ -260,7 +260,7 @@ fn latest_thoughts_follow_a_loaded_chain() {
 
     {
         let mut chain = notes.try_write().unwrap();
-        for i in 0..25 {
+        for i in 0..105 {
             chain
                 .append("birch", ThoughtType::Decision, &format!("decision {i}"))
                 .unwrap();
@@ -268,9 +268,9 @@ fn latest_thoughts_follow_a_loaded_chain() {
     }
     let tables = read(&mut reader, dir.path(), &loaded);
     let row = tables.chains.iter().find(|c| c.key == "notes").unwrap();
-    assert_eq!(row.latest.len(), 20);
-    assert_eq!(row.latest[0].text, "decision 24");
-    assert_eq!(row.latest[19].text, "decision 5");
+    assert_eq!(row.latest.len(), 100);
+    assert_eq!(row.latest[0].text, "decision 104");
+    assert_eq!(row.latest[99].text, "decision 5");
     assert_eq!(row.latest[0].kind, "Decision");
 }
 

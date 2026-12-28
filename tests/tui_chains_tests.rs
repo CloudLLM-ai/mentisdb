@@ -5,7 +5,7 @@
 use chrono::{FixedOffset, TimeZone, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use log::Level;
-use mentisdb::tui::{draw, AgentInfo, ChainInfo, LogLine, ThoughtInfo, TuiState};
+use mentisdb::tui::{draw, AgentInfo, ChainInfo, FocusedPane, LogLine, ThoughtInfo, TuiState};
 use ratatui::{backend::TestBackend, layout::Position, style::Color, Terminal};
 
 fn thought(agent: &str, kind: &str, text: &str) -> ThoughtInfo {
@@ -325,4 +325,97 @@ fn titles_do_not_take_the_borders_colour() {
     let rule = &buffer[(after as u16, y as u16)];
     assert_eq!(rule.symbol(), "─");
     assert_eq!(rule.fg, Color::DarkGray);
+}
+
+/// Thirty thoughts, numbered newest first: more than any screen here fits.
+fn many(from: usize, to: usize) -> Vec<ThoughtInfo> {
+    (from..to)
+        .rev()
+        .map(|i| thought("Juniper", "Insight", &format!("note number {i:02}")))
+        .collect()
+}
+
+/// `Enter` moves into thoughts that do not all fit; the arrows, the paging keys
+/// and Home and End scroll them, and `Esc` returns to the chains.
+#[test]
+fn enter_scrolls_the_thoughts_and_esc_returns() {
+    let mut state = state_with(vec![
+        chain("atlas", many(0, 30)),
+        chain("billing", many(0, 1)),
+    ]);
+    let shown = screen(&mut state);
+    assert!(shown.contains("note number 29"), "{shown}");
+    assert!(!shown.contains("note number 00"), "{shown}");
+    assert!(shown.contains("Enter scroll thoughts"), "{shown}");
+
+    press(&mut state, KeyCode::Enter);
+    assert_eq!(state.focused_pane, FocusedPane::Thoughts);
+    press(&mut state, KeyCode::End);
+    let shown = screen(&mut state);
+    assert!(shown.contains("note number 00"), "{shown}");
+    assert!(!shown.contains("note number 29"), "{shown}");
+    press(&mut state, KeyCode::Home);
+    assert!(screen(&mut state).contains("note number 29"));
+    press(&mut state, KeyCode::PageDown);
+    assert!(!screen(&mut state).contains("note number 29"));
+    press(&mut state, KeyCode::PageUp);
+    assert!(screen(&mut state).contains("note number 29"));
+    press(&mut state, KeyCode::Down);
+    // The arrows move the thoughts, not the chain.
+    assert_eq!(state.chain_table_state.selected(), Some(0));
+
+    // Esc leaves the thoughts before it hides a warning.
+    state.warn("look at this");
+    screen(&mut state);
+    press(&mut state, KeyCode::Esc);
+    assert_eq!(state.focused_pane, FocusedPane::Main);
+    assert_eq!(state.warnings.len(), 1);
+    press(&mut state, KeyCode::Down);
+    assert_eq!(state.chain_table_state.selected(), Some(1));
+    // Another chain starts at its newest, and one thought leaves nothing to
+    // scroll.
+    let shown = screen(&mut state);
+    assert!(shown.contains("note number 00"), "{shown}");
+    press(&mut state, KeyCode::Enter);
+    assert_eq!(state.focused_pane, FocusedPane::Main);
+}
+
+/// The wheel over the thoughts scrolls them without taking the focus, a click
+/// takes it, and the line at the top stays there as thoughts arrive.
+#[test]
+fn the_wheel_scrolls_and_arrivals_keep_the_place() {
+    let mut state = state_with(vec![chain("atlas", many(0, 30))]);
+    let over = |lines: &[String]| {
+        let y = lines
+            .iter()
+            .position(|line| line.contains("note number 29"))
+            .unwrap();
+        let x = lines[y][..lines[y].find("note number").unwrap()]
+            .chars()
+            .count();
+        Position::new(x as u16, y as u16)
+    };
+    let at = over(&rows(&mut state, 160, 52));
+    for _ in 0..6 {
+        state.wheel(at, true);
+    }
+    assert_eq!(state.focused_pane, FocusedPane::Main);
+    let before = screen(&mut state);
+    assert!(!before.contains("note number 29"), "{before}");
+
+    state.chains = vec![chain("atlas", many(0, 33))];
+    let after = screen(&mut state);
+    let body = |shown: &str| {
+        shown
+            .lines()
+            .filter(|line| line.contains("note number"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            // The scrollbar's thumb moves as the thoughts above grow.
+            .replace('█', " ")
+    };
+    assert_eq!(body(&before), body(&after));
+
+    state.click(at);
+    assert_eq!(state.focused_pane, FocusedPane::Thoughts);
 }

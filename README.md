@@ -242,9 +242,9 @@ The view shows, from the top:
 | Key | Does |
 |---|---|
 | `←` `→` | Switch tab |
-| `↑` `↓`, `PgUp`, `PgDn`, `Home`, `End` | Move through the list |
+| `↑` `↓`, `PgUp`, `PgDn`, `Home`, `End` | Move through the list, or scroll the thoughts |
 | `Tab`, `Shift+Tab` | Next or previous panel |
-| `Enter` | Read the thoughts of a chain that has not been read |
+| `Enter` | Read the thoughts of a chain that has not been read, then scroll them |
 | `/` | Search the tab on screen |
 | `s`, `S` | Sort the agents or skills by the next column, or reverse |
 | `l` | Show all log lines, warnings and errors, or errors only |
@@ -252,14 +252,14 @@ The view shows, from the top:
 | `a` | Copy the agent prompt |
 | `e` | Show or hide the `MENTISDB_*` settings |
 | `?` | List the keys |
-| `Esc` | Close or clear; it never stops the server |
+| `Esc` | Close, clear or leave the thoughts; it never stops the server |
 | `q` | Stop the server, after asking |
 | `Ctrl+C` | Stop the server |
 
 A click picks a tab or a row, sorts by a column heading, and copies the
 dashboard address, the prompt, an endpoint or the data folder. Dragging copies
-the text it covers. Warnings show as one line each at the top of the main
-panel, and whole on the **Logs** tab.
+the text it covers. The wheel scrolls what is under it. Warnings show as one line
+each at the top of the main panel, and whole on the **Logs** tab.
 
 The view has no PIN, so of a private chain it shows only the name and the public
 thought count. A chain that another process writes to the same data directory is

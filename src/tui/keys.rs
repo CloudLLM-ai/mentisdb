@@ -134,11 +134,17 @@ impl TuiState {
             KeyCode::Right if self.focused_pane == FocusedPane::Main => {
                 self.open_tab(self.tab_index + 1);
             }
+            KeyCode::Left if self.focused_pane == FocusedPane::Thoughts => {
+                self.focused_pane = FocusedPane::Main;
+            }
             KeyCode::PageUp => self.page(false),
             KeyCode::PageDown => self.page(true),
             KeyCode::Home => self.go_to_end(false),
             KeyCode::End => self.go_to_end(true),
-            KeyCode::Enter if self.focused_pane == FocusedPane::Main => self.request_thoughts(),
+            KeyCode::Enter if self.focused_pane == FocusedPane::Main => {
+                self.request_thoughts();
+                self.focus_thoughts();
+            }
             KeyCode::Char('?') if self.started && !self.dialog_open() => self.help = true,
             KeyCode::Char('/') => {
                 self.focused_pane = FocusedPane::Main;
@@ -164,13 +170,15 @@ impl TuiState {
         }
     }
 
-    /// Esc closes one thing: the search, the warnings, then the environment
-    /// table, and otherwise returns the focus to the main panel. It never
-    /// stops the daemon.
+    /// Esc closes one thing: the search, the thoughts being scrolled, the
+    /// warnings, then the environment table, and otherwise returns the focus to
+    /// the main panel. It never stops the daemon.
     fn close(&mut self) {
         self.toast = None;
         if !self.query.is_empty() {
             self.set_query(String::new());
+        } else if self.focused_pane == FocusedPane::Thoughts {
+            self.focused_pane = FocusedPane::Main;
         } else if !self.warnings.is_empty() {
             self.warnings.clear();
         } else if self.show_env {
@@ -188,6 +196,9 @@ impl TuiState {
     /// Moves the focus `by` panes among those on screen.
     fn move_focus(&mut self, by: isize) {
         let mut panes = vec![FocusedPane::Main];
+        if self.thought_pane.scrolls() {
+            panes.push(FocusedPane::Thoughts);
+        }
         if self.show_env {
             panes.push(FocusedPane::Env);
         } else {
@@ -205,6 +216,7 @@ impl TuiState {
     fn step(&mut self, forward: bool) {
         match self.focused_pane {
             FocusedPane::Main => self.move_rows(1, forward),
+            FocusedPane::Thoughts => self.thought_pane.scroll(1, forward),
             FocusedPane::Endpoints => {
                 let last = self.endpoints.len().saturating_sub(1);
                 self.endpoint_index = if forward {
@@ -224,6 +236,7 @@ impl TuiState {
     fn page(&mut self, forward: bool) {
         match self.focused_pane {
             FocusedPane::Main => self.move_rows(self.page_rows.max(1), forward),
+            FocusedPane::Thoughts => self.thought_pane.scroll(self.thought_pane.page(), forward),
             FocusedPane::Env => {
                 let shown = self
                     .hits
@@ -245,6 +258,7 @@ impl TuiState {
     fn go_to_end(&mut self, last: bool) {
         match self.focused_pane {
             FocusedPane::Main => self.move_rows(usize::MAX, last),
+            FocusedPane::Thoughts => self.thought_pane.scroll(usize::MAX, last),
             FocusedPane::Env => {
                 move_selection(&mut self.env_table_state, self.env.len(), usize::MAX, last)
             }

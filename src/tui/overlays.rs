@@ -208,11 +208,11 @@ pub(super) fn render_quit_overlay(frame: &mut Frame, full_area: Rect) {
 /// The keys the view takes, and what each does.
 const KEYS: [(&str, &str); 14] = [
     ("← →", "switch tab"),
-    ("↑ ↓", "move one row"),
+    ("↑ ↓", "move or scroll one line"),
     ("PgUp, PgDn", "move one page"),
     ("Home, End", "first or last row"),
     ("Tab", "next panel"),
-    ("Enter", "read a chain's thoughts"),
+    ("Enter", "read or scroll thoughts"),
     ("/", "search this tab"),
     ("s, S", "sort by next column, reverse"),
     ("l", "log level"),

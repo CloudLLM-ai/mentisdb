@@ -7,9 +7,10 @@ use super::lists::Tab;
 use super::panel::{
     accent, dim, draw_scrollbar, mark_row, nothing, put, scroll_to_selection, strong,
 };
-use super::text::{fit, one_line, wrap};
-use super::{wall_time, AgentInfo, ChainInfo, Hit, ThoughtInfo, TuiState};
-use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
+use super::text::{fit, one_line};
+use super::thoughts::draw_latest;
+use super::{AgentInfo, ChainInfo, FocusedPane, Hit, TuiState};
+use chrono::{DateTime, Utc};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -19,9 +20,6 @@ use ratatui::{
 
 /// A write this recent colours the chain's count.
 const FRESH_SECONDS: i64 = 10;
-
-/// Columns of the time before a thought, with the space after it.
-const INDENT: u16 = 7;
 
 /// Columns a chain's name keeps in its title.
 const NAME_KEPT: usize = 12;
@@ -221,16 +219,6 @@ fn draw_agents(frame: &mut Frame, state: &TuiState, chain: &ChainInfo, area: Rec
     }
 }
 
-/// The time of a thought: the hour today, the date before that.
-/// Both times are on the clock the view shows.
-fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
-    if at.date() == now.date() {
-        at.format("%H:%M").to_string()
-    } else {
-        at.format("%b %d").to_string()
-    }
-}
-
 fn ago(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     match (now - at).num_seconds() {
         ..60 => "just now".to_string(),
@@ -248,17 +236,9 @@ fn noun(thoughts: usize) -> &'static str {
     }
 }
 
-fn kind_colour(kind: &str) -> Color {
-    match kind {
-        "LessonLearned" => Color::Yellow,
-        "Constraint" => Color::Magenta,
-        _ => Color::Cyan,
-    }
-}
-
 /// The chain's name and its totals. A long name is cut before the totals are,
 /// and the time of the last write is left out when it does not fit.
-fn title(chain: &ChainInfo, width: u16, now: DateTime<Utc>) -> Line<'static> {
+fn title(chain: &ChainInfo, width: u16, now: DateTime<Utc>, focused: bool) -> Line<'static> {
     let columns = |text: &str| Line::raw(text).width();
     let count = chain.thoughts;
     let mut totals = if chain.private {
@@ -277,7 +257,7 @@ fn title(chain: &ChainInfo, width: u16, now: DateTime<Utc>) -> Line<'static> {
         }
     }
     Line::from(vec![
-        Span::styled(name, strong()),
+        Span::styled(name, if focused { accent() } else { strong() }),
         Span::styled(totals, dim()),
     ])
 }
@@ -285,13 +265,14 @@ fn title(chain: &ChainInfo, width: u16, now: DateTime<Utc>) -> Line<'static> {
 /// The chain's title, then its newest thoughts.
 fn draw_thoughts(frame: &mut Frame, state: &mut TuiState, chain: &ChainInfo, area: Rect) {
     let now = Utc::now();
+    let focused = state.focused_pane == FocusedPane::Thoughts;
     put(
         frame,
         area,
         area.x,
         area.y,
         area.width,
-        title(chain, area.width, now),
+        title(chain, area.width, now, focused),
     );
 
     let body = Rect {
@@ -324,57 +305,6 @@ fn draw_thoughts(frame: &mut Frame, state: &mut TuiState, chain: &ChainInfo, are
     } else if chain.latest.is_empty() {
         say(body.y, "No thoughts yet.", dim());
     } else {
-        draw_latest(frame, &chain.latest, body, state.utc_offset, now);
-    }
-}
-
-/// As many whole thoughts as fit; the newest is cut if it alone does not.
-fn draw_latest(
-    frame: &mut Frame,
-    thoughts: &[ThoughtInfo],
-    area: Rect,
-    offset: Option<FixedOffset>,
-    now: DateTime<Utc>,
-) {
-    let today = wall_time(offset, now);
-    let width = area.width.saturating_sub(INDENT);
-    let gap = u16::from(area.height > 14);
-    let mut y = area.y;
-    for (i, thought) in thoughts.iter().enumerate() {
-        let room = usize::from(area.bottom().saturating_sub(y));
-        let mut text = wrap(&one_line(&thought.text), usize::from(width));
-        if text.len() + 1 > room {
-            if i > 0 || room < 2 {
-                return;
-            }
-            text.truncate(room - 1);
-            if let Some(last) = text.last_mut() {
-                *last = fit(&format!("{last} …"), usize::from(width));
-            }
-        }
-        let kind = one_line(&thought.kind);
-        let head = Line::from(vec![
-            Span::styled(
-                fit(&one_line(&thought.agent), usize::from(width)),
-                strong().fg(Color::Green),
-            ),
-            Span::raw("  "),
-            Span::styled(kind.clone(), Style::new().fg(kind_colour(&kind))),
-        ]);
-        put(
-            frame,
-            area,
-            area.x,
-            y,
-            INDENT,
-            Line::styled(when(wall_time(offset, thought.at), today), dim()),
-        );
-        put(frame, area, area.x + INDENT, y, width, head);
-        y += 1;
-        for line in text {
-            put(frame, area, area.x + INDENT, y, width, Line::raw(line));
-            y += 1;
-        }
-        y = y.saturating_add(gap);
+        draw_latest(frame, state, &chain.key, &chain.latest, body);
     }
 }

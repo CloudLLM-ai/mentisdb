@@ -64,6 +64,9 @@ impl TuiState {
                 self.focused_pane = FocusedPane::Main;
                 self.sort_by(column);
             }
+            Some(Hit::Thoughts) => {
+                self.focused_pane = FocusedPane::Thoughts;
+            }
             Some(Hit::Read) => {
                 self.focused_pane = FocusedPane::Main;
                 self.request_thoughts();
@@ -88,7 +91,9 @@ impl TuiState {
         }
         let over_env =
             |(area, hit): &(Rect, Hit)| area.contains(at) && matches!(hit, Hit::EnvRow(_));
-        if self.main_area.contains(at) {
+        if self.thought_pane.holds(at) {
+            self.thought_pane.scroll(1, down);
+        } else if self.main_area.contains(at) {
             self.move_rows(1, down);
         } else if self.hits.iter().any(over_env) {
             move_selection(&mut self.env_table_state, self.env.len(), 1, down);

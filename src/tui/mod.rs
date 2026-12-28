@@ -19,6 +19,7 @@ mod overlays;
 mod panel;
 mod terminal;
 mod text;
+mod thoughts;
 
 pub(crate) use data::keep_tables_current;
 pub use data::{TableReader, Tables};
@@ -87,7 +88,7 @@ pub struct ThoughtInfo {
     pub agent: String,
     /// The thought's type.
     pub kind: String,
-    /// The start of its content.
+    /// Its content, cut when very long.
     pub text: String,
 }
 
@@ -143,6 +144,8 @@ pub enum FocusedPane {
     Data,
     /// The environment table, while it takes the boxes' place.
     Env,
+    /// The thoughts of the selected chain, while there are more than fit.
+    Thoughts,
 }
 
 /// Something on the screen that answers a click.
@@ -159,6 +162,8 @@ enum Hit {
     Row(usize),
     /// Asks for the thoughts of the selected chain.
     Read,
+    /// The thoughts, while they can be scrolled.
+    Thoughts,
 }
 
 pub struct TuiState {
@@ -239,6 +244,7 @@ pub struct TuiState {
     /// The main panel as last drawn, and the rows it had room for.
     main_area: Rect,
     page_rows: usize,
+    thought_pane: thoughts::ThoughtPane,
 }
 
 impl TuiState {
@@ -300,6 +306,7 @@ impl TuiState {
             log_state: TableState::default(),
             main_area: Rect::default(),
             page_rows: 0,
+            thought_pane: thoughts::ThoughtPane::default(),
         }
     }
 
@@ -417,7 +424,7 @@ impl TuiState {
                     let value = var.value.as_ref().unwrap_or(&var.default);
                     format!("{}={value}", var.name)
                 }),
-            FocusedPane::Main => self.focused_text(),
+            FocusedPane::Main | FocusedPane::Thoughts => self.focused_text(),
         };
         found.map(|text| text::plain(&text))
     }
@@ -497,7 +504,12 @@ pub fn draw(frame: &mut Frame, state: &mut TuiState) {
 
     header::draw_banner(frame, state, banner);
     header::draw_tiles(frame, state, tiles);
+    state.thought_pane.hide();
     panel::draw_panel(frame, state, main);
+    if state.focused_pane == FocusedPane::Thoughts && !state.thought_pane.scrolls() {
+        // Nothing to scroll: the border goes back with the focus next frame.
+        state.focused_pane = FocusedPane::Main;
+    }
     if state.show_env {
         boxes::draw_env(frame, state, boxes);
     } else {
