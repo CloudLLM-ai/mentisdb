@@ -16,6 +16,10 @@ UNRELEASED
   - fix(backup): a backup that fails keeps the archive it was replacing. The output file was
     truncated before anything was read. The archive is now written beside it and renamed into
     place (`tests/test_backup.rs`).
+  - fix(server): a failed flush is reported. `POST /v1/admin/flush` answered 200 when a chain
+    could not be flushed; it now answers 500 naming those chains. A sidecar or overlay that
+    cannot be written no longer keeps buffered thoughts from reaching disk
+    (`tests/server_derived_flush_failure_tests.rs`).
   - fix(backup): a chain or other file over 4 GiB can be backed up. The archive was written
     without ZIP64 entry sizes, so the backup failed (`tests/test_backup.rs`).
   - fix(tui): the Chains, Agents and Skills tables follow the running daemon. They were filled
