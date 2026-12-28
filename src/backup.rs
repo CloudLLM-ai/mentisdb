@@ -607,7 +607,9 @@ fn write_archive(
     let mut zip = ZipWriter::new(BufWriter::with_capacity(1024 * 1024, file));
     let zip_opts: SimpleFileOptions = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
-        .unix_permissions(0o600);
+        .unix_permissions(0o600)
+        // Without ZIP64 sizes an entry over 4 GiB cannot be written.
+        .large_file(true);
 
     // Each file is read once, and the manifest describes the bytes written.
     let mut files: Vec<BackupFileEntry> = Vec::new();
