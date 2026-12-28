@@ -18,6 +18,10 @@ UNRELEASED
     on one file could break its hash chain. A branch from the dashboard no longer replaces a
     chain made while it ran. A failed branch also keeps the lock while others
     wait for it (`tests/dashboard_open_lock_tests.rs`).
+  - fix(backup): a backup taken while the daemon writes can be restored. The manifest was
+    computed before the files were copied, so an append in between made restore refuse the
+    archive. Each file is now read once, a chain is cut after its last complete record, scratch
+    files are left out, and a chain deleted during the backup fails it (`tests/test_backup.rs`).
   - fix(tui): the Chains, Agents and Skills tables follow the running daemon. They were filled
     once at startup. The first read opens each registered chain, as before, but off the screen's
     lock and under the daemon's own lock for that chain, so it cannot rewrite an old chain's

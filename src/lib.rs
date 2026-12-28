@@ -16357,13 +16357,35 @@ struct BinaryChainScan {
 /// A partial length prefix or a payload that runs past EOF is not counted and
 /// leaves `good_len < file_len`.
 fn scan_binary_chain(file_path: &Path) -> io::Result<BinaryChainScan> {
-    let mut file = File::open(file_path)?;
+    scan_open_binary_chain(&mut File::open(file_path)?)
+}
+
+/// Byte length of the complete records at the start of an open binary chain.
+///
+/// Only the bytes present when the scan starts are considered, so the result is
+/// a record boundary even while another process is appending. It refers to the
+/// file behind this handle: read those bytes from the same handle, because a
+/// chain rewrite replaces the path.
+///
+/// # Errors
+///
+/// `InvalidData` when the framing is corrupt, and any read error.
+pub(crate) fn complete_binary_records_len(file: &mut File) -> io::Result<u64> {
+    scan_open_binary_chain(file).map(|scan| scan.good_len)
+}
+
+/// [`scan_binary_chain`] on a handle positioned at the start of the file.
+fn scan_open_binary_chain(file: &mut File) -> io::Result<BinaryChainScan> {
     let file_len = file.metadata()?.len();
     let mut count = 0_u64;
     let mut good_len = 0_u64;
     loop {
+        // A prefix that starts inside `file_len` but ends past it was appended
+        // after the scan began: it is not part of this scan.
         let mut length_bytes = [0_u8; 8];
-        if read_up_to(&mut file, &mut length_bytes)? < length_bytes.len() {
+        if file_len.saturating_sub(good_len) < length_bytes.len() as u64
+            || read_up_to(file, &mut length_bytes)? < length_bytes.len()
+        {
             break;
         }
         let length_u64 = u64::from_le_bytes(length_bytes);
@@ -16378,7 +16400,7 @@ fn scan_binary_chain(file_path: &Path) -> io::Result<BinaryChainScan> {
         let end = good_len + 8 + length_u64;
         if end > file_len {
             let mut partial = vec![0_u8; (file_len - good_len - 8) as usize];
-            let read = read_up_to(&mut file, &mut partial)?;
+            let read = read_up_to(file, &mut partial)?;
             reject_non_torn_partial_payload(&partial[..read], length_u64)?;
             break;
         }

@@ -53,15 +53,15 @@
 //! ```
 
 use crate::{
-    chain_key_from_storage_filename, chain_storage_filename, load_registered_chains,
-    save_registered_chains, BinaryStorageAdapter, MentisDb, MentisDbRegistry, StorageAdapter,
-    StorageAdapterKind, Thought,
+    chain_key_from_storage_filename, chain_storage_filename, complete_binary_records_len,
+    load_registered_chains, save_registered_chains, BinaryStorageAdapter, MentisDb,
+    MentisDbRegistry, StorageAdapter, StorageAdapterKind, Thought,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
@@ -73,6 +73,8 @@ pub const BACKUP_FORMAT_VERSION: u32 = 1;
 pub const BACKUP_FILENAME_PREFIX: &str = "mentisdb-";
 /// Filename extension for backup archives.
 pub const BACKUP_EXTENSION: &str = "mentis";
+/// Name of the chain registry file in a data directory.
+const REGISTRY_FILENAME: &str = "mentisdb-registry.json";
 /// Name of the manifest file inside a backup archive.
 pub const MANIFEST_FILENAME: &str = "mentisdb.manifest.json";
 
@@ -316,36 +318,189 @@ pub const OPERATOR_KEY_BACKUP_REMINDER: &str =
 Back it up separately (owner-only, never in the same place as the archive); \
 without it a restored instance cannot change who may read or write its private chains.";
 
-fn sha256_file(path: &Path) -> io::Result<(String, u64)> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::with_capacity(131072, file);
+/// One file selected for a backup.
+struct BackupSource {
+    relative_path: String,
+    required: bool,
+}
+
+/// True for the scratch files of an atomic replace (`x.json.tmp`,
+/// `x.json.tmp-<pid>-<n>`), which hold nothing a restore needs.
+fn is_temp_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension == "tmp" || extension.starts_with("tmp-"))
+}
+
+/// The files to archive, in the order they must be read: the registry, then the
+/// chain files, then everything else. A sidecar read after its chain holds at
+/// least every agent key the archived records were signed with.
+fn backup_sources(source: &Path, output_path: &Path, include_tls: bool) -> Vec<BackupSource> {
+    let output_name = output_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let mut sources = Vec::new();
+    if source.join(REGISTRY_FILENAME).exists() {
+        sources.push(BackupSource {
+            relative_path: REGISTRY_FILENAME.into(),
+            required: true,
+        });
+    }
+
+    for file_path in walkdir_sorted(source) {
+        let Some(rel) = relative_path(source, &file_path) else {
+            continue;
+        };
+        let rel_str = rel.to_string_lossy();
+
+        // Hidden files, scratch files, the archive being written, and state that
+        // belongs to this installation (the wizard, known browsers and wrong-PIN
+        // counts) stay out.
+        if rel_str.starts_with('.')
+            || is_temp_file(&rel)
+            || rel_str == output_name
+            || rel_str == REGISTRY_FILENAME
+            || rel_str == "cli-wizard-state.json"
+            || rel_str.starts_with("dashboard-pin-guard.json")
+        {
+            continue;
+        }
+
+        let required = if rel_str.starts_with("tls/") {
+            if !include_tls {
+                continue;
+            }
+            false
+        } else if rel_str == "mentisdb-skills.bin" || rel_str == "mentisdb-webhooks.json" {
+            false
+        } else if rel_str.ends_with(".tcbin")
+            || rel_str.ends_with(".agents.json")
+            || rel_str.ends_with(".entity-types.json")
+            || rel_str.contains(".vectors.")
+            || rel_str.ends_with(".auto_edges.bin")
+        {
+            true
+        } else {
+            continue;
+        };
+        sources.push(BackupSource {
+            relative_path: rel_str.into_owned(),
+            required,
+        });
+    }
+
+    // Stable: files of the same rank keep their path order.
+    sources.sort_by_key(|entry| match entry.relative_path.as_str() {
+        REGISTRY_FILENAME => 0,
+        path if path.ends_with(".tcbin") => 1,
+        _ => 2,
+    });
+    sources
+}
+
+/// How many bytes of an open source file go into the archive.
+///
+/// A chain is cut after its last complete record, so a record being appended is
+/// left out. A chain whose framing is corrupt is taken whole: a backup must keep
+/// what is there. Every other file is taken at its length now: a sidecar is
+/// replaced by rename, or rebuilt from its chain when its log is cut.
+fn archivable_len(file: &mut File, relative_path: &str) -> io::Result<u64> {
+    let len = if relative_path.ends_with(".tcbin") {
+        match complete_binary_records_len(file) {
+            Ok(len) => Some(len),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => None,
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
+    let len = match len {
+        Some(len) => len,
+        None => file.metadata()?.len(),
+    };
+    file.rewind()?;
+    Ok(len)
+}
+
+/// Copy `reader` into `writer`, returning the SHA-256 and length of exactly the
+/// bytes written.
+fn copy_hashed(reader: &mut impl Read, writer: &mut impl Write) -> io::Result<(String, u64)> {
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 8192];
+    let mut buf = vec![0u8; 131_072];
     let mut size = 0u64;
     loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        writer.write_all(&buf[..n])?;
         hasher.update(&buf[..n]);
         size += n as u64;
     }
-    Ok((
-        hasher
-            .finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>(),
-        size,
+    let digest = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((digest, size))
+}
+
+/// Fail when the registry copy names a chain that was deleted or merged away
+/// while the backup ran: the archive would list a chain it does not hold.
+fn reject_deleted_chains(
+    source: &Path,
+    archived_registry: &[u8],
+    archived: &[BackupFileEntry],
+) -> io::Result<()> {
+    // A registry that does not parse is archived as it is.
+    let Ok(listed) = serde_json::from_slice::<MentisDbRegistry>(archived_registry) else {
+        return Ok(());
+    };
+    let without_file: Vec<&String> = listed
+        .chains
+        .values()
+        .filter(|entry| {
+            Path::new(&entry.storage_location)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.ends_with(".tcbin")
+                        && !archived.iter().any(|file| file.relative_path == name)
+                })
+        })
+        .map(|entry| &entry.chain_key)
+        .collect();
+    if without_file.is_empty() {
+        return Ok(());
+    }
+    // A chain that is still registered had no file before the backup started.
+    let current = load_registered_chains(source)?;
+    match without_file
+        .into_iter()
+        .find(|key| !current.chains.contains_key(*key))
+    {
+        Some(key) => Err(changed_during_backup(&format!("chain '{key}'"))),
+        None => Ok(()),
+    }
+}
+
+fn changed_during_backup(what: &str) -> io::Error {
+    io::Error::other(format!(
+        "{what} was removed while the backup ran; run the backup again"
     ))
 }
 
 /// Create a backup of the given `MENTISDB_DIR` and write an `.mentis` archive.
 ///
-/// This function flushes all chains, walks the source directory, computes SHA-256
-/// hashes for each file, and writes a timestamped ZIP archive. The archive is
-/// compatible with [`restore_backup`] on any machine with the same `MENTISDB_DIR`
-/// structure.
+/// This function walks the source directory and writes a timestamped ZIP archive,
+/// reading each file once: the manifest holds the SHA-256 and size of the bytes
+/// that were archived, so an archive taken while a daemon writes still restores.
+/// A chain is cut after its last complete record. Thoughts a daemon has not yet
+/// flushed to disk are not included. The archive is compatible with
+/// [`restore_backup`] on any machine with the same `MENTISDB_DIR` structure.
 ///
 /// Files are always included:
 /// - `mentisdb-registry.json`
@@ -377,8 +532,8 @@ fn sha256_file(path: &Path) -> io::Result<(String, u64)> {
 ///
 /// # Errors
 ///
-/// Returns an error if the source directory cannot be read, if the output file
-/// cannot be created, or if any file's hash cannot be computed.
+/// Returns an error if the output file cannot be created, if a file cannot be
+/// read, or if a chain is deleted or merged while the backup runs.
 ///
 /// # Example
 ///
@@ -398,137 +553,23 @@ fn sha256_file(path: &Path) -> io::Result<(String, u64)> {
 ///     opts.output_path.unwrap().display(), manifest.files.len());
 /// ```
 pub fn create_backup(options: &BackupOptions) -> io::Result<BackupManifest> {
+    create_backup_with_hook(options, &mut |_| {})
+}
+
+/// [`create_backup`] with a hook that runs before each file is opened, given its
+/// relative path: the point a running daemon can change the source.
+#[doc(hidden)]
+pub fn create_backup_with_hook(
+    options: &BackupOptions,
+    before_file: &mut dyn FnMut(&str),
+) -> io::Result<BackupManifest> {
     let output_path = options
         .output_path
         .clone()
         .unwrap_or_else(|| PathBuf::from(generate_backup_filename()));
-
     let source = &options.source_dir;
+    let sources = backup_sources(source, &output_path, options.include_tls);
 
-    // ── Collect files to back up ────────────────────────────────────────────────
-    let mut file_entries: Vec<BackupFileEntry> = Vec::new();
-    let mut total_bytes = 0u64;
-    let mut chain_count = 0usize;
-
-    // Registry is always required
-    let registry_path = source.join("mentisdb-registry.json");
-    if registry_path.exists() {
-        let (hash, size) = sha256_file(&registry_path)?;
-        total_bytes += size;
-        file_entries.push(BackupFileEntry {
-            relative_path: "mentisdb-registry.json".into(),
-            sha256: hash,
-            uncompressed_bytes: size,
-            required: true,
-        });
-    }
-
-    // Walk all files in source dir
-    for file_path in walkdir_sorted(source) {
-        let rel = match relative_path(source, &file_path) {
-            Some(r) => r,
-            None => continue,
-        };
-        let rel_str = rel.to_string_lossy();
-
-        // Skip hidden files and backup output path itself
-        if rel_str.starts_with('.') {
-            continue;
-        }
-        if rel_str
-            == output_path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-        {
-            continue;
-        }
-
-        // TLS directory
-        if rel_str.starts_with("tls/") {
-            if options.include_tls {
-                let (hash, size) = sha256_file(&file_path)?;
-                total_bytes += size;
-                file_entries.push(BackupFileEntry {
-                    relative_path: rel_str.to_string(),
-                    sha256: hash,
-                    uncompressed_bytes: size,
-                    required: false,
-                });
-            }
-            continue;
-        }
-
-        // Skip known non-data files
-        if rel_str == "mentisdb-registry.json" {
-            continue;
-        }
-        if rel_str == "cli-wizard-state.json" {
-            continue;
-        }
-        // Known browsers and wrong-PIN counts belong to this installation.
-        if rel_str.starts_with("dashboard-pin-guard.json") {
-            continue;
-        }
-
-        // Skills and webhooks — optional
-        if rel_str == "mentisdb-skills.bin" {
-            let (hash, size) = sha256_file(&file_path)?;
-            total_bytes += size;
-            file_entries.push(BackupFileEntry {
-                relative_path: rel_str.to_string(),
-                sha256: hash,
-                uncompressed_bytes: size,
-                required: false,
-            });
-            continue;
-        }
-        if rel_str == "mentisdb-webhooks.json" {
-            let (hash, size) = sha256_file(&file_path)?;
-            total_bytes += size;
-            file_entries.push(BackupFileEntry {
-                relative_path: rel_str.to_string(),
-                sha256: hash,
-                uncompressed_bytes: size,
-                required: false,
-            });
-            continue;
-        }
-
-        // Chain data files (tcbin, agents, entity-types, vector sidecars, auto-edge overlays)
-        let is_chain_file = rel_str.ends_with(".tcbin")
-            || rel_str.ends_with(".agents.json")
-            || rel_str.ends_with(".entity-types.json")
-            || rel_str.contains(".vectors.")
-            || rel_str.ends_with(".auto_edges.bin");
-
-        if is_chain_file {
-            if rel_str.ends_with(".tcbin") {
-                chain_count += 1;
-            }
-            let (hash, size) = sha256_file(&file_path)?;
-            total_bytes += size;
-            file_entries.push(BackupFileEntry {
-                relative_path: rel_str.to_string(),
-                sha256: hash,
-                uncompressed_bytes: size,
-                required: true,
-            });
-        }
-    }
-
-    // ── Build manifest ───────────────────────────────────────────────────────────
-    let manifest = BackupManifest {
-        format_version: BACKUP_FORMAT_VERSION,
-        mentisdb_version: env!("CARGO_PKG_VERSION").to_string(),
-        created_at: chrono::Utc::now(),
-        host_platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-        files: file_entries,
-        total_uncompressed_bytes: total_bytes,
-        chain_count,
-    };
-
-    // ── Write zip archive ────────────────────────────────────────────────────────
     // The archive holds plaintext private segments and, with `include_tls`, the
     // TLS private key: owner-only, whether the path is new or replaces an
     // older archive.
@@ -539,23 +580,55 @@ pub fn create_backup(options: &BackupOptions) -> io::Result<BackupManifest> {
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o600);
 
-    // Write manifest first
+    // Each file is read once, and the manifest describes the bytes written.
+    let mut files: Vec<BackupFileEntry> = Vec::new();
+    let mut registry = Vec::new();
+    for entry in sources {
+        before_file(&entry.relative_path);
+        let is_chain = entry.relative_path.ends_with(".tcbin");
+        let mut src_file = match File::open(source.join(&entry.relative_path)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if is_chain {
+                    return Err(changed_during_backup(&entry.relative_path));
+                }
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        zip.start_file(&entry.relative_path, zip_opts)?;
+        let (sha256, uncompressed_bytes) = if entry.relative_path == REGISTRY_FILENAME {
+            src_file.read_to_end(&mut registry)?;
+            copy_hashed(&mut registry.as_slice(), &mut zip)?
+        } else {
+            let len = archivable_len(&mut src_file, &entry.relative_path)?;
+            copy_hashed(&mut src_file.take(len), &mut zip)?
+        };
+        files.push(BackupFileEntry {
+            relative_path: entry.relative_path,
+            sha256,
+            uncompressed_bytes,
+            required: entry.required,
+        });
+    }
+    reject_deleted_chains(source, &registry, &files)?;
+
+    let manifest = BackupManifest {
+        format_version: BACKUP_FORMAT_VERSION,
+        mentisdb_version: env!("CARGO_PKG_VERSION").to_string(),
+        created_at: chrono::Utc::now(),
+        host_platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        total_uncompressed_bytes: files.iter().map(|file| file.uncompressed_bytes).sum(),
+        chain_count: files
+            .iter()
+            .filter(|file| file.relative_path.ends_with(".tcbin"))
+            .count(),
+        files,
+    };
     zip.start_file(MANIFEST_FILENAME, zip_opts)?;
     let manifest_json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     zip.write_all(manifest_json.as_bytes())?;
-
-    // Write each file
-    for entry in &manifest.files {
-        let full_path = source.join(&entry.relative_path);
-        if !full_path.exists() {
-            // Skip missing optional files (shouldn't happen but be defensive)
-            continue;
-        }
-        zip.start_file(&entry.relative_path, zip_opts)?;
-        let mut src_file = File::open(&full_path)?;
-        io::copy(&mut src_file, &mut zip)?;
-    }
 
     let mut writer = zip.finish()?;
     writer.flush()?;
