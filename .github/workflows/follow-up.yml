@@ -1,0 +1,63 @@
+name: follow-up
+
+# When a contributor in the `if` below pushes straight to master, start the
+# Claude cloud task that reviews the push and brings it up to the project's
+# standards. The task's own pushes come from another account, so they never
+# start it again.
+#
+# The secret can only start that one task: it reads nothing and pushes nothing.
+# A red run means the push was NOT followed up; re-run it.
+on:
+  push:
+    branches: [master]
+
+permissions: {}
+
+# A newer push replaces a waiting run, so a burst of pushes starts one task.
+# The task finds for itself where the last finished follow-up ended.
+concurrency:
+  group: follow-up
+  cancel-in-progress: true
+
+jobs:
+  start:
+    if: github.event.pusher.name == 'faulknerpearce'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wait for more pushes
+        run: sleep 300
+      - name: Start the task
+        env:
+          FIRE_URL: ${{ vars.FOLLOW_UP_FIRE_URL }}
+          FIRE_TOKEN: ${{ secrets.FOLLOW_UP_FIRE_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          if [ -z "$FIRE_URL" ] || [ -z "$FIRE_TOKEN" ]; then
+            echo "::error::Set the variable FOLLOW_UP_FIRE_URL and the secret FOLLOW_UP_FIRE_TOKEN."
+            exit 1
+          fi
+          body=$(jq -n --arg r "$GITHUB_REPOSITORY" --arg b "$BEFORE" --arg a "$AFTER" --arg f "$FORCED" \
+            '{text: "repository=\($r) before=\($b) after=\($a) forced=\($f)"}')
+          # Each accepted request starts a session, so retry only the answers
+          # that say none was started: 429 (hourly limit) and 503 (overloaded).
+          for attempt in 1 2 3; do
+            code=$(curl -sS --max-time 60 -o answer.json -w '%{http_code}' -X POST "$FIRE_URL" \
+              -H "Authorization: Bearer $FIRE_TOKEN" \
+              -H "anthropic-version: 2026-10-21" \
+              -H "Content-Type: application/json" \
+              -d "$body") || code=000
+            case "$code" in
+              200)
+                echo "Started the follow-up of $AFTER." >> "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+              429 | 503)
+                echo "Attempt $attempt: HTTP $code"
+                if [ "$attempt" -lt 3 ]; then sleep 90; fi ;;
+              *) break ;;
+            esac
+          done
+          echo "::error::The follow-up did not start (HTTP $code): $(jq -r '.error.message // empty' answer.json 2>/dev/null)"
+          exit 1
