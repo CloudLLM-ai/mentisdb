@@ -1542,3 +1542,27 @@ fn test_restored_chain_recovers_from_a_cut_vector_wal() {
     let sidecar = chain.load_vector_sidecar(&metadata).unwrap().unwrap();
     assert_eq!(sidecar.entries.len(), 3);
 }
+
+/// A backup that fails leaves the archive it was replacing, and no scratch file.
+#[test]
+fn test_a_failed_backup_keeps_the_older_archive() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_realistic_source(&source);
+    let out = tmp.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let archive = out.join("nightly.mentis");
+    create_backup(&options(&source, &archive)).unwrap();
+    let older = fs::read(&archive).unwrap();
+
+    create_backup_with_hook(&options(&source, &archive), &mut |path| {
+        if path == "work-xyz789.tcbin" {
+            fs::remove_file(source.join(path)).unwrap();
+        }
+    })
+    .unwrap_err();
+
+    assert_eq!(fs::read(&archive).unwrap(), older);
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+}
