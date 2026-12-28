@@ -529,8 +529,9 @@ fn changed_during_backup(what: &str) -> io::Error {
 /// # Errors
 ///
 /// Returns an error if the output file cannot be created, if a file cannot be
-/// read, or if a chain is deleted or merged while the backup runs. The output
-/// path is replaced only by a complete archive.
+/// read, or if a chain is deleted or merged while the backup runs. An existing
+/// output file is replaced only by a complete archive. A link at the output path
+/// is followed; anything else there is an error.
 ///
 /// # Example
 ///
@@ -564,6 +565,15 @@ pub fn create_backup_with_hook(
         .output_path
         .clone()
         .unwrap_or_else(|| PathBuf::from(generate_backup_filename()));
+    // A rename replaces what is at the path: write to the file a link points
+    // to, and never replace a device or a directory.
+    let output_path = follow_links(output_path);
+    if fs::metadata(&output_path).is_ok_and(|existing| !existing.is_file()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", output_path.display()),
+        ));
+    }
     // Built beside its destination and renamed into place, so a backup that
     // fails leaves an older archive as it was. The scratch name keeps it out of
     // a backup of the directory that holds it.
@@ -580,6 +590,21 @@ pub fn create_backup_with_hook(
         let _ = fs::remove_file(&temp_path);
     }
     written
+}
+
+/// The path that the link `path` leads to, whether or not a file is there yet;
+/// `path` itself when it is not a link.
+fn follow_links(mut path: PathBuf) -> PathBuf {
+    // As many links as Linux follows, so that a loop of links ends.
+    for _ in 0..40 {
+        let Ok(target) = fs::read_link(&path) else {
+            break;
+        };
+        // Relative to the directory of the link; an absolute one replaces it.
+        path.pop();
+        path.push(target);
+    }
+    path
 }
 
 /// Write the archive of `options.source_dir` to the new file `temp_path`.

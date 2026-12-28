@@ -1610,3 +1610,35 @@ fn test_backup_of_a_file_over_4_gib() {
     let mut zip = ZipArchive::new(BufReader::new(File::open(&archive).unwrap())).unwrap();
     manifest.verify_archive(&mut zip).unwrap();
 }
+
+/// The archive is renamed into place, so what is already there matters: a link
+/// keeps pointing to its file, which gets the archive, and a path that is not a
+/// file is refused.
+#[test]
+fn test_backup_writes_through_a_link_and_refuses_a_directory() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "linked", "writer", "payload");
+
+    let error = create_backup(&options(&source, tmp.path())).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+
+    #[cfg(unix)]
+    {
+        let volume = tmp.path().join("volume");
+        fs::create_dir(&volume).unwrap();
+        let archive = volume.join("real.mentis");
+        let link = tmp.path().join("latest.mentis");
+        std::os::unix::fs::symlink("volume/real.mentis", &link).unwrap();
+
+        // First with nothing at the end of the link, then over an archive.
+        for _ in 0..2 {
+            create_backup(&options(&source, &link)).unwrap();
+
+            assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+            assert!(!archived_names(&archive).is_empty());
+            assert_eq!(fs::read_dir(&volume).unwrap().count(), 1);
+        }
+    }
+}
