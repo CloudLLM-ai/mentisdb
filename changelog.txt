@@ -1,7 +1,16 @@
 UNRELEASED
   - fix(security): the terminal view shows of a private chain only its name and public thought
     count, as a dashboard without a PIN does. It listed every agent and counted every thought.
-    Skills private to a chain are no longer listed (`tests/tui_tables_tests.rs`).
+    Skills private to a chain are no longer listed. A chain made private while the view runs is
+    hidden at once, also while it is being written (`tests/tui_tables_tests.rs`).
+  - fix(security): the interaction log on the console, which the terminal view's Logs tab shows
+    without a PIN, says of a private chain only that an operation ran. It named the agents, tags
+    and concepts involved. The file set with `MENTISDB_LOG_FILE` keeps the whole entry
+    (`tests/interaction_log_privacy_tests.rs`).
+  - fix: a chain that is deleted, or merged into another, cannot come back. A request that reached
+    it during the removal could open its files again and leave a live chain that was no longer on
+    disk. The removal now holds the chain's open lock, and a request that waited for it answers
+    "not found" (`tests/chain_removal_lock_tests.rs`, `tests/dashboard_open_lock_tests.rs`).
   - fix(dashboard): the web dashboard opens, creates, reloads and branches a chain under the same
     per-chain lock as REST and MCP. A dashboard request and another request reaching a chain
     that was not yet loaded could each open it, leaving two live handles on one chain file:
@@ -14,7 +23,8 @@ UNRELEASED
     lock and under the daemon's own lock for that chain, so it cannot rewrite an old chain's
     file while the daemon appends to it. Later reads count only new thoughts of the chains the
     daemon has loaded. A chain another process writes to the same data directory is not followed
-    until a restart (`tests/tui_tables_tests.rs`). New: `tui::TableReader`, `tui::Tables`,
+    until a restart (`tests/tui_tables_tests.rs`). The chains are listed from the registry while
+    the first read runs. New: `tui::TableReader`, `tui::Tables`,
     `tui::draw`, `TuiState::handle_key` and `TuiState::set_tables`.
   - fix: every live chain is set up the same way, whoever opens it. A chain the web dashboard
     opened, reloaded or created delivered no webhooks and skipped deduplication, and so did a
@@ -27,7 +37,8 @@ UNRELEASED
   - fix(tui): PageUp and PageDown act on the focused pane instead of always on Endpoints
     (`tests/tui_view_tests.rs`).
   - fix(tui): Ctrl+C stops the daemon. It copied the selection instead. Stopping it, or a stop
-    signal, while the update dialog is open no longer leaves the process waiting for an answer
+    signal, while the update dialog is open or the update check runs no longer leaves the process
+    waiting for an answer
     (`tests/tui_view_tests.rs`).
   - fix(tui): `q` asks before stopping the daemon, and Esc no longer stops it
     (`tests/tui_view_tests.rs`).
@@ -42,7 +53,7 @@ UNRELEASED
     of the selected one, and nothing but the public count of a private chain; a chain that was not
     read is read on Enter. The newest hundred thoughts of a chain can be
     scrolled: Enter, Tab or a click moves into them, the arrows, PgUp, PgDn, Home, End and the
-    wheel scroll, and Esc goes back; the line at the top stays put as thoughts arrive. `/` searches the tab on screen, `s`, `S` or a click on a heading sorts
+    wheel scroll, and Esc goes back; the line at the top stays put as thoughts arrive. `/` searches the tab on screen (the end of a long search stays in sight), `s`, `S` or a click on a heading sorts
     the agents and the skills, and `l` shows the log's warnings or errors alone. Times are local; a
     log line shows its time without a date, its own included. The settings are a table that `e`
     puts in the place of the boxes. Exposure, certificate, migration and first-run warnings stay at
