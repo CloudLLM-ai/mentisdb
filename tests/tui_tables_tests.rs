@@ -532,6 +532,93 @@ impl log::Log for CountWarnings {
     fn flush(&self) {}
 }
 
+/// A chain made private loses its agents and thoughts at once, also while it is
+/// being written and when the daemon does not hold it.
+#[test]
+fn a_chain_that_becomes_private_is_hidden_at_once() {
+    let hidden = |tables: &Tables| {
+        let row = tables.chains.iter().find(|c| c.key == "notes").unwrap();
+        assert!(row.private && row.latest.is_empty() && row.agents == 0);
+        assert_eq!(row.thoughts, 1);
+        assert!(tables.agents.is_empty());
+    };
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "notes"), "ash");
+    let loaded = Loaded::new();
+    let chain = load(dir.path(), &loaded, "notes");
+    let mut reader = TableReader::new(dir.path(), None);
+    assert_eq!(read(&mut reader, dir.path(), &loaded).agents.len(), 1);
+    {
+        let mut writing = chain.blocking_write();
+        add_private_segment(&mut writing);
+        hidden(&read(&mut reader, dir.path(), &loaded));
+    }
+    hidden(&read(&mut reader, dir.path(), &loaded));
+
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "notes"), "ash");
+    let mut reader = TableReader::new(dir.path(), None);
+    let nothing = Loaded::new();
+    assert_eq!(read(&mut reader, dir.path(), &nothing).agents.len(), 1);
+    add_private_segment(&mut open(dir.path(), "notes"));
+    hidden(&read(&mut reader, dir.path(), &nothing));
+}
+
+/// The registry's chains can be listed before any is opened, private ones
+/// with their public count alone.
+#[test]
+fn chains_are_listed_before_they_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let tables = TableReader::new(dir.path(), None).registered();
+    assert_eq!(thoughts_of(&tables, "notes"), Some(3));
+    assert_eq!(thoughts_of(&tables, "vault"), Some(1));
+    let row = |key: &str| tables.chains.iter().find(|c| c.key == key).unwrap();
+    assert!(row("notes").unread && row("notes").storage_bytes > 0);
+    assert!(row("vault").private && row("vault").storage_bytes == 0);
+    assert_eq!(row("vault").agents, 0);
+    assert!(tables.agents.is_empty());
+}
+
+/// A chain with an agent and no thoughts has no chain file; it is read like any.
+#[test]
+fn a_chain_without_thoughts_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    open(dir.path(), "fresh")
+        .upsert_agent("ash", Some("Ash"), None, None, None)
+        .unwrap();
+    let tables = first_read(dir.path());
+    assert!(!tables.chains[0].unread);
+    assert_eq!(tables.agents.len(), 1);
+}
+
+/// A chain deleted while the reader waits for its lock is not brought back.
+#[test]
+fn a_chain_deleted_during_the_wait_is_not_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    note(&mut open(dir.path(), "notes"), "ash");
+    let open_locks = Arc::new(OpenLocks::new());
+    let lock = Arc::clone(&open_locks.entry("notes".to_string()).or_default());
+    let deleting = lock.blocking_lock();
+    let reading = {
+        let (open_locks, dir) = (Arc::clone(&open_locks), dir.path().to_path_buf());
+        std::thread::spawn(move || {
+            let skills = RwLock::new(SkillRegistry::open(&dir).unwrap());
+            TableReader::new(&dir, None).read(&Loaded::new(), &open_locks, &skills)
+        })
+    };
+    // The map's reference, this test's and the reader's.
+    while Arc::strong_count(&lock) < 3 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    deregister_chain(dir.path(), "notes").unwrap();
+    drop(deleting);
+    let tables = reading.join().unwrap();
+    assert!(tables.chains.iter().all(|chain| chain.unread));
+    let registry = load_registered_chains(dir.path()).unwrap();
+    assert!(!registry.chains.contains_key("notes"));
+}
+
 /// A registry that cannot be read is reported when it starts failing, not on
 /// every read.
 #[test]

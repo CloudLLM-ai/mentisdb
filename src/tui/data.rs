@@ -127,6 +127,21 @@ impl TableReader {
         }
     }
 
+    /// The chains as the registry lists them, without opening any: something to
+    /// show while a long first [`TableReader::read`] runs. The size is the
+    /// chain file's alone, and a chain's thoughts are not read.
+    pub fn registered(&self) -> Tables {
+        let registry = load_registered_chains(&self.chain_dir).unwrap_or_default();
+        let row = |(key, registration): (&String, &MentisDbRegistration)| {
+            let size = std::fs::metadata(&registration.storage_location);
+            registry_row(key, registration, size.map_or(0, |file| file.len()))
+        };
+        Tables {
+            chains: registry.chains.iter().map(row).collect(),
+            ..Tables::default()
+        }
+    }
+
     /// The tables as they stand. `loaded` holds the daemon's open chains and
     /// `open_locks` its per-chain open locks; a chain or skill registry that is
     /// being written keeps its previous rows.
@@ -208,7 +223,7 @@ impl TableReader {
         if self
             .chains
             .get(key)
-            .is_some_and(|read| read.counted.is_some())
+            .is_some_and(|read| read.counted.is_some() && !became_private(read, registration))
         {
             return;
         }
@@ -224,8 +239,8 @@ impl TableReader {
         let Some(registration) = registration.filter(|_| first_time) else {
             return self.fall_back(key, registration);
         };
-        // The entry stays in the map: the daemon removes it once it has opened
-        // the chain, and removing it here could let two openers through.
+        // The entry stays in the map: removing it here could let two openers
+        // through, and the daemon removes it after it next takes the lock.
         let lock = Arc::clone(&open_locks.entry(key.to_string()).or_default());
         let guard = lock.blocking_lock();
         let held = loaded.get(key).map(|chain| Arc::clone(chain.value()));
@@ -257,7 +272,7 @@ impl TableReader {
             return;
         };
         match self.chains.get(key) {
-            Some(read) if read.counted.is_some() => {}
+            Some(read) if read.counted.is_some() && !became_private(read, Some(registration)) => {}
             // Sizing a chain scans the data directory, so only on a change.
             Some(read) if read.row == registry_row(key, registration, read.row.storage_bytes) => {}
             _ => {
@@ -398,6 +413,19 @@ pub(crate) fn keep_tables_current(
         }
     };
     tokio::spawn(async move {
+        let listed = tokio::task::spawn_blocking(move || {
+            let tables = reader.registered();
+            (reader, tables)
+        });
+        let Ok((mut reader, tables)) = listed.await else {
+            log::error!("the tables stay empty: reading the chain registry failed");
+            return;
+        };
+        if let Some(view) = view.upgrade() {
+            if let Ok(mut view) = view.lock() {
+                view.set_tables(tables);
+            }
+        }
         while !quitting() {
             let (chains, skills) = (Arc::clone(&chains), Arc::clone(&skills));
             let open_locks = Arc::clone(&open_locks);
@@ -429,6 +457,11 @@ pub(crate) fn keep_tables_current(
             }
         }
     });
+}
+
+/// The registry says the chain is private, and `read` still shows it public.
+fn became_private(read: &ChainRead, registration: Option<&MentisDbRegistration>) -> bool {
+    !read.row.private && registration.is_some_and(|registration| registration.has_private)
 }
 
 /// The row of a chain from the registry alone.
