@@ -22,6 +22,11 @@ UNRELEASED
     (`tests/server_derived_flush_failure_tests.rs`).
   - fix(backup): a chain or other file over 4 GiB can be backed up. The archive was written
     without ZIP64 entry sizes, so the backup failed (`tests/test_backup.rs`).
+  - fix(cli): backup and restore find the daemon that owns the data directory. Both assumed
+    port 9472: backup missed a daemon on another port, and restore refused when any daemon
+    answered there. The daemon now records its REST address in the data directory, the bearer
+    token goes only there, and backup says when recent thoughts may be missing
+    (`tests/daemon_lock_binary_tests.rs`, `tests/cli_dispatch_tests.rs`).
   - fix(tui): the Chains, Agents and Skills tables follow the running daemon. They were filled
     once at startup. The first read opens each registered chain, as before, but off the screen's
     lock and under the daemon's own lock for that chain, so it cannot rewrite an old chain's

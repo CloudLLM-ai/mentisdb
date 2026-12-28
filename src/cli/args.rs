@@ -389,9 +389,10 @@ Commands:
     *.entity-types.json, *.vectors.*.json), the global registry, and
     optionally TLS certificates and keys.
 
-    If the daemon is running, all chains are flushed before reading files
-    for a consistent backup. If the daemon is not running, files are captured
-    as-is.
+    If a daemon is using the directory, its chains are flushed first, over the
+    REST address it records there; MENTISDB_BEARER_TOKEN is sent only to that
+    address. When the flush fails the backup still runs and warns that recent
+    thoughts may be missing. Otherwise files are captured as-is.
 
     The archive is created owner-only (0600) and its entries record mode 0600:
     it holds plaintext private segments and, with --include-tls, the TLS
@@ -420,9 +421,9 @@ Commands:
     the local registry, add newly discovered backup chains, append verified
     same-key suffixes, and import divergent same-name chains under a renamed key.
 
-    The daemon must not be running during restore. If mentisdb is detected,
-    the restore aborts with a message to stop the daemon first. This prevents
-    the daemon's in-memory state from overwriting restored files.
+    The target directory must not be in use. If a daemon holds it, the restore
+    aborts with a message to stop it first, so that its in-memory state cannot
+    overwrite restored files.
 
     --overwrite is chain-scoped: it can replace same-path chain files when a
     safe suffix merge is not possible. It does not blindly replace the local
@@ -613,9 +614,10 @@ The backup includes all chain data files (*.tcbin, *.agents.json,
 *.entity-types.json, *.vectors.*.json), the global registry, and
 optionally TLS certificates and keys.
 
-If the daemon is running, all chains are flushed before reading files
-for a consistent backup. If the daemon is not running, files are captured
-as-is.
+If a daemon is using the directory, its chains are flushed first, over the
+REST address it records there; MENTISDB_BEARER_TOKEN is sent only to that
+address. When the flush fails the backup still runs and warns that recent
+thoughts may be missing. Otherwise files are captured as-is.
 
 The archive is created owner-only (0600) and its entries record mode 0600:
 it holds plaintext private segments and, with --include-tls, the TLS
@@ -651,9 +653,9 @@ Empty targets receive a full instance restore. Non-empty targets preserve
 the local registry, add newly discovered backup chains, append verified
 same-key suffixes, and import divergent same-name chains under a renamed key.
 
-The daemon must not be running during restore. If mentisdb is detected,
-the restore aborts with a message to stop the daemon first. This prevents
-the daemon's in-memory state from overwriting restored files.
+The target directory must not be in use. If a daemon holds it, the restore
+aborts with a message to stop it first, so that its in-memory state cannot
+overwrite restored files.
 
 --overwrite is chain-scoped: it can replace same-path chain files when a
 safe suffix merge is not possible. It does not blindly replace the local

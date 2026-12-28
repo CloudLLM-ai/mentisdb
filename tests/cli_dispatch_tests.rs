@@ -13,6 +13,7 @@ use mentisdb::cli::{
     BEARER_TOKEN_ENV, REMOTE_GROUP_SUMMARIES,
 };
 use mentisdb::integrations::IntegrationKind;
+use mentisdb::operator::DataDirLock;
 use mentisdb::{MentisDb, ThoughtInput, ThoughtType};
 use std::io::Cursor;
 use std::process::ExitCode;
@@ -780,4 +781,57 @@ fn setup_parses_every_integration_kind() {
             other => panic!("setup {name}: {other:?}"),
         }
     }
+}
+
+/// A stand-in daemon: holds `dir`, publishes its address and answers the flush.
+fn stand_in_daemon(dir: &std::path::Path, reply: &'static str) -> DataDirLock {
+    let lock = DataDirLock::claim(dir).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    lock.publish_rest_addr(listener.local_addr().unwrap())
+        .unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut request = [0u8; 4096];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
+        }
+    });
+    lock
+}
+
+const FAILED_FLUSH: &str = "HTTP/1.1 500 Internal Server Error\r\n\
+    content-type: application/json\r\ncontent-length: 35\r\nconnection: close\r\n\r\n\
+    {\"failed_chains\":[\"alpha\",\"bravo\"]}";
+
+/// Backup names the chains the daemon could not flush and still writes the
+/// archive, and never says they were flushed.
+#[test]
+fn backup_names_the_chains_the_daemon_could_not_flush() {
+    let tmp = tempdir().unwrap();
+    let data = tmp.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let _daemon = stand_in_daemon(&data, FAILED_FLUSH);
+    let archive = tmp.path().join("partial.mentis");
+
+    let (code, out, err) = run_cli(
+        [
+            "mentisdb",
+            "backup",
+            "--dir",
+            data.to_str().unwrap(),
+            "--output",
+            archive.to_str().unwrap(),
+        ],
+        "",
+    );
+
+    assert!(is_exit(code, 0), "{err}");
+    assert!(
+        out.contains("could not flush these chains: alpha, bravo"),
+        "{out}"
+    );
+    assert!(out.contains("Recent thoughts may be missing"), "{out}");
+    assert!(!out.contains("chains flushed"), "{out}");
+    assert!(archive.exists());
 }

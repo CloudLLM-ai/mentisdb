@@ -2154,17 +2154,16 @@ mentisdb backup --include-tls
 mentisdb backup --dir ~/.cloudllm/mentisdb -o /backups/mentisdb-2026-04-14.mentis --include-tls
 ```
 
-When the daemon is running, `backup` calls `POST /v1/admin/flush` before reading files to ensure a consistent snapshot even with `MENTISDB_AUTO_FLUSH=false`. If the daemon is not running, files are captured as-is.
+When a daemon is using the data directory, `backup` first calls `POST /v1/admin/flush` on the REST address that daemon records in `<data dir>/mentisdb.rest-url`, whatever its port, so that the backup holds recent thoughts even with `MENTISDB_AUTO_FLUSH=false`. The bearer token is sent only to that address. If the flush fails, the backup still runs and warns that recent thoughts may be missing. With no daemon, files are captured as-is.
 
 With `MENTISDB_BEARER_TOKEN_ACCESS=true`, `/v1/admin/flush` requires a **global** token.
-Set `MENTISDB_BEARER_TOKEN` to one and `backup` (and `restore`'s running-daemon probe) send
-it as `Authorization: Bearer <token>`:
+Set `MENTISDB_BEARER_TOKEN` to one and `backup` sends it as `Authorization: Bearer <token>`:
 
 ```bash
 MENTISDB_BEARER_TOKEN=mentisdb_global_token mentisdb backup
 ```
 
-Without it the flush is rejected, so `backup` prints a "could not flush daemon" warning and
+Without it the flush is refused, so `backup` warns that the daemon refused the flush and
 captures the files as they are on disk.
 
 **Permissions and the operator key.** A backup archive holds plaintext thoughts (including
@@ -2178,7 +2177,7 @@ private chains. `backup` and `restore` print this reminder.
 
 ### Restore a backup
 
-The daemon must be stopped before restoring. If `mentisdb` is detected running, the restore aborts with a message to stop the daemon first. Any HTTP answer from the flush probe, including `401` from a token-protected daemon, counts as running.
+No process may be using the target data directory during a restore. If a daemon holds it, the restore aborts with a message to stop the daemon first. A daemon serving another data directory does not matter.
 
 ```bash
 # Idempotent restore (preserves existing files)

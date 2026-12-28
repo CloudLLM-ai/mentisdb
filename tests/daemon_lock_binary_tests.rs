@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use mentisdb::backup::list_backup_contents;
+use mentisdb::operator::DataDirLock;
 use mentisdb::{MentisDb, StorageAdapterKind, ThoughtType};
 
 fn scratch(name: &str) -> PathBuf {
@@ -37,15 +39,37 @@ fn command(dir: &Path) -> Command {
     cmd
 }
 
+/// A running daemon, killed when dropped so that a failing test leaves none.
+struct Daemon(Child);
+
+impl Daemon {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Start a headless daemon and wait until it reports its listeners.
-fn start_daemon(dir: &Path) -> Child {
-    let mut child = command(dir)
+fn start_daemon(dir: &Path) -> Daemon {
+    spawn_daemon(&mut command(dir))
+}
+
+/// [`start_daemon`] for a command with further settings.
+fn spawn_daemon(command: &mut Command) -> Daemon {
+    let child = command
         .arg("--headless")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let stderr = child.stderr.take().unwrap();
+    let mut daemon = Daemon(child);
+    let stderr = daemon.0.stderr.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
@@ -55,12 +79,11 @@ fn start_daemon(dir: &Path) -> Child {
             }
         }
     });
-    if rx.recv_timeout(Duration::from_secs(60)).is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        panic!("daemon did not become ready");
-    }
-    child
+    assert!(
+        rx.recv_timeout(Duration::from_secs(60)).is_ok(),
+        "daemon did not become ready"
+    );
+    daemon
 }
 
 fn run(dir: &Path, args: &[&str]) -> Output {
@@ -80,9 +103,9 @@ fn text(output: &Output) -> String {
     )
 }
 
-fn kill(mut child: Child) {
-    child.kill().unwrap(); // SIGKILL on Unix: no cleanup code runs.
-    child.wait().unwrap();
+fn kill(mut daemon: Daemon) {
+    daemon.0.kill().unwrap(); // SIGKILL on Unix: no cleanup code runs.
+    daemon.0.wait().unwrap();
 }
 
 fn seed_chain(dir: &Path) {
@@ -201,4 +224,108 @@ fn migrate_cannot_write_while_the_daemon_runs() {
     kill(daemon);
     let after = run(&dir, &["migrate", "run", "--dir", data]);
     assert!(after.status.success(), "{}", text(&after));
+}
+
+/// Backup flushes the daemon that owns the directory, whatever port it has, so
+/// an archive holds a thought the daemon still buffers. Restoring elsewhere
+/// does not mind that daemon; restoring into its directory does.
+#[test]
+fn backup_flushes_the_daemon_that_owns_the_directory() {
+    let dir = scratch("backup");
+    let elsewhere = scratch("backup_out");
+    let daemon = spawn_daemon(command(&dir).env("MENTISDB_AUTO_FLUSH", "false"));
+    let url = DataDirLock::published_rest_url(&dir).expect("the daemon publishes its address");
+    for content in ["on disk or not", "still buffered"] {
+        let added = run(&dir, &["add", content, "--chain", "notes", "--url", &url]);
+        assert!(added.status.success(), "{}", text(&added));
+    }
+    let archive = elsewhere.join("flushed.mentis");
+    let archive = archive.to_str().unwrap();
+
+    let backup = run(&dir, &["backup", "--output", archive]);
+    assert!(backup.status.success(), "{}", text(&backup));
+    assert!(
+        text(&backup).contains("chains flushed"),
+        "{}",
+        text(&backup)
+    );
+
+    // The daemon's address and lock stay out of the archive.
+    let archived = list_backup_contents(archive.into()).unwrap();
+    assert!(
+        archived
+            .iter()
+            .all(|file| !file.relative_path.starts_with("mentisdb.")),
+        "{archived:?}"
+    );
+
+    let target = elsewhere.join("restored");
+    let restore = run(
+        &dir,
+        &["restore", archive, "--dir", target.to_str().unwrap()],
+    );
+    assert!(restore.status.success(), "{}", text(&restore));
+    let chain = MentisDb::open_with_key(&target, "notes").unwrap();
+    assert_eq!(chain.thoughts().len(), 2);
+
+    let refused = run(&dir, &["restore", archive, "--yes"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains(&format!("pid {}", daemon.id())),
+        "{}",
+        text(&refused)
+    );
+
+    // A directory no daemon holds is read as it is.
+    let idle = elsewhere.join("idle");
+    seed_chain(&idle);
+    let other = run(
+        &dir,
+        &[
+            "backup",
+            "--dir",
+            idle.to_str().unwrap(),
+            "--output",
+            elsewhere.join("idle.mentis").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        text(&other).contains("Daemon not running"),
+        "{}",
+        text(&other)
+    );
+
+    // A killed daemon leaves its address behind; nothing is sent to it.
+    kill(daemon);
+    assert!(dir.join("mentisdb.rest-url").exists());
+    let after = run(&dir, &["backup", "--flush", "--output", archive]);
+    assert!(
+        text(&after).contains("Daemon not running"),
+        "{}",
+        text(&after)
+    );
+}
+
+/// A daemon that requires tokens refuses an unauthenticated flush: backup says
+/// so and still writes the archive.
+#[test]
+fn backup_warns_when_the_daemon_refuses_the_flush() {
+    let dir = scratch("refused");
+    seed_chain(&dir);
+    let daemon = spawn_daemon(command(&dir).env("MENTISDB_BEARER_TOKEN_ACCESS", "true"));
+    let archive = dir.join("warned.mentis");
+
+    let backup = run(&dir, &["backup", "--output", archive.to_str().unwrap()]);
+
+    assert!(backup.status.success(), "{}", text(&backup));
+    for expected in ["HTTP 401", "Recent thoughts may be missing"] {
+        assert!(text(&backup).contains(expected), "{}", text(&backup));
+    }
+    assert!(
+        !text(&backup).contains("chains flushed"),
+        "{}",
+        text(&backup)
+    );
+    assert!(archive.exists());
+    kill(daemon);
 }

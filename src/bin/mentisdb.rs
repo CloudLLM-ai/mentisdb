@@ -1383,6 +1383,10 @@ fn migration_summary_lines(manager: &Option<MigrationManager>) -> Vec<String> {
     lines
 }
 
+/// The lock this daemon holds on its data directory until it exits.
+static DAEMON_LOCK: std::sync::OnceLock<mentisdb::operator::DataDirLock> =
+    std::sync::OnceLock::new();
+
 /// Claim the data directory for this daemon for the life of the process.
 ///
 /// Two daemons appending to the same chain files corrupt the hash chain, and the
@@ -1392,14 +1396,22 @@ fn migration_summary_lines(manager: &Option<MigrationManager>) -> Vec<String> {
 fn claim_data_dir(
     config: &MentisDbServerConfig,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    static DAEMON_LOCK: std::sync::OnceLock<mentisdb::operator::DataDirLock> =
-        std::sync::OnceLock::new();
     if DAEMON_LOCK.get().is_some() {
         return Ok(());
     }
     let lock = mentisdb::operator::DataDirLock::claim(&config.service.chain_dir)?;
     let _ = DAEMON_LOCK.set(lock);
     Ok(())
+}
+
+/// Tell commands run against this data directory where the REST server listens.
+/// `mentisdb backup` cannot flush a daemon whose address it cannot read.
+fn publish_rest_addr(addr: std::net::SocketAddr) {
+    if let Some(lock) = DAEMON_LOCK.get() {
+        if let Err(error) = lock.publish_rest_addr(addr) {
+            log::warn!("could not record the REST address in the data directory: {error}");
+        }
+    }
 }
 
 /// Headless HTTP server mode — starts servers without TUI.
@@ -1432,6 +1444,7 @@ async fn run_headless() -> Result<(), Box<dyn std::error::Error + Send + Sync>> 
 
     // Start servers
     let mut handles = start_servers_with_migrations(config, None, migrations.clone()).await?;
+    publish_rest_addr(handles.rest.local_addr());
 
     eprintln!(
         "[mentisdb headless] MCP http://{} REST http://{}",
@@ -1744,6 +1757,7 @@ async fn run_startup_sequence(
     let handles =
         start_servers_with_migrations(config.clone(), Some(tui_state.clone()), migrations.clone())
             .await?;
+    publish_rest_addr(handles.rest.local_addr());
 
     let first_run_setup_status = detect_first_run_setup_status(&config.service.chain_dir);
     let is_first_run = should_show_first_run_setup_notice(&first_run_setup_status);
@@ -1944,7 +1958,7 @@ Usage:
   mentisdb add <content> [--type <type>] [--scope <scope>] [--tag <tag>] [--agent <id>] [--chain <key>] [--url <url>]
   mentisdb <group> <command> [options]   (thought, search, chain, agent, entity-type, memory, skill, webhook, vectors, daemon; see below)
   mentisdb backup [--dir <path>] [--output <path>] [--flush] [--include-tls]
-  mentisdb restore <archive.mbak> [--dir <path>] [--overwrite] [--yes]
+  mentisdb restore <archive.mentis> [--dir <path>] [--overwrite] [--yes]
   mentisdb cert [<ip-address-or-domain>] [--force] [--out-dir <path>] [--env-file <path>] [--no-env-update]
 
 Flags:
@@ -1991,31 +2005,33 @@ Flags:
 
 Backup subcommand:
   backup
-    Create a .mbak backup archive of the MENTISDB_DIR.
+    Create a .mentis backup archive of the MENTISDB_DIR.
 
     The backup includes all chain data files (*.tcbin, *.agents.json,
     *.entity-types.json, *.vectors.*.json), the global registry, and
     optionally TLS certificates and keys.
 
-    When run against a running daemon, all chains are flushed via
-    POST /v1/admin/flush before files are read, ensuring a consistent
-    backup even when MENTISDB_AUTO_FLUSH=false. If the daemon is not
-    running, files are captured as-is.
+    If a daemon is using the directory, its chains are flushed first via
+    POST /v1/admin/flush on the REST address it records there, so the
+    backup holds recent thoughts even when MENTISDB_AUTO_FLUSH=false.
+    MENTISDB_BEARER_TOKEN is sent only to that address. When the flush
+    fails the backup still runs and warns that recent thoughts may be
+    missing. Otherwise files are captured as-is.
 
     Examples:
       mentisdb backup
-      mentisdb backup --output /backups/mentisdb-2026-04-14.mbak
+      mentisdb backup --output /backups/mentisdb-2026-04-14.mentis
       mentisdb backup --dir ~/.cloudllm/mentisdb --include-tls
 
     Options:
       --dir <path>       Path to MENTISDB_DIR (default: platform default)
-      --output <path>    Path for the .mbak archive (default: ./mentisdb-YYYY-MM-DD-HH-MM-SS.mbak)
+      --output <path>    Path for the .mentis archive (default: ./mentisdb-YYYY-MM-DD-HH-MM-SS.mentis)
       --flush            Flush all storage adapters before backing up (recommended if daemon is running)
       --include-tls      Include TLS certificates and keys in the backup
       --help             Show this help text
 
   restore
-    Restore a MENTISDB_DIR from a .mbak backup archive.
+    Restore a MENTISDB_DIR from a .mentis backup archive.
 
     Restores all chain data, registry, skills, and optionally TLS files.
     By default, existing files are preserved (idempotent restore). Pass
@@ -2026,12 +2042,12 @@ Backup subcommand:
     Pass --yes to skip all prompts and assume yes.
 
     Examples:
-      mentisdb restore mentisdb-2026-04-14.mbak
-      mentisdb restore /backups/mentisdb-2026-04-14.mbak --dir ~/.cloudllm/mentisdb
-      mentisdb restore /backups/mentisdb-2026-04-14.mbak --overwrite
+      mentisdb restore mentisdb-2026-04-14.mentis
+      mentisdb restore /backups/mentisdb-2026-04-14.mentis --dir ~/.cloudllm/mentisdb
+      mentisdb restore /backups/mentisdb-2026-04-14.mentis --overwrite
 
     Options:
-      <archive.mbak>     Path to the .mbak backup archive (required)
+      <archive.mentis>   Path to the .mentis backup archive (required)
       --dir <path>       Path to MENTISDB_DIR (default: platform default)
       --overwrite        Overwrite existing files (skips interactive prompt)
       --yes              Assume yes to all prompts (skips interactive confirmation)
