@@ -835,3 +835,40 @@ fn backup_names_the_chains_the_daemon_could_not_flush() {
     assert!(!out.contains("chains flushed"), "{out}");
     assert!(archive.exists());
 }
+
+/// With `--flush` a backup that cannot be flushed fails and writes no archive.
+/// With no daemon there is nothing to flush, and it succeeds.
+#[test]
+fn backup_with_flush_fails_when_the_daemon_cannot_be_flushed() {
+    let tmp = tempdir().unwrap();
+    let data = tmp.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let archive = tmp.path().join("required.mentis");
+    let args = [
+        "mentisdb",
+        "backup",
+        "--flush",
+        "--dir",
+        data.to_str().unwrap(),
+        "--output",
+        archive.to_str().unwrap(),
+    ];
+
+    let daemon = stand_in_daemon(&data, FAILED_FLUSH);
+    let (code, _, err) = run_cli(args, "");
+    assert!(!is_exit(code, 0), "{err}");
+    assert!(err.contains("alpha, bravo"), "{err}");
+    assert!(err.contains("no archive was written"), "{err}");
+    assert!(!archive.exists());
+    drop(daemon);
+
+    // A directory no process has held.
+    let idle = tmp.path().join("idle");
+    std::fs::create_dir(&idle).unwrap();
+    let mut idle_args = args;
+    idle_args[4] = idle.to_str().unwrap();
+    let (code, out, err) = run_cli(idle_args, "");
+    assert!(is_exit(code, 0), "{err}");
+    assert!(out.contains("Daemon not running"), "{out}");
+    assert!(archive.exists());
+}

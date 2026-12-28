@@ -2154,7 +2154,7 @@ mentisdb backup --include-tls
 mentisdb backup --dir ~/.cloudllm/mentisdb -o /backups/mentisdb-2026-04-14.mentis --include-tls
 ```
 
-When a daemon is using the data directory, `backup` first calls `POST /v1/admin/flush` on the REST address that daemon records in `<data dir>/mentisdb.rest-url`, whatever its port, so that the backup holds recent thoughts even with `MENTISDB_AUTO_FLUSH=false`. The bearer token is sent only to that address. If the flush fails, the backup still runs and warns that recent thoughts may be missing. With no daemon, files are captured as-is.
+When a daemon is using the data directory, `backup` first calls `POST /v1/admin/flush` on the REST address that daemon records in `<data dir>/mentisdb.rest-url`, whatever its port, so that the backup holds recent thoughts even with `MENTISDB_AUTO_FLUSH=false`. The bearer token is sent only to that address. If the flush fails, the backup still runs and warns that recent thoughts may be missing; with `--flush` it fails instead and writes no archive. With no daemon, files are captured as-is.
 
 With `MENTISDB_BEARER_TOKEN_ACCESS=true`, `/v1/admin/flush` requires a **global** token.
 Set `MENTISDB_BEARER_TOKEN` to one and `backup` sends it as `Authorization: Bearer <token>`:

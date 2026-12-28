@@ -2026,7 +2026,8 @@ Backup subcommand:
     Options:
       --dir <path>       Path to MENTISDB_DIR (default: platform default)
       --output <path>    Path for the .mentis archive (default: ./mentisdb-YYYY-MM-DD-HH-MM-SS.mentis)
-      --flush            Flush all storage adapters before backing up (recommended if daemon is running)
+      --flush            Require the flush: if a daemon is using the directory and
+                         cannot be flushed, fail without writing an archive
       --include-tls      Include TLS certificates and keys in the backup
       --help             Show this help text
 
