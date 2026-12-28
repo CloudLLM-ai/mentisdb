@@ -196,6 +196,24 @@ fn ctrl_c_releases_a_waiting_dialog() {
     assert!(state.lock().unwrap().should_quit);
 }
 
+/// An update found after the view began to quit asks nobody, and does not wait.
+#[test]
+fn an_update_found_while_quitting_does_not_wait() {
+    let state = Arc::new(Mutex::new(started()));
+    state.lock().unwrap().should_quit = true;
+    let (done, finished) = mpsc::channel();
+    let asking = Arc::clone(&state);
+    std::thread::spawn(move || {
+        let update = TuiState::request_update_dialog(&asking, "1.0.0", "v2", "https://x.invalid");
+        let restart = TuiState::request_update_success(&asking, "mentisdb");
+        done.send((update, restart)).ok();
+    });
+    assert_eq!(
+        finished.recv_timeout(Duration::from_secs(10)),
+        Ok((None, false))
+    );
+}
+
 fn chain(key: &str) -> ChainInfo {
     ChainInfo {
         key: key.to_string(),

@@ -441,6 +441,10 @@ impl TuiState {
         let (tx, rx) = mpsc::channel();
         {
             let mut s = state.lock().unwrap();
+            // Nobody is left to answer.
+            if s.should_quit {
+                return None;
+            }
             s.update_dialog = Some((
                 current_version.to_string(),
                 latest_display.to_string(),
@@ -461,6 +465,9 @@ impl TuiState {
         let (tx, rx) = mpsc::channel();
         {
             let mut s = state.lock().unwrap();
+            if s.should_quit {
+                return false;
+            }
             s.update_success = Some(relaunch_cmd.to_string());
             s.update_success_tx = Some(tx);
         }
