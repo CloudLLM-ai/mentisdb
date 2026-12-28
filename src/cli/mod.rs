@@ -426,6 +426,11 @@ fn run_backup(
         Ok(false) => {
             let _ = writeln!(out, "Daemon not running — capturing files as-is.");
         }
+        Err(reason) if cmd.flush => {
+            return Err(format!(
+                "{reason}; --flush requires a flush, so no archive was written"
+            ));
+        }
         Err(reason) => {
             let _ = writeln!(
                 out,
