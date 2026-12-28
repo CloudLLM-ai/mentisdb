@@ -1566,3 +1566,47 @@ fn test_a_failed_backup_keeps_the_older_archive() {
     assert_eq!(fs::read(&archive).unwrap(), older);
     assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
 }
+
+/// Every entry is written with ZIP64 sizes, so none is limited to 4 GiB.
+#[test]
+fn test_archive_entries_allow_more_than_4_gib() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_realistic_source(&source);
+    let archive = tmp.path().join("z.mentis");
+    create_backup(&options(&source, &archive)).unwrap();
+
+    let bytes = fs::read(&archive).unwrap();
+    let mut zip = ZipArchive::new(File::open(&archive).unwrap()).unwrap();
+    for index in 0..zip.len() {
+        let start = zip.by_index_raw(index).unwrap().header_start() as usize;
+        // "Version needed to extract": 4.5 is the first with ZIP64.
+        assert_eq!(bytes[start + 4..start + 6], 45u16.to_le_bytes());
+    }
+}
+
+/// Backs up a sparse file just over 4 GiB and verifies the archive. Takes about
+/// a minute in release:
+/// `cargo test --release --test test_backup -- --ignored`
+#[test]
+#[ignore = "reads and compresses over 4 GiB"]
+fn test_backup_of_a_file_over_4_gib() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_empty_registry(&source);
+    let len = u64::from(u32::MAX) + 4096;
+    File::create(source.join("big.vectors.model.json"))
+        .unwrap()
+        .set_len(len)
+        .unwrap();
+
+    let archive = tmp.path().join("big.mentis");
+    let manifest = create_backup(&options(&source, &archive)).unwrap();
+
+    let registry = fs::metadata(source.join("mentisdb-registry.json")).unwrap();
+    assert_eq!(manifest.total_uncompressed_bytes, len + registry.len());
+    let mut zip = ZipArchive::new(BufReader::new(File::open(&archive).unwrap())).unwrap();
+    manifest.verify_archive(&mut zip).unwrap();
+}
