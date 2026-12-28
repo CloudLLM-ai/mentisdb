@@ -439,6 +439,18 @@ impl VectorSidecar {
     /// Integrity is checked on load. Skipping a second serialize+hash here keeps
     /// append-time writes from paying O(n) hashing twice.
     pub fn save_to_path(&self, path: &Path) -> io::Result<()> {
+        self.save_to_path_locked(path, &Mutex::new(()))
+    }
+
+    /// [`Self::save_to_path`] for a file that a background compaction may be
+    /// rewriting: `io_lock` is the lock given to [`spawn_sidecar_compaction`],
+    /// held only while the files are swapped.
+    ///
+    /// Without it, a compaction that has just checked that the snapshot is
+    /// unchanged would put the old one back over this one, and the WAL records
+    /// that follow this one would chain from a digest that is gone.
+    #[doc(hidden)]
+    pub fn save_to_path_locked(&self, path: &Path, io_lock: &Mutex<()>) -> io::Result<()> {
         if let Some(parent) = path.parent() {
             crate::private_fs::create_dir_all(parent)?;
         }
@@ -449,6 +461,7 @@ impl VectorSidecar {
             io::Error::other(format!("Failed to serialize vector sidecar: {error}"))
         })?;
         writer.flush()?;
+        let _swap = io_lock.lock().unwrap_or_else(|error| error.into_inner());
         remove_sidecar_wal(path)?;
         replace_sidecar_file(&temp_path, path)
     }
@@ -951,6 +964,9 @@ pub enum SidecarCompactionStage {
     /// snapshot, which sits in its temporary file. No lock is held. A WAL
     /// record appended now lands in the retained tail.
     SnapshotWritten,
+    /// Nothing else changed the files, so they are about to be swapped. The
+    /// I/O lock is held from here on.
+    Checked,
     /// The new snapshot replaced the old one; the old, longer WAL is still in
     /// place.
     SnapshotSwapped,
@@ -1112,6 +1128,7 @@ pub fn compact_sidecar_snapshot_with_hook(
             let _ = fs::remove_file(&temp_path);
             return Ok(None);
         }
+        hook(SidecarCompactionStage::Checked)?;
         replace_sidecar_file(&temp_path, snapshot_path)?;
         hook(SidecarCompactionStage::SnapshotSwapped)?;
         let tail = &current[folded_bytes.len()..];

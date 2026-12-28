@@ -194,6 +194,7 @@ fn test_crash_between_the_snapshot_and_wal_swaps_recovers() {
                 hook_fixture.take().unwrap().append(2);
                 Ok(())
             }
+            SidecarCompactionStage::Checked => Ok(()),
             SidecarCompactionStage::SnapshotSwapped => Err(io::Error::other("crash")),
         })
         .unwrap_err();
@@ -306,6 +307,44 @@ fn test_compaction_yields_when_the_snapshot_is_replaced_underneath() {
             .ends_with(".compact.tmp")),
         "no temporary file is left behind"
     );
+}
+
+/// Regression: a rebuild that finished after a compaction had checked the files
+/// and before it swapped them had its snapshot replaced by the old one, which
+/// the rebuild's WAL does not follow ("vector sidecar WAL digest chain
+/// mismatch"). The rebuild now waits for the swap.
+#[test]
+fn test_a_rebuilt_snapshot_is_not_replaced_by_a_compaction() {
+    let mut fixture = Fixture::new();
+    fixture.append(3);
+    let path = fixture.path.clone();
+    let lock = Arc::new(Mutex::new(()));
+    let head = Some("hash-3".to_string());
+    let entries = (0..4).map(entry).collect();
+    let rebuilt = VectorSidecar::build("demo", metadata(), 4, head, Utc::now(), entries).unwrap();
+    let mut saving = None;
+    compact_sidecar_snapshot_with_hook(&path, &lock, &mut |stage| {
+        if stage == SidecarCompactionStage::Checked {
+            let (rebuilt, path, lock) = (rebuilt.clone(), path.clone(), Arc::clone(&lock));
+            let (saved, finished) = std::sync::mpsc::channel();
+            saving = Some(std::thread::spawn(move || {
+                rebuilt.save_to_path_locked(&path, &lock).unwrap();
+                saved.send(()).ok();
+            }));
+            // Time to finish for a save that does not wait.
+            finished
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .ok();
+        }
+        Ok(())
+    })
+    .unwrap();
+    saving.unwrap().join().unwrap();
+
+    fixture.live = rebuilt;
+    fixture.next = 4;
+    fixture.append(1);
+    fixture.assert_loads_with(5);
 }
 
 /// With no snapshot there is nothing to compact.

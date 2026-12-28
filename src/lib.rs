@@ -5799,8 +5799,8 @@ fn build_sidecar_in_background<F>(
     chain_key: String,
     path: &Path,
     rows: Vec<SidecarRebuildRow>,
-    thought_count: usize,
     head_hash: Option<String>,
+    io_lock: &std::sync::Mutex<()>,
 ) -> SidecarRebuildOutcome
 where
     F: FnOnce() -> io::Result<Arc<dyn ManagedEmbeddingProvider>>,
@@ -5832,12 +5832,12 @@ where
     let sidecar = crate::search::VectorSidecar::build(
         chain_key,
         metadata.clone(),
-        thought_count,
+        rows.len(),
         head_hash,
         Utc::now(),
         entries,
     )?;
-    sidecar.save_to_path(path)?;
+    sidecar.save_to_path_locked(path, io_lock)?;
     Ok((provider, sidecar))
 }
 
@@ -10734,7 +10734,9 @@ impl MentisDb {
             entries,
         )
         .map_err(VectorSearchError::Io)?;
-        sidecar.save_to_path(&path).map_err(VectorSearchError::Io)?;
+        sidecar
+            .save_to_path_locked(&path, &self.derived_flush_lock)
+            .map_err(VectorSearchError::Io)?;
         Ok(sidecar)
     }
 
@@ -10863,11 +10865,11 @@ impl MentisDb {
                 thought_hash: thought.hash.clone(),
             })
             .collect();
-        let thought_count = self.thoughts.len();
         let head_hash = self.head_hash().map(ToOwned::to_owned);
         let slot: Arc<Mutex<Option<SidecarRebuildOutcome>>> = Arc::new(Mutex::new(None));
         let job_slot = Arc::clone(&slot);
         let job_metadata = metadata.clone();
+        let io_lock = Arc::clone(&self.derived_flush_lock);
         let job: SidecarRebuildJob = Box::new(move || {
             let _guard = guard;
             let outcome = build_sidecar_in_background(
@@ -10876,8 +10878,8 @@ impl MentisDb {
                 chain_key,
                 &path,
                 rows,
-                thought_count,
                 head_hash,
+                &io_lock,
             );
             *job_slot.lock().unwrap_or_else(|error| error.into_inner()) = Some(outcome);
         });

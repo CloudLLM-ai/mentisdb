@@ -26,6 +26,10 @@ UNRELEASED
     until a restart (`tests/tui_tables_tests.rs`). The chains are listed from the registry while
     the first read runs. New: `tui::TableReader`, `tui::Tables`,
     `tui::draw`, `TuiState::handle_key` and `TuiState::set_tables`.
+  - fix(search): a vector index rebuilt in the background is no longer replaced by the old one when
+    a compaction of it ends at the same moment. The index then failed to load ("vector sidecar WAL
+    digest chain mismatch") and had to be rebuilt; no memory was lost
+    (`tests/sidecar_background_compaction_tests.rs`).
   - fix: every live chain is set up the same way, whoever opens it. A chain the web dashboard
     opened, reloaded or created delivered no webhooks and skipped deduplication, and so did a
     branch made from the dashboard, REST or MCP, which also took neither the auto flush setting
