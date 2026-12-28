@@ -4,7 +4,7 @@ use super::chains::draw_chains;
 use super::header::panel;
 use super::lists::{LogFilter, Tab};
 use super::logger::without_stamp;
-use super::text::{fit, one_line, plain, wrap};
+use super::text::{fit, fit_end, one_line, plain, wrap};
 use super::{wall_time, FocusedPane, Hit, TuiState};
 use log::Level;
 use ratatui::{
@@ -60,6 +60,9 @@ pub(super) fn draw_panel(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     }
 }
 
+/// Columns the search takes over the tabs when there is less room beside them.
+const SEARCH_ROOM: u16 = 24;
+
 /// The tab titles and the search, on the panel's top border.
 fn draw_tabs(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     let right = area.right().saturating_sub(1);
@@ -81,7 +84,7 @@ fn draw_tabs(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         }
         let width = Line::raw(label.as_str()).width() as u16;
         if x.saturating_add(width) > right {
-            return;
+            break;
         }
         let style = match (state.tab_index == i, state.focused_pane) {
             (true, FocusedPane::Main) => accent(),
@@ -100,20 +103,32 @@ fn draw_tabs(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     }
 
     let searching = state.typing || !state.query.is_empty();
+    let mut room = right.saturating_sub(x + 1);
     let (notes, style) = if searching {
+        // What is typed must stay in sight: a long search shows its end, and
+        // one with little room beside the tabs covers some of them.
+        room = room.max((right.saturating_sub(area.x + 1) / 2).min(SEARCH_ROOM));
         let cursor = if state.typing { "▏" } else { "" };
+        let around = Line::raw(cursor).width() + " /  ".len();
+        let query = fit_end(
+            &plain(&state.query),
+            usize::from(room).saturating_sub(around),
+        );
         (
-            vec![format!(" / {}{cursor} ", plain(&state.query))],
+            vec![format!(" / {query}{cursor} ")],
             Style::new().fg(Color::Yellow),
         )
     } else {
         let notes = [" ? help  ←→ switch tab ", " ? help "];
         (notes.map(String::from).to_vec(), dim())
     };
-    let room = right.saturating_sub(x + 1);
     let columns = |note: &String| Line::raw(note.as_str()).width() as u16;
     if let Some(note) = notes.into_iter().find(|note| columns(note) <= room) {
         let width = columns(&note);
+        // A tab that is covered cannot be clicked.
+        state
+            .hits
+            .retain(|(hit, _)| hit.y != area.y || hit.right() <= right - width);
         put(
             frame,
             area,

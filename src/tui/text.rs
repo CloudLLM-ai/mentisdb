@@ -82,6 +82,25 @@ pub(super) fn fit(text: &str, width: usize) -> String {
     }
 }
 
+/// `text`, which holds no control characters, cut to `width` columns, starting
+/// with `…` when something was cut: the end of what is being typed.
+pub(super) fn fit_end(text: &str, width: usize) -> String {
+    if columns(text) <= width {
+        return text.to_string();
+    }
+    let kept = text
+        .char_indices()
+        .rev()
+        .map(|(start, _)| &text[start..])
+        .take_while(|end| columns(end) < width)
+        .last()
+        .unwrap_or("");
+    match width {
+        0 => String::new(),
+        _ => format!("…{kept}"),
+    }
+}
+
 /// `text`, which holds no control characters, broken into lines of at most
 /// `width` columns, at spaces where it can be. A width under two takes a wide
 /// character as two.
@@ -95,9 +114,12 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
             lines.push(std::mem::take(&mut line));
             used = 0;
         }
-        while columns(word) > width {
-            // A character wider than the line takes a line of its own.
+        loop {
+            // Only the start is measured: measuring all that is left for every
+            // line is slow for a long word.
             let cut = match head(word, width).len() {
+                cut if cut == word.len() => break,
+                // A character wider than the line takes a line of its own.
                 0 => first_character(word),
                 cut => cut,
             };
@@ -120,7 +142,7 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, fit, plain, wrap};
+    use super::{columns, fit, fit_end, plain, wrap};
 
     /// Cut text ends in a mark and stays within its columns, with a wide
     /// character at the cut left out whole.
@@ -133,6 +155,26 @@ mod tests {
         assert_eq!(fit("記憶装置", 5), "記憶…");
         assert_eq!(fit("a記憶", 3), "a…");
         assert_eq!(fit("記憶", 0), "");
+    }
+
+    /// Text cut at its start keeps its end within the columns.
+    #[test]
+    fn fit_end_keeps_the_end() {
+        assert_eq!(fit_end("memory", 6), "memory");
+        assert_eq!(fit_end("memory", 4), "…ory");
+        assert_eq!(fit_end("記憶装置", 5), "…装置");
+        assert_eq!(fit_end("記憶装置", 4), "…置");
+        assert_eq!(fit_end("記憶", 1), "…");
+        assert_eq!(fit_end("記憶", 0), "");
+    }
+
+    /// Breaking a long word takes time in proportion to its length.
+    #[test]
+    fn a_long_word_wraps_quickly() {
+        let word = "記".repeat(200_000);
+        let started = std::time::Instant::now();
+        assert_eq!(wrap(&word, 10).len(), 40_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     /// Wrapped lines stay within their columns and lose nothing.

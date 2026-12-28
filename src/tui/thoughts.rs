@@ -183,6 +183,9 @@ pub(super) fn draw_latest(
     thoughts: &Arc<[ThoughtInfo]>,
     area: Rect,
 ) {
+    if area.is_empty() {
+        return;
+    }
     let offset = state.utc_offset;
     let pane = &mut state.thought_pane;
     pane.lay_out(chain, thoughts, area, offset, Utc::now());

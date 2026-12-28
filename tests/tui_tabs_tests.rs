@@ -195,6 +195,20 @@ fn search_narrows_the_tab() {
     assert!(screen(&mut state).contains("Briar"));
 }
 
+/// What is typed into the search stays in sight at any width: a long search
+/// shows its end, over the tabs when there is no room beside them.
+#[test]
+fn the_end_of_a_long_search_is_shown() {
+    for width in [30, 50, 80, 200] {
+        let mut state = started();
+        press(&mut state, KeyCode::Char('/'));
+        type_in(&mut state, &"long ".repeat(12));
+        type_in(&mut state, "end");
+        let shown = rows(&mut state, width, 30).join("\n");
+        assert!(shown.contains("end▏"), "{width}: {shown}");
+    }
+}
+
 /// The log is newest first, follows new lines until it is moved, and then
 /// stays on its line.
 #[test]
