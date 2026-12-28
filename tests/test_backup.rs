@@ -8,17 +8,22 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use mentisdb::backup::{
-    create_backup, list_backup_contents, restore_backup, BackupManifest, BackupOptions,
-    RestoreOptions, BACKUP_EXTENSION, BACKUP_FILENAME_PREFIX, BACKUP_FORMAT_VERSION,
+    create_backup, create_backup_with_hook, list_backup_contents, restore_backup, BackupManifest,
+    BackupOptions, RestoreOptions, BACKUP_EXTENSION, BACKUP_FILENAME_PREFIX, BACKUP_FORMAT_VERSION,
     MANIFEST_FILENAME,
 };
+use mentisdb::search::{EmbeddingInput, EmbeddingMetadata, EmbeddingProvider, EmbeddingVector};
 use mentisdb::{
-    chain_storage_filename, load_registered_chains, MentisDb, StorageAdapterKind, ThoughtType,
+    chain_storage_filename, deregister_chain, load_registered_chains, MentisDb, StorageAdapterKind,
+    ThoughtType,
 };
 use tempfile::TempDir;
-use zip::ZipArchive;
+use zip::{ZipArchive, ZipWriter};
 
 // ── Test fixtures ────────────────────────────────────────────────────────────
 
@@ -1183,4 +1188,357 @@ fn test_backup_includes_vector_sidecar_files() {
         paths.contains(&"default-abc123.vectors.fastembed-v2.json"),
         "should contain second vector sidecar"
     );
+}
+
+// ── Backups of a data directory that is changing ─────────────────────────────
+
+/// A framed record prefix that promises more bytes than follow: what a reader
+/// sees while an append is in flight.
+fn partial_record() -> Vec<u8> {
+    let mut bytes = 500u64.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&[0u8; 20]);
+    bytes
+}
+
+fn append_bytes(path: &Path, bytes: &[u8]) {
+    OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
+}
+
+fn chain_path(dir: &Path, chain_key: &str) -> PathBuf {
+    dir.join(chain_storage_filename(
+        chain_key,
+        StorageAdapterKind::Binary,
+    ))
+}
+
+fn options(source: &Path, output: &Path) -> BackupOptions {
+    BackupOptions {
+        source_dir: source.to_path_buf(),
+        output_path: Some(output.to_path_buf()),
+        flush_before_backup: false,
+        include_tls: false,
+    }
+}
+
+fn archived_names(archive: &Path) -> Vec<String> {
+    list_backup_contents(archive.to_path_buf())
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.relative_path)
+        .collect()
+}
+
+/// A backup taken while another writer appends must restore.
+#[test]
+fn test_backup_taken_during_appends_restores() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "live", "writer", "first");
+    // Read after the chain, so the backup is still running while appends land.
+    fs::write(
+        source.join("zz-filler.vectors.model.json"),
+        vec![b' '; 16 * 1024 * 1024],
+    )
+    .unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let appended = Arc::new(AtomicUsize::new(0));
+    let writer = {
+        let (source, stop, appended) = (source.clone(), stop.clone(), appended.clone());
+        std::thread::spawn(move || {
+            let mut chain = MentisDb::open_with_key(&source, "live").unwrap();
+            while !stop.load(Ordering::Relaxed) {
+                chain
+                    .append("writer", ThoughtType::Finding, "while backing up")
+                    .unwrap();
+                appended.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    };
+    while appended.load(Ordering::Relaxed) == 0 {
+        std::thread::yield_now();
+    }
+    let archive = tmp.path().join("live.mentis");
+    let created = create_backup(&options(&source, &archive));
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    created.unwrap();
+
+    let target = tmp.path().join("restored");
+    restore_backup(archive, target.clone(), RestoreOptions { overwrite: false }).unwrap();
+    let restored = chain_contents(&target, "live");
+    assert!(!restored.is_empty());
+    assert_eq!(restored, chain_contents(&source, "live")[..restored.len()]);
+}
+
+/// A chain is archived up to its last complete record.
+#[test]
+fn test_backup_leaves_out_a_record_being_appended() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "torn", "writer", "complete");
+    let chain = chain_path(&source, "torn");
+    let complete_len = fs::metadata(&chain).unwrap().len();
+    append_bytes(&chain, &partial_record());
+
+    let archive = tmp.path().join("torn.mentis");
+    let manifest = create_backup(&options(&source, &archive)).unwrap();
+
+    let entry = manifest
+        .files
+        .iter()
+        .find(|entry| entry.relative_path.ends_with(".tcbin"))
+        .unwrap();
+    assert_eq!(entry.uncompressed_bytes, complete_len);
+    let target = tmp.path().join("restored");
+    restore_backup(archive, target.clone(), RestoreOptions { overwrite: false }).unwrap();
+    assert_eq!(chain_contents(&target, "torn"), ["complete"]);
+}
+
+/// A chain with corrupt framing is archived whole.
+#[test]
+fn test_backup_keeps_a_corrupt_chain_whole() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_empty_registry(&source);
+    let mut corrupt = u64::MAX.to_le_bytes().to_vec();
+    corrupt.extend_from_slice(b"kept as it is");
+    fs::write(source.join("broken.tcbin"), &corrupt).unwrap();
+
+    let manifest = create_backup(&options(&source, &tmp.path().join("c.mentis"))).unwrap();
+
+    let entry = manifest
+        .files
+        .iter()
+        .find(|entry| entry.relative_path == "broken.tcbin")
+        .unwrap();
+    assert_eq!(entry.uncompressed_bytes, corrupt.len() as u64);
+}
+
+/// The registry is read first, then the chains, then their sidecars.
+#[test]
+fn test_backup_reads_the_registry_then_chains_then_sidecars() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_realistic_source(&source);
+
+    let mut order = Vec::new();
+    create_backup_with_hook(
+        &options(&source, &tmp.path().join("o.mentis")),
+        &mut |path| order.push(path.to_string()),
+    )
+    .unwrap();
+
+    assert_eq!(
+        order[..3],
+        [
+            "mentisdb-registry.json",
+            "default-abc123.tcbin",
+            "work-xyz789.tcbin"
+        ]
+    );
+    assert!(order[3..].iter().all(|path| !path.ends_with(".tcbin")));
+}
+
+/// Scratch files of an atomic replace are not archived; a chain whose key says
+/// `tmp` is.
+#[test]
+fn test_backup_skips_scratch_files_but_not_chains_named_tmp() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "tmp", "writer", "kept");
+    let scratch = [
+        "x.agents.json.tmp-123-0",
+        "x.vectors.model.json.tmp",
+        "x.vectors.model.json.wal.compact.tmp",
+        "x.tcbin.rewrite.tmp",
+        "x.auto_edges.bin.tmp-123",
+    ];
+    for name in scratch {
+        fs::write(source.join(name), b"half").unwrap();
+    }
+
+    let archive = tmp.path().join("s.mentis");
+    create_backup(&options(&source, &archive)).unwrap();
+
+    let names = archived_names(&archive);
+    for name in scratch {
+        assert!(!names.iter().any(|archived| archived == name), "{name}");
+    }
+    let chain = chain_storage_filename("tmp", StorageAdapterKind::Binary);
+    assert!(names.contains(&chain), "{names:?}");
+}
+
+/// A sidecar that vanishes mid-backup is left out; a chain that does fails the
+/// backup.
+#[test]
+fn test_backup_handles_files_that_vanish() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_realistic_source(&source);
+
+    let archive = tmp.path().join("sidecar.mentis");
+    let sidecar = "default-abc123.agents.json";
+    create_backup_with_hook(&options(&source, &archive), &mut |path| {
+        if path == sidecar {
+            fs::remove_file(source.join(path)).unwrap();
+        }
+    })
+    .unwrap();
+    assert!(!archived_names(&archive).iter().any(|name| name == sidecar));
+    let target = tmp.path().join("restored");
+    restore_backup(archive, target, RestoreOptions { overwrite: false }).unwrap();
+
+    let error = create_backup_with_hook(
+        &options(&source, &tmp.path().join("chain.mentis")),
+        &mut |path| {
+            if path == "work-xyz789.tcbin" {
+                fs::remove_file(source.join(path)).unwrap();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("run the backup again"),
+        "{error}"
+    );
+}
+
+/// A chain deleted after the registry was read must not be listed without its
+/// file. A registry entry that never had a file does not fail a backup.
+#[test]
+fn test_backup_fails_when_a_chain_is_deleted_under_it() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "keep", "writer", "one");
+    append_real_thought(&source, "gone", "writer", "two");
+
+    let error = create_backup_with_hook(
+        &options(&source, &tmp.path().join("deleted.mentis")),
+        &mut |path| {
+            if path == "mentisdb-registry.json" {
+                return;
+            }
+            // The walk has listed the files; the registry copy is taken.
+            deregister_chain(&source, "gone").unwrap();
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("run the backup again"),
+        "{error}"
+    );
+
+    append_real_thought(&source, "ghost", "writer", "three");
+    fs::remove_file(chain_path(&source, "ghost")).unwrap();
+    create_backup(&options(&source, &tmp.path().join("ghost.mentis"))).unwrap();
+}
+
+/// The manifest is the last entry, and an archive with the manifest first still
+/// restores.
+#[test]
+fn test_manifest_position_does_not_matter_to_restore() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "order", "writer", "payload");
+    let archive = tmp.path().join("last.mentis");
+    create_backup(&options(&source, &archive)).unwrap();
+
+    let mut zip = ZipArchive::new(File::open(&archive).unwrap()).unwrap();
+    let last = zip.len() - 1;
+    assert_eq!(
+        zip.by_index(last).unwrap().name().unwrap(),
+        MANIFEST_FILENAME
+    );
+
+    let first = tmp.path().join("first.mentis");
+    let mut writer = ZipWriter::new(File::create(&first).unwrap());
+    for index in std::iter::once(last).chain(0..last) {
+        writer
+            .raw_copy_file(zip.by_index_raw(index).unwrap())
+            .unwrap();
+    }
+    writer.finish().unwrap();
+
+    let target = tmp.path().join("restored");
+    restore_backup(first, target.clone(), RestoreOptions { overwrite: false }).unwrap();
+    assert_eq!(chain_contents(&target, "order"), ["payload"]);
+}
+
+#[derive(Clone)]
+struct LengthProvider(EmbeddingMetadata);
+
+impl EmbeddingProvider for LengthProvider {
+    type Error = io::Error;
+
+    fn metadata(&self) -> &EmbeddingMetadata {
+        &self.0
+    }
+
+    fn embed_batch(&self, inputs: &[EmbeddingInput]) -> io::Result<Vec<EmbeddingVector>> {
+        Ok(inputs
+            .iter()
+            .map(|input| EmbeddingVector::new(vec![input.text.len() as f32, 1.0]))
+            .collect())
+    }
+}
+
+/// A vector WAL copied while a record was being appended does not stop the
+/// restored chain: the sidecar is rebuilt from the thoughts.
+#[test]
+fn test_restored_chain_recovers_from_a_cut_vector_wal() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    let provider = LengthProvider(EmbeddingMetadata::new("length", 2, "v1"));
+    let metadata = provider.0.clone();
+    {
+        let mut chain = MentisDb::open_with_key(&source, "vectors").unwrap();
+        chain.append("writer", ThoughtType::Finding, "one").unwrap();
+        chain.manage_vector_sidecar(provider.clone()).unwrap();
+        chain
+            .append("writer", ThoughtType::Finding, "three")
+            .unwrap();
+        chain.flush().unwrap();
+    }
+    let wal = fs::read_dir(&source)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with(".wal"))
+        .expect("an append leaves a vector WAL");
+    let len = fs::metadata(&wal).unwrap().len();
+    File::options()
+        .write(true)
+        .open(&wal)
+        .unwrap()
+        .set_len(len - 3)
+        .unwrap();
+
+    let archive = tmp.path().join("v.mentis");
+    create_backup(&options(&source, &archive)).unwrap();
+    let target = tmp.path().join("restored");
+    restore_backup(archive, target.clone(), RestoreOptions { overwrite: false }).unwrap();
+
+    let mut chain = MentisDb::open_with_key(&target, "vectors").unwrap();
+    chain.manage_vector_sidecar(provider).unwrap();
+    chain
+        .append("writer", ThoughtType::Finding, "fifteen letters")
+        .unwrap();
+    chain.flush().unwrap();
+    let sidecar = chain.load_vector_sidecar(&metadata).unwrap().unwrap();
+    assert_eq!(sidecar.entries.len(), 3);
 }
