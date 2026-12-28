@@ -212,20 +212,25 @@ async fn public_branch_search_keeps_the_old_policy_and_changes_nothing() {
     );
     assert_eq!(a["results"][0]["thought"]["content"], OLD_POLICY, "{a}");
     assert_unhinted("branch ranked", &a);
-    // (the branch's own genesis text names a different parent id in each world,
-    // so only the policy hit is compared score for score)
-    let policy_only = |v: &Value| {
-        digest(v)
-            .into_iter()
-            .filter(|(c, _, _)| !c.starts_with("Branch from"))
-            .collect::<Vec<_>>()
-    };
+    // The branch's genesis text names the parent thought's random id: its score
+    // differs per world, and so does whether it matches at all. It is left out
+    // of both the scores and the totals.
+    let (genesis, policy): (Vec<_>, Vec<_>) = digest(&a)
+        .into_iter()
+        .partition(|(c, _, _)| c.starts_with("Branch from"));
+    let (other_genesis, other_policy): (Vec<_>, Vec<_>) = digest(&b)
+        .into_iter()
+        .partition(|(c, _, _)| c.starts_with("Branch from"));
     assert_eq!(
-        policy_only(&a),
-        policy_only(&b),
+        policy, other_policy,
         "scores must not depend on the private replacement"
     );
-    assert_eq!(a["total"], b["total"]);
+    // The total also shows a private hit that is counted but not returned.
+    assert_eq!(
+        a["total"].as_u64().unwrap() - genesis.len() as u64,
+        b["total"].as_u64().unwrap() - other_genesis.len() as u64,
+        "{a} {b}"
+    );
     // The authorized reader is redirected to the replacement.
     let r = post(&router(&with), "/v1/ranked-search", body, true).await;
     assert_eq!(r["results"][0]["thought"]["content"], NEW_POLICY, "{r}");
