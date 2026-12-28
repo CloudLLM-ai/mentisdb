@@ -40,7 +40,9 @@ UNRELEASED
     110 columns, the data folder, and one line of key hints. The main panel has the tabs Chains,
     Agents, Skills and Logs. Chains lists the chains with the agents and the latest public thoughts
     of the selected one, and nothing but the public count of a private chain; a chain that was not
-    read is read on Enter. `/` searches the tab on screen, `s`, `S` or a click on a heading sorts
+    read is read on Enter. The newest hundred thoughts of a chain can be
+    scrolled: Enter, Tab or a click moves into them, the arrows, PgUp, PgDn, Home, End and the
+    wheel scroll, and Esc goes back; the line at the top stays put as thoughts arrive. `/` searches the tab on screen, `s`, `S` or a click on a heading sorts
     the agents and the skills, and `l` shows the log's warnings or errors alone. Times are local; a
     log line shows its time without a date, its own included. The settings are a table that `e`
     puts in the place of the boxes. Exposure, certificate, migration and first-run warnings stay at
@@ -55,7 +57,7 @@ UNRELEASED
     `dashboard_url`, `endpoints`, `data_dir`, `default_chain`, `env`, `warnings`, `show_env`,
     `endpoint_index`, `set_env`, `warn`, `click` and `wheel`, and the types `tui::Endpoint` and
     `tui::EnvVar`. `tui::FocusedPane` has `Prompt`, `Endpoints`, `Data` and `Env` in place of
-    `TopLeft`, `TopRight` and `Prime`, and `Main` in place of `Tables` and `Logs`. `tui::TuiState`
+    `TopLeft`, `TopRight` and `Prime`, has `Thoughts`, and `Main` in place of `Tables` and `Logs`. `tui::TuiState`
     also has no `log_scroll`, `log_auto_scroll`, `scroll_logs_up`, `scroll_logs_down`,
     `chain_count` or `select_*` methods; `handle_key` moves through every list.
     `tui::ChainInfo::total_storage`, a `String`, is `storage_bytes`, a `u64`; it has `latest` and

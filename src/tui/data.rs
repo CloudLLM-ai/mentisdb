@@ -25,8 +25,8 @@ const REFRESH_EVERY: Duration = Duration::from_secs(2);
 const WAIT_STEP: Duration = Duration::from_millis(100);
 
 /// The thoughts kept of each chain, and the characters kept of each.
-const LATEST_KEPT: usize = 20;
-const TEXT_KEPT: usize = 600;
+const LATEST_KEPT: usize = 100;
+const TEXT_KEPT: usize = 4000;
 
 /// The rows of the three tables.
 #[derive(Clone, Default)]
@@ -448,7 +448,15 @@ fn kept(thought: &Thought) -> ThoughtInfo {
         at: thought.timestamp,
         agent: thought.agent_id.clone(),
         kind: thought.thought_type.to_string(),
-        text: thought.content.chars().take(TEXT_KEPT).collect(),
+        text: kept_text(&thought.content),
+    }
+}
+
+/// The start of `content`, ending in `…` when some was left out.
+fn kept_text(content: &str) -> String {
+    match content.char_indices().nth(TEXT_KEPT) {
+        Some((end, _)) => format!("{}…", &content[..end]),
+        None => content.to_string(),
     }
 }
 

@@ -179,7 +179,8 @@ pub(super) fn draw_env(frame: &mut Frame, state: &mut TuiState, area: Rect) {
 /// The keys that do something here. A hint that does not fit is left out whole.
 pub(super) fn draw_hints(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     let mut hints: Vec<(&str, &str, Option<KeyCode>)> = Vec::new();
-    if !state.warnings.is_empty() {
+    // While the thoughts are scrolled, Esc leaves them first.
+    if !state.warnings.is_empty() && state.focused_pane != FocusedPane::Thoughts {
         hints.push(("Esc", "hide warnings", Some(KeyCode::Esc)));
     }
     match state.focused_pane {
@@ -197,6 +198,8 @@ pub(super) fn draw_hints(frame: &mut Frame, state: &mut TuiState, area: Rect) {
                     hints.push(("↑↓", "chain", None));
                     if state.selected_chain().is_some_and(|chain| chain.unread) {
                         hints.push(("Enter", "read", Some(KeyCode::Enter)));
+                    } else if state.thought_pane.scrolls() {
+                        hints.push(("Enter", "scroll thoughts", Some(KeyCode::Enter)));
                     }
                 }
             }
@@ -206,6 +209,9 @@ pub(super) fn draw_hints(frame: &mut Frame, state: &mut TuiState, area: Rect) {
             ]);
         }
         FocusedPane::Endpoints | FocusedPane::Env => hints.push(("↑↓", "select", None)),
+        FocusedPane::Thoughts => {
+            hints.extend([("↑↓", "scroll", None), ("Esc", "back", Some(KeyCode::Esc))])
+        }
         FocusedPane::Prompt | FocusedPane::Data => {}
     }
     let env = if state.show_env { "hide env" } else { "env" };

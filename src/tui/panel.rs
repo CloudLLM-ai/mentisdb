@@ -43,7 +43,10 @@ pub(super) fn put(frame: &mut Frame, area: Rect, x: u16, y: u16, width: u16, lin
 }
 
 pub(super) fn draw_panel(frame: &mut Frame, state: &mut TuiState, area: Rect) {
-    let block = panel(state.focused_pane == FocusedPane::Main);
+    let block = panel(matches!(
+        state.focused_pane,
+        FocusedPane::Main | FocusedPane::Thoughts
+    ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     state.main_area = area;
