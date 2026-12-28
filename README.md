@@ -258,7 +258,8 @@ The view shows, from the top:
 
 A click picks a tab or a row, sorts by a column heading, and copies the
 dashboard address, the prompt, an endpoint or the data folder. Dragging copies
-the text it covers.
+the text it covers. Warnings show as one line each at the top of the main
+panel, and whole on the **Logs** tab.
 
 The view has no PIN, so of a private chain it shows only the name and the public
 thought count. A chain that another process writes to the same data directory is

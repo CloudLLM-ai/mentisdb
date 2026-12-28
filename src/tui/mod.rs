@@ -178,7 +178,8 @@ pub struct TuiState {
     pub default_chain: String,
     /// The settings shown by `e`.
     pub env: Vec<EnvVar>,
-    /// Warnings shown at the top of the main panel until Esc hides them.
+    /// Warnings at the top of the main panel, one line each, whole on the log
+    /// tab. Esc hides them, as leaving the log does.
     pub warnings: Vec<String>,
     /// The environment table takes the place of the boxes.
     pub show_env: bool,
