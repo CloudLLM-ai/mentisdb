@@ -312,14 +312,41 @@ fn wide_text_stays_in_its_column() {
     assert!(text.contains("記憶装…atlasactive"), "{row}");
 }
 
-/// A number leaves two columns before the next column.
+/// The column of the screen where `text` starts in `row`.
+fn column_of(row: &str, text: &str) -> usize {
+    row[..row.find(text).unwrap()].chars().count()
+}
+
+/// A number column is aligned as the others are: heading and values start in
+/// the same column, at any width and however it is sorted.
 #[test]
-fn a_number_does_not_touch_the_next_column() {
-    let mut state = started();
-    state.tab_index = 1;
-    let shown = rows(&mut state, 120, 40).join("\n");
-    assert!(shown.contains("MEMORIES ▼  DESCRIPTION"), "{shown}");
-    assert!(shown.contains("9  Ash does things"), "{shown}");
+fn a_number_starts_under_its_heading() {
+    for (width, height) in [(80, 24), (120, 40), (200, 50)] {
+        for (tab, heading, value) in [(1, "MEMORIES", "9"), (2, "VERSIONS", "7")] {
+            let mut state = started();
+            state.tab_index = tab;
+            state.agents = vec![agent("Ash", "atlas", "active", 9)];
+            state.skills = vec![skill("probe", 7)];
+            // As first sorted, and after sorting by this column, which adds the mark.
+            for sorted in [false, true] {
+                // `s` moves the sort on by a column until the mark is on this one.
+                while sorted && !screen(&mut state).contains(&format!("{heading} ▼")) {
+                    press(&mut state, KeyCode::Char('s'));
+                }
+                let shown = rows(&mut state, width, height);
+                let titles = shown
+                    .iter()
+                    .find(|row| row.contains("STATUS") && row.contains(heading))
+                    .unwrap();
+                let row = shown.iter().find(|row| row.starts_with("│› ")).unwrap();
+                assert_eq!(
+                    column_of(titles, heading),
+                    column_of(row, value),
+                    "{width} columns: {shown:#?}"
+                );
+            }
+        }
+    }
 }
 
 /// A log line shows the time it was logged, once.

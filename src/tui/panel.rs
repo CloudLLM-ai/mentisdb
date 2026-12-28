@@ -2,7 +2,7 @@
 
 use super::chains::draw_chains;
 use super::header::panel;
-use super::lists::{Column, LogFilter, Tab};
+use super::lists::{LogFilter, Tab};
 use super::logger::without_stamp;
 use super::text::{fit, one_line, plain, wrap};
 use super::{wall_time, FocusedPane, Hit, TuiState};
@@ -261,16 +261,6 @@ fn column_widths(state: &TuiState, tab: Tab, rows: &[usize], room: u16) -> Vec<u
     widths
 }
 
-/// Columns left empty after a cell. A number ends against the next column, so
-/// it takes two.
-fn gap(column: &Column) -> u16 {
-    if column.numeric {
-        2
-    } else {
-        1
-    }
-}
-
 fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
     if area.height == 0 {
         return;
@@ -290,15 +280,6 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
             place
         })
         .collect();
-    let aligned = |text: String, numeric: bool, style: Style| {
-        let line = Line::styled(text, style);
-        if numeric {
-            line.right_aligned()
-        } else {
-            line
-        }
-    };
-
     let sort = state.sort_of(tab);
     for (i, (column, &(x, width))) in columns.iter().zip(&places).enumerate() {
         let arrow = match sort {
@@ -307,15 +288,9 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
             _ => "",
         };
         let title = format!("{}{arrow}", column.title);
-        let cell = width.saturating_sub(gap(column));
-        put(
-            frame,
-            area,
-            x,
-            area.y,
-            cell,
-            aligned(title, column.numeric, accent()),
-        );
+        // One column is left empty after a cell.
+        let cell = width.saturating_sub(1);
+        put(frame, area, x, area.y, cell, Line::styled(title, accent()));
         if sort.is_some() {
             let hit = Rect {
                 x,
@@ -352,16 +327,9 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
             if chosen {
                 style = style.add_modifier(Modifier::BOLD);
             }
-            let cell = width.saturating_sub(gap(column));
+            let cell = width.saturating_sub(1);
             let text = fit(&one_line(&value), usize::from(cell));
-            put(
-                frame,
-                body,
-                x,
-                y,
-                cell,
-                aligned(text, column.numeric, style),
-            );
+            put(frame, body, x, y, cell, Line::styled(text, style));
         }
     }
     draw_scrollbar(frame, body, rows.len(), first);
