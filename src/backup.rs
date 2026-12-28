@@ -533,7 +533,8 @@ fn changed_during_backup(what: &str) -> io::Error {
 /// # Errors
 ///
 /// Returns an error if the output file cannot be created, if a file cannot be
-/// read, or if a chain is deleted or merged while the backup runs.
+/// read, or if a chain is deleted or merged while the backup runs. The output
+/// path is replaced only by a complete archive.
 ///
 /// # Example
 ///
@@ -567,14 +568,42 @@ pub fn create_backup_with_hook(
         .output_path
         .clone()
         .unwrap_or_else(|| PathBuf::from(generate_backup_filename()));
+    // Built beside its destination and renamed into place, so a backup that
+    // fails leaves an older archive as it was. The scratch name keeps it out of
+    // a backup of the directory that holds it.
+    let mut temp_name = output_path.as_os_str().to_owned();
+    temp_name.push(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
+    let temp_path = PathBuf::from(temp_name);
+
+    let written =
+        write_archive(options, &output_path, &temp_path, before_file).and_then(|manifest| {
+            fs::rename(&temp_path, &output_path)?;
+            Ok(manifest)
+        });
+    if written.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    written
+}
+
+/// Write the archive of `options.source_dir` to the new file `temp_path`.
+/// `output_path` is where it is going, which the archive must not include.
+fn write_archive(
+    options: &BackupOptions,
+    output_path: &Path,
+    temp_path: &Path,
+    before_file: &mut dyn FnMut(&str),
+) -> io::Result<BackupManifest> {
     let source = &options.source_dir;
-    let sources = backup_sources(source, &output_path, options.include_tls);
+    let sources = backup_sources(source, output_path, options.include_tls);
 
     // The archive holds plaintext private segments and, with `include_tls`, the
-    // TLS private key: owner-only, whether the path is new or replaces an
-    // older archive.
-    let file = crate::private_fs::create(&output_path)?;
-    crate::private_fs::restrict(&output_path)?;
+    // TLS private key: owner-only.
+    let file = crate::private_fs::options()
+        .write(true)
+        .create_new(true)
+        .open(temp_path)?;
+    crate::private_fs::restrict(temp_path)?;
     let mut zip = ZipWriter::new(BufWriter::with_capacity(1024 * 1024, file));
     let zip_opts: SimpleFileOptions = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
@@ -630,10 +659,12 @@ pub fn create_backup_with_hook(
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     zip.write_all(manifest_json.as_bytes())?;
 
-    let mut writer = zip.finish()?;
-    writer.flush()?;
-    drop(writer);
-    // EOCD is now written and flushed to disk
+    let writer = zip.finish()?;
+    // On disk before it takes the place of an older archive.
+    writer
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?
+        .sync_all()?;
 
     Ok(manifest)
 }

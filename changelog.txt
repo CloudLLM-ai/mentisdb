@@ -13,6 +13,9 @@ UNRELEASED
     computed before the files were copied, so an append in between made restore refuse the
     archive. Each file is now read once, a chain is cut after its last complete record, scratch
     files are left out, and a chain deleted during the backup fails it (`tests/test_backup.rs`).
+  - fix(backup): a backup that fails keeps the archive it was replacing. The output file was
+    truncated before anything was read. The archive is now written beside it and renamed into
+    place (`tests/test_backup.rs`).
   - fix(tui): the Chains, Agents and Skills tables follow the running daemon. They were filled
     once at startup. The first read opens each registered chain, as before, but off the screen's
     lock and under the daemon's own lock for that chain, so it cannot rewrite an old chain's
