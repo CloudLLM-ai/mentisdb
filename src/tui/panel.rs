@@ -122,14 +122,23 @@ fn draw_tabs(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     }
 }
 
-/// The warnings at the top of the panel, taking at most half of it. Returns
-/// what is left below them.
+/// What a short warning ends in when it leaves something out.
+const MORE: &str = " · details in Logs";
+
+/// The warnings, one line each; the Logs tab shows them whole.
 fn draw_warnings(frame: &mut Frame, state: &TuiState, area: Rect) -> Rect {
     let width = usize::from(area.width.saturating_sub(2));
+    let whole = Tab::of(state.tab_index) == Some(Tab::Logs);
     let lines: Vec<Line> = state
         .warnings
         .iter()
-        .flat_map(|warning| wrap(&format!("! {}", one_line(warning)), width))
+        .flat_map(|warning| {
+            if whole {
+                wrap(&format!("! {}", one_line(warning)), width)
+            } else {
+                vec![short_warning(warning, width)]
+            }
+        })
         .map(|line| Line::styled(format!(" {line}"), accent()))
         .collect();
     let height = (lines.len() as u16).min(area.height / 2);
@@ -139,6 +148,28 @@ fn draw_warnings(frame: &mut Frame, state: &TuiState, area: Rect) -> Rect {
         height: area.height - height,
         ..area
     }
+}
+
+/// The first clause of `warning` on one line of `width` columns, the home
+/// folder written `~`.
+fn short_warning(warning: &str, width: usize) -> String {
+    let mut text = one_line(warning);
+    if let Some(home) = std::env::var("HOME").ok().filter(|home| home.len() > 1) {
+        text = text.replace(&format!("{home}/"), "~/");
+    }
+    let end = ["; ", ". ", ", so "]
+        .iter()
+        .filter_map(|mark| text.find(mark))
+        .min();
+    let clause = format!("! {}", &text[..end.unwrap_or(text.len())]);
+    let columns = |text: &str| Line::raw(text).width();
+    if end.is_none() && columns(&clause) <= width {
+        return clause;
+    }
+    format!(
+        "{}{MORE}",
+        fit(&clause, width.saturating_sub(columns(MORE)))
+    )
 }
 
 /// Scrolls so that the selection is among the `room` rows shown of `len`,

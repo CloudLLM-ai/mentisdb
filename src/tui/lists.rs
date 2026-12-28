@@ -315,10 +315,12 @@ impl TuiState {
         }
     }
 
-    /// Shows the tab at `index`. Opening the log marks the warnings as read.
+    /// Shows the tab at `index`. Leaving the log, which shows the warnings
+    /// whole, marks them as read.
     pub(super) fn open_tab(&mut self, index: usize) {
+        let was = Tab::of(self.tab_index);
         self.tab_index = index % self.tab_titles.len();
-        if Tab::of(self.tab_index) == Some(Tab::Logs) {
+        if was == Some(Tab::Logs) && Tab::of(self.tab_index) != was {
             self.warnings.clear();
         }
     }

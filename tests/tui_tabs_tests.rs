@@ -253,15 +253,39 @@ fn the_log_filters_by_level() {
     assert!(screen(&mut state).contains("quiet-note"));
 }
 
-/// Opening the log marks the warnings as read; they stay in it.
+/// The log tab shows the warnings; leaving it marks them as read, and they stay
+/// in the log.
 #[test]
 fn opening_the_log_reads_the_warnings() {
     let mut state = started();
     state.warn("look at this");
     assert!(screen(&mut state).contains("! look at this"));
     press(&mut state, KeyCode::Left);
+    let shown = screen(&mut state);
+    assert!(shown.contains("! look at this"), "{shown}");
+    assert!(shown.contains("WARN   look at this"), "{shown}");
+    press(&mut state, KeyCode::Right);
     assert!(state.warnings.is_empty());
-    assert!(screen(&mut state).contains("WARN   look at this"));
+    assert!(!screen(&mut state).contains("! look at this"));
+}
+
+/// A long warning is one line, cut at its first clause, on every tab but the
+/// log, which shows all of it.
+#[test]
+fn a_long_warning_is_short_until_the_log_is_open() {
+    let mut state = started();
+    state.warn(
+        "the certificate expires soon. Run `mentisdb cert --force` before then and \
+         trust the new certificate",
+    );
+    let shown = screen(&mut state);
+    assert!(
+        shown.contains("! the certificate expires soon · details in Logs"),
+        "{shown}"
+    );
+    assert!(!shown.contains("cert --force"), "{shown}");
+    press(&mut state, KeyCode::Left);
+    assert!(screen(&mut state).contains("cert --force"));
 }
 
 /// After a failed startup the log is shown under the message.
