@@ -262,3 +262,86 @@ async fn the_lock_entry_stays_while_someone_waits_and_goes_with_the_last() {
     assert_eq!(waiter.await.unwrap(), 2);
     assert!(locks.is_empty());
 }
+
+/// Deletes `key` as the dashboard and REST do, for a caller that already holds
+/// its open lock.
+fn delete_files(dir: &Path, key: &str) {
+    deregister_chain(dir, key).unwrap();
+}
+
+#[tokio::test]
+async fn a_first_open_does_not_bring_back_a_chain_deleted_meanwhile() {
+    let dir = TempDir::new().unwrap();
+    seed_chain(dir.path(), "source", &[("a", ThoughtType::Insight, "one")]);
+    let state = state(dir.path(), None);
+
+    let ((), status, body) = while_another_opens(
+        &state,
+        "source",
+        get("/dashboard/api/chains/source/thoughts"),
+        || delete_files(dir.path(), "source"),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(state.chains.is_empty());
+    let registry = load_registered_chains(dir.path()).unwrap();
+    assert!(!registry.chains.contains_key("source"));
+}
+
+#[tokio::test]
+async fn a_reload_does_not_bring_back_a_chain_deleted_meanwhile() {
+    let dir = TempDir::new().unwrap();
+    seed_chain(dir.path(), "source", &[("a", ThoughtType::Insight, "one")]);
+    let state = state(dir.path(), None);
+    let app = dashboard_router(state.clone());
+    let uri = "/dashboard/api/chains/source/thoughts";
+    assert_eq!(send(&app, get(uri)).await.0, StatusCode::OK);
+    seed_chain(dir.path(), "source", &[("a", ThoughtType::Insight, "two")]);
+
+    let ((), status, body) = while_another_opens(&state, "source", get(uri), || {
+        let (_, live) = state.chains.remove("source").unwrap();
+        live.try_write().unwrap().detach_persistence();
+        delete_files(dir.path(), "source");
+    })
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(state.chains.is_empty());
+}
+
+#[tokio::test]
+async fn deleting_and_merging_away_wait_for_an_opener_and_remove_its_handle() {
+    let delete = Request::builder()
+        .method("DELETE")
+        .uri("/dashboard/api/chains/source")
+        .header("x-mentisdb-dashboard", "1")
+        .body(Body::empty())
+        .unwrap();
+    let merge = post(
+        "/dashboard/api/chains/merge",
+        json!({"source_chain_key": "source", "target_chain_key": "target"}),
+    );
+    for request in [delete, merge] {
+        let dir = TempDir::new().unwrap();
+        for key in ["source", "target"] {
+            seed_chain(dir.path(), key, &[("a", ThoughtType::Insight, "one")]);
+        }
+        let state = state(dir.path(), None);
+        // Loaded already, so the only wait is the one for the removal.
+        for key in ["source", "target"] {
+            publish(&state, key, open_handle(dir.path(), key));
+        }
+
+        let (_, status, body) = while_another_opens(&state, "source", request, || {
+            publish(&state, "source", open_handle(dir.path(), "source"))
+        })
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(!state.chains.contains_key("source"));
+        assert!(state.open_locks.is_empty());
+        let registry = load_registered_chains(dir.path()).unwrap();
+        assert!(!registry.chains.contains_key("source"));
+    }
+}

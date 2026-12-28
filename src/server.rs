@@ -168,7 +168,7 @@
 use crate::audience::Audience;
 use crate::auth::{bearer_token_access_from_env, BearerTokenScope, BearerTokenStore};
 pub use crate::dashboard::ListenerTls;
-use crate::dashboard::{lock_chain_open, ChainSettings, OpenLocks};
+use crate::dashboard::{lock_chain_open, remove_chain, ChainSettings, OpenLocks};
 use crate::lineage::SuccessorNote;
 use crate::migration::{MigrationBlock, MigrationManager};
 use crate::server_conn::{CappedAcceptor, CappedListener, PeerConnections};
@@ -179,10 +179,10 @@ use crate::server_lens::{audience_for, scope_allows_chain, scope_allows_write};
 use crate::standing::MAX_STANDING_PER_TYPE_CAP;
 use crate::webhooks::{WebhookManager, WebhookRegistration};
 use crate::{
-    chain_storage_filename, deregister_chain, load_registered_chains, AgentPublicKey, AgentRecord,
-    AgentStatus, EntityTypeRecord, ManagedVectorProviderKind, MemoryScope, MentisDb,
-    RankedSearchBackend, RankedSearchGraph, RankedSearchQuery, RankedSearchScore, SkillFormat,
-    SkillQuery, SkillRegistry, SkillRegistryManifest, SkillStatus, SkillSummary, SkillUpload,
+    chain_storage_filename, load_registered_chains, AgentPublicKey, AgentRecord, AgentStatus,
+    EntityTypeRecord, ManagedVectorProviderKind, MemoryScope, MentisDb, RankedSearchBackend,
+    RankedSearchGraph, RankedSearchQuery, RankedSearchScore, SkillFormat, SkillQuery,
+    SkillRegistry, SkillRegistryManifest, SkillStatus, SkillSummary, SkillUpload,
     SkillVersionSummary, StorageAdapterKind, Thought, ThoughtInput, ThoughtQuery, ThoughtRelation,
     ThoughtRelationKind, ThoughtRole, ThoughtTimeWindow, ThoughtTraversalAnchor,
     ThoughtTraversalCursor, ThoughtTraversalDirection, ThoughtTraversalRequest, ThoughtType,
@@ -4489,7 +4489,8 @@ impl MentisDbService {
         if chain_key != self.config.default_chain_key && !self.chain_exists_on_disk(&chain_key) {
             return Err(not_found_error(format!("chain '{chain_key}' not found")));
         }
-        self.open_chain_single_flight(chain_key, storage_adapter)
+        let may_create = chain_key == self.config.default_chain_key;
+        self.open_chain_single_flight(chain_key, storage_adapter, may_create)
             .await
     }
 
@@ -4585,15 +4586,22 @@ impl MentisDbService {
     /// Replaying a chain is synchronous disk I/O, so it must neither run on an
     /// async worker nor happen while a `DashMap` shard lock is held. A per-key
     /// async mutex makes concurrent openers wait for the first one and then
-    /// pick up its result from the map.
+    /// pick up its result from the map. Without `may_create`, a chain that is
+    /// gone by the time the lock is held is `NotFound`.
     async fn open_chain_single_flight(
         &self,
         chain_key: String,
         storage_adapter: Option<StorageAdapterKind>,
+        may_create: bool,
     ) -> Result<Arc<RwLock<MentisDb>>, Box<dyn Error + Send + Sync>> {
         let _open = lock_chain_open(&self.open_locks, &chain_key).await;
         if let Some(existing) = self.chains.get(&chain_key) {
             return Ok(existing.clone());
+        }
+        // It may have been deleted while this caller waited; opening it now
+        // would bring it back empty.
+        if !may_create && !self.chain_exists_on_disk(&chain_key) {
+            return Err(not_found_error(format!("chain '{chain_key}' not found")));
         }
         let storage_kind = storage_adapter.unwrap_or(self.config.default_storage_adapter);
         let chain_dir = self.config.chain_dir.clone();
@@ -7653,13 +7661,14 @@ impl MentisDbService {
             }
         }
 
-        // All thoughts successfully appended — evict source from the cache and
-        // deregister it from disk.
-        if let Some((_, arc)) = self.chains.remove(source_key) {
-            let mut chain = arc.write().await;
-            chain.detach_persistence();
-        }
-        deregister_chain(&self.config.chain_dir, source_key)?;
+        // All thoughts successfully appended: the source goes.
+        remove_chain(
+            &self.chains,
+            &self.open_locks,
+            &self.config.chain_dir,
+            source_key,
+        )
+        .await?;
 
         self.log_interaction(InteractionLogEntry {
             access: "write",

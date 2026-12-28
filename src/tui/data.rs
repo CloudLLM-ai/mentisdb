@@ -234,6 +234,13 @@ impl TableReader {
             return self.read_held(key, &chain, Some(registration));
         }
         let adapter = registration.storage_adapter;
+        // Deleted while this read waited: opening it would bring it back. A
+        // chain without thoughts has no file yet, so the registry decides.
+        let registered = load_registered_chains(&self.chain_dir)
+            .is_ok_and(|registry| registry.chains.contains_key(key));
+        if !registered {
+            return self.fall_back(key, Some(registration));
+        }
         let opened = MentisDb::open_with_storage(adapter.for_chain_key(&self.chain_dir, key))
             .inspect_err(|error| log::warn!("chain '{key}' could not be read: {error}"));
         drop(guard);

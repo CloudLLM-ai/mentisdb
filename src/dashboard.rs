@@ -180,6 +180,24 @@ pub async fn lock_chain_open<'a>(locks: &'a OpenLocks, chain_key: &str) -> OpenG
     }
 }
 
+/// Delete a chain: evict its live handle, then its registry entry and files.
+///
+/// Holds the chain's open lock throughout, so that nobody opens the files
+/// again between the two and keeps a deleted chain alive.
+pub async fn remove_chain(
+    chains: &DashMap<String, Arc<RwLock<MentisDb>>>,
+    locks: &OpenLocks,
+    chain_dir: &std::path::Path,
+    chain_key: &str,
+) -> std::io::Result<()> {
+    let _open = lock_chain_open(locks, chain_key).await;
+    if let Some((_, arc)) = chains.remove(chain_key) {
+        // Surviving handles must not write the chain back when they drop.
+        arc.write().await.detach_persistence();
+    }
+    deregister_chain(chain_dir, chain_key)
+}
+
 // ── Exposure warnings ─────────────────────────────────────────────────────────
 
 /// Set by `start_servers` when an MCP or REST listener (plain or HTTPS) is
@@ -1484,6 +1502,19 @@ fn live_chain(state: &DashboardState, chain_key: &str) -> Option<Arc<RwLock<Ment
     state.chains.get(chain_key).map(|r| r.value().clone())
 }
 
+/// `NotFound` when the chain was deleted while the caller waited for its open
+/// lock: opening it then would bring it back empty.
+fn ensure_registered(
+    state: &DashboardState,
+    chain_key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let registry = load_registered_chains(&state.mentisdb_dir).map_err(internal_error)?;
+    if registry.chains.contains_key(chain_key) {
+        return Ok(());
+    }
+    Err(not_found(format!("chain '{chain_key}' not found")))
+}
+
 /// The live handle of a chain that was not found, creating the chain unless
 /// another caller has done so meanwhile.
 async fn create_chain(
@@ -1642,10 +1673,10 @@ async fn open_chain_unchecked(
             if let Some(storage) = registered_storage {
                 let _open = lock_chain_open(&state.open_locks, chain_key).await;
                 // Another request may have reloaded it while this one waited.
-                if let Some(current) = live_chain(state, chain_key) {
-                    if !Arc::ptr_eq(&current, &arc) {
-                        return Ok(current);
-                    }
+                match live_chain(state, chain_key) {
+                    Some(current) if !Arc::ptr_eq(&current, &arc) => return Ok(current),
+                    Some(_) => {}
+                    None => ensure_registered(state, chain_key)?,
                 }
                 if let Ok(mut refreshed) = MentisDb::open_with_storage(storage) {
                     if state.chain_settings.apply(&mut refreshed).is_ok() {
@@ -1672,6 +1703,7 @@ async fn open_chain_unchecked(
     if let Some(existing) = live_chain(state, chain_key) {
         return Ok(existing);
     }
+    ensure_registered(state, chain_key)?;
     let mut chain = MentisDb::open_with_storage(storage).map_err(|e| {
         log::error!(target: "mentisdb::dashboard", "failed to open chain '{chain_key}': {e}");
         not_found(format!("chain '{chain_key}' could not be opened"))
@@ -2524,15 +2556,14 @@ async fn api_delete_chain(
             Err(other) => return Err(other),
         }
     }
-    // Evict from in-memory cache first so no new writes can sneak in.
-    if let Some((_, arc)) = state.chains.remove(&chain_key) {
-        // Detach registry persistence before deleting files so any surviving
-        // Arc clones cannot resurrect the chain during Drop.
-        let mut chain = arc.write().await;
-        chain.detach_persistence();
-    }
-    // Deregister + delete storage file.
-    deregister_chain(&state.mentisdb_dir, &chain_key).map_err(internal_error)?;
+    remove_chain(
+        &state.chains,
+        &state.open_locks,
+        &state.mentisdb_dir,
+        &chain_key,
+    )
+    .await
+    .map_err(internal_error)?;
     Ok(Json(json!({ "deleted": true, "chain_key": chain_key })))
 }
 
@@ -3924,12 +3955,14 @@ async fn api_merge_chains(
     }
 
     // All thoughts successfully appended — now delete the source chain.
-    // Evict from the in-memory cache first so no new writes can sneak in.
-    if let Some((_, arc)) = state.chains.remove(source_key) {
-        let mut chain = arc.write().await;
-        chain.detach_persistence();
-    }
-    deregister_chain(&state.mentisdb_dir, source_key).map_err(internal_error)?;
+    remove_chain(
+        &state.chains,
+        &state.open_locks,
+        &state.mentisdb_dir,
+        source_key,
+    )
+    .await
+    .map_err(internal_error)?;
 
     Ok(Json(MergeChainsResponse {
         thoughts_copied,
