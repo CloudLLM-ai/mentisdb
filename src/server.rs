@@ -6097,7 +6097,10 @@ impl MentisDbService {
         Ok(response)
     }
 
-    async fn flush_all(&self) -> Result<(), Box<dyn Error + Send + Sync>> {
+    /// Flush every live chain. The error holds the sorted keys of the chains
+    /// whose flush failed; the causes are logged.
+    async fn flush_all(&self) -> Result<(), Vec<String>> {
+        let mut failed = Vec::new();
         let chains: Vec<_> = self
             .chains
             .iter()
@@ -6107,12 +6110,17 @@ impl MentisDbService {
             let guard = chain.read_owned().await;
             let flushed = tokio::task::spawn_blocking(move || guard.flush()).await;
             match flushed {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => continue,
                 Ok(Err(e)) => log::error!("flush failed for chain {key}: {e}"),
                 Err(e) => log::error!("flush task failed for chain {key}: {e}"),
             }
+            failed.push(key);
         }
-        Ok(())
+        if failed.is_empty() {
+            return Ok(());
+        }
+        failed.sort();
+        Err(failed)
     }
 
     async fn list_agents(
@@ -10424,12 +10432,17 @@ async fn rest_extract_memories_handler(
 async fn rest_flush_handler(
     State(service): State<Arc<MentisDbService>>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let result: Result<Value, Box<dyn Error + Send + Sync>> = async move {
-        service.flush_all().await?;
-        Ok(json!({ "status": "flushed" }))
+    match service.flush_all().await {
+        Ok(()) => Ok(Json(json!({ "status": "flushed" }))),
+        // The route is for global tokens only, so it may name chains.
+        Err(failed) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "error": format!("flush failed for chains: {}", failed.join(", ")),
+                "failed_chains": failed,
+            })),
+        )),
     }
-    .await;
-    service_call(result)
 }
 
 async fn rest_head_handler(

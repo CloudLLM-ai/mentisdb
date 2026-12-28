@@ -13929,10 +13929,16 @@ impl MentisDb {
     ///
     /// This ensures acknowledged thoughts and their derived vector artifacts
     /// are durable before backup or shutdown.
+    ///
+    /// # Errors
+    ///
+    /// The first failure among the thought storage and the derived writes. Each
+    /// is attempted even when another fails.
     pub fn flush(&self) -> io::Result<()> {
-        self.flush_pending_derived()?;
-        self.persist_dirty_implicit_edge_overlay()?;
-        self.storage.flush()
+        let derived = self.flush_pending_derived();
+        let overlay = self.persist_dirty_implicit_edge_overlay();
+        // The thoughts first in the result: a derived file is rebuilt from them.
+        self.storage.flush().and(derived).and(overlay)
     }
 
     /// Enable or disable immediate persistence on append.
