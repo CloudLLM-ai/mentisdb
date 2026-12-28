@@ -2157,6 +2157,10 @@ mentisdb backup --dir ~/.cloudllm/mentisdb -o /backups/mentisdb-2026-04-14.menti
 
 When a daemon is using the data directory, `backup` first calls `POST /v1/admin/flush` on the REST address that daemon records in `<data dir>/mentisdb.rest-url`, whatever its port, so that the backup holds recent thoughts even with `MENTISDB_AUTO_FLUSH=false`. The bearer token is sent only to that address. If the flush fails, the backup still runs and warns that recent thoughts may be missing; with `--flush` it fails instead and writes no archive. With no daemon, files are captured as-is.
 
+The recorded address is the daemon's own. When the daemon runs in a container, run `mentisdb backup` inside that container. A daemon started before an upgrade from a release that did not record the address, or a program that embeds the server, has none: restart the daemon, or flush it yourself with `mentisdb daemon flush --url <REST address>`.
+
+An existing archive at the output path is replaced only when the new one is complete. A backup that is killed can leave its unfinished archive beside it as `<output>.tmp-<id>`: it holds the same private data, so delete it.
+
 With `MENTISDB_BEARER_TOKEN_ACCESS=true`, `/v1/admin/flush` requires a **global** token.
 Set `MENTISDB_BEARER_TOKEN` to one and `backup` sends it as `Authorization: Bearer <token>`:
 
@@ -2242,6 +2246,8 @@ POST http://127.0.0.1:9472/v1/admin/flush
 ```
 
 Returns `{"status": "flushed"}` on success. Iterates all open chains and calls `flush()` on each adapter, blocking until all writes are durable (flush always fsyncs, regardless of `MENTISDB_FSYNC`). When bearer-token access is enabled this endpoint requires a global token.
+
+If a chain cannot be flushed the others still are, and the answer is `500` with the keys of the chains that failed: `{"error": "...", "failed_chains": ["alpha"]}`.
 
 ---
 

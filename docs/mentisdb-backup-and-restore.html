@@ -50,7 +50,7 @@
 
 <p>
   MentisDB 0.9.2 adds backup and restore commands to the <code>mentisdb</code> CLI.
-  You can now create compressed <code>.mbak</code> archives of your entire
+  You can now create compressed <code>.mentis</code> archives of your entire
   <code>MENTISDB_DIR</code> — all chains, agents, skills, and optionally TLS
   certificates — and restore them on any machine.
 </p>
@@ -60,8 +60,8 @@
 <h2 id="what-it-is">What It Is</h2>
 
 <p>
-  A backup is a single <code>.mbak</code> ZIP archive named
-  <code>mentisdb-YYYY-MM-DD-HH-MM-SS.mbak</code> containing:
+  A backup is a single <code>.mentis</code> ZIP archive named
+  <code>mentisdb-YYYY-MM-DD-HH-MM-SS.mentis</code> containing:
 </p>
 
 <ul>
@@ -86,11 +86,12 @@
 <h3 id="backup-consistency">Consistency Model on Backup</h3>
 
 <p>
-  When you run <code>mentisdb backup</code>, the CLI checks whether the daemon
-  is running at <code>http://127.0.0.1:9472</code>. If it is, it calls
-  <code>POST /v1/admin/flush</code> to durably flush all open chains before reading
-  any files. This ensures the backup captures a consistent on-disk state even if
-  the daemon has <code>AUTO_FLUSH=false</code>.
+  When you run <code>mentisdb backup</code>, the CLI checks whether a daemon is
+  using the data directory. If one is, it calls <code>POST /v1/admin/flush</code>
+  on the REST address that daemon records there, whatever its port, so that the
+  backup holds recent thoughts even if the daemon has <code>AUTO_FLUSH=false</code>.
+  If the flush fails, the backup still runs and warns that recent thoughts may be
+  missing.
 </p>
 
 <div class="highlight">
@@ -99,8 +100,9 @@
 </div>
 
 <p>
-  Use <code>--flush</code> to force a flush via the REST API regardless of
-  the automatic detection. Pass <code>--include-tls</code> to include TLS
+  Use <code>--flush</code> to require the flush: if a daemon is using the
+  directory and cannot be flushed, the command fails and writes no archive.
+  Pass <code>--include-tls</code> to include TLS
   certificates and keys (these are excluded by default since they are
   sensitive).
 </p>
@@ -134,31 +136,31 @@
 
 <h3>Create a backup</h3>
 
-<pre><code># Default: platform MENTISDB_DIR → ./mentisdb-YYYY-MM-DD-HH-MM-SS.mbak
+<pre><code># Default: platform MENTISDB_DIR → ./mentisdb-YYYY-MM-DD-HH-MM-SS.mentis
 mentisdb backup
 
 # Custom output path
-mentisdb backup --output /backups/mentisdb-2026-04-14.mbak
+mentisdb backup --output /backups/mentisdb-2026-04-14.mentis
 
 # Include TLS certificates
 mentisdb backup --include-tls
 
-# Explicit flush (automatic if daemon is running)
+# Fail if a running daemon cannot be flushed
 mentisdb backup --flush
 
 # Full example
-mentisdb backup --dir ~/.cloudllm/mentisdb --output /backups/mentisdb-2026-04-14.mbak --include-tls</code></pre>
+mentisdb backup --dir ~/.cloudllm/mentisdb --output /backups/mentisdb-2026-04-14.mentis --include-tls</code></pre>
 
 <h3>Restore a backup</h3>
 
 <pre><code># Idempotent restore (preserves existing files)
-mentisdb restore /backups/mentisdb-2026-04-14.mbak
+mentisdb restore /backups/mentisdb-2026-04-14.mentis
 
 # Idempotent restore to a specific directory
-mentisdb restore /backups/mentisdb-2026-04-14.mbak --dir ~/.cloudllm/mentisdb
+mentisdb restore /backups/mentisdb-2026-04-14.mentis --dir ~/.cloudllm/mentisdb
 
 # Force overwrite of all files
-mentisdb restore /backups/mentisdb-2026-04-14.mbak --overwrite</code></pre>
+mentisdb restore /backups/mentisdb-2026-04-14.mentis --overwrite</code></pre>
 
 <hr>
 
