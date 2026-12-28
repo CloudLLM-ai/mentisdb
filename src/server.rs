@@ -7306,8 +7306,8 @@ impl MentisDbService {
     /// chain's lock: a busy or unloaded chain is looked up in the registry, and
     /// counts as private when that cannot be read.
     fn is_private_chain(&self, chain_key: &str) -> bool {
-        // "<all>" and "<skills>" name no chain.
-        if chain_key.starts_with('<') {
+        // Entries about no single chain. A chain may have any other such name.
+        if matches!(chain_key, "<all>" | "<skills>" | "<builtin>") {
             return false;
         }
         let live = self
