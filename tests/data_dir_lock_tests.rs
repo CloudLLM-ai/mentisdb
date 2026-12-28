@@ -218,3 +218,24 @@ fn published_rest_url_is_the_current_holders() {
     std::fs::write(dir.join("mentisdb.rest-url"), "1\nhttp://127.0.0.1:1\n").unwrap();
     assert_eq!(DataDirLock::published_rest_url(&dir), None);
 }
+
+/// A backup asking whether the directory is held shares the lock for an
+/// instant. Another one asking then does not take it for a daemon, and a daemon
+/// starting then waits instead of being refused.
+#[test]
+fn a_probe_is_not_taken_for_a_holder() {
+    let dir = dir("probe");
+    let probe = std::fs::File::create(dir.join("mentisdb.lock")).unwrap();
+    probe.lock_shared().unwrap();
+    assert!(!DataDirLock::is_held(&dir).unwrap());
+
+    let ends = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        drop(probe);
+    });
+    let lock = DataDirLock::try_acquire(&dir).unwrap();
+    assert!(lock.is_some());
+    ends.join().unwrap();
+    assert!(DataDirLock::is_held(&dir).unwrap());
+    assert!(DataDirLock::try_acquire(&dir).unwrap().is_none());
+}

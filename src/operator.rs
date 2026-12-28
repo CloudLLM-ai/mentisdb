@@ -221,6 +221,7 @@ pub struct DataDirLock {
     data_dir: PathBuf,
 }
 
+/// The file whose lock says that a process uses the data directory.
 const LOCK_FILE: &str = "mentisdb.lock";
 /// Where the holder of the lock says it serves REST: its PID, then the URL.
 const REST_URL_FILE: &str = "mentisdb.rest-url";
@@ -238,32 +239,51 @@ impl DataDirLock {
         let mut file = crate::private_fs::options()
             .create(true)
             .truncate(false)
+            .read(true)
             .write(true)
             .open(data_dir.join(LOCK_FILE))?;
-        match file.try_lock() {
-            Ok(()) => {
-                // An address left by an earlier holder is not this one's.
-                let _ = std::fs::remove_file(data_dir.join(REST_URL_FILE));
-                // Name the holder for whoever is refused later. Best effort: the
-                // lock itself is the authority, the PID is only a courtesy.
-                use std::io::Write;
-                let _ = file.set_len(0);
-                let _ = write!(file, "{}", std::process::id());
-                Ok(Some(Self {
-                    _file: file,
-                    data_dir: data_dir.to_path_buf(),
-                }))
-            }
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(std::fs::TryLockError::Error(error)) => Err(error),
+        if !Self::lock_exclusively(&file)? {
+            return Ok(None);
         }
+        // An address left by an earlier holder is not this one's.
+        let _ = std::fs::remove_file(data_dir.join(REST_URL_FILE));
+        // Name the holder for whoever is refused later. Best effort: the
+        // lock itself is the authority, the PID is only a courtesy.
+        use std::io::Write;
+        let _ = file.set_len(0);
+        let _ = write!(file, "{}", std::process::id());
+        Ok(Some(Self {
+            _file: file,
+            data_dir: data_dir.to_path_buf(),
+        }))
+    }
+
+    /// Lock `file` for a holder: `false` when another holder has it.
+    ///
+    /// [`Self::is_held`] shares the lock for an instant, so a lock that can be
+    /// shared has no holder and is tried again.
+    fn lock_exclusively(file: &std::fs::File) -> io::Result<bool> {
+        for _ in 0..200 {
+            match file.try_lock() {
+                Ok(()) => return Ok(true),
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(std::fs::TryLockError::Error(error)) => return Err(error),
+            }
+            match file.try_lock_shared() {
+                Ok(()) => file.unlock()?,
+                Err(std::fs::TryLockError::WouldBlock) => return Ok(false),
+                Err(std::fs::TryLockError::Error(error)) => return Err(error),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        Ok(false)
     }
 
     /// Whether a process holds the lock on `data_dir`.
     ///
-    /// Unlike [`Self::try_acquire`] this creates and writes nothing. When the
-    /// lock is free it is taken for an instant, so a daemon starting at that
-    /// exact moment is refused.
+    /// Unlike [`Self::try_acquire`] this creates and writes nothing. A free lock
+    /// is shared for an instant: two callers do not take each other for a
+    /// holder, and a daemon starting at that moment waits.
     ///
     /// # Errors
     ///
@@ -287,7 +307,7 @@ impl DataDirLock {
             Err(error) => return Err(error),
         };
         // Dropping the file releases a lock this call took.
-        match file.try_lock() {
+        match file.try_lock_shared() {
             Ok(()) => Ok(false),
             Err(std::fs::TryLockError::WouldBlock) => Ok(true),
             Err(std::fs::TryLockError::Error(error)) => Err(error),
