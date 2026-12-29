@@ -249,8 +249,17 @@ tr.clickable:focus-visible { outline-offset: -3px; }
 .btn-sm { padding: 4px 11px; }
 .btn-glyph { width: var(--tap); padding: 0; font: 700 17px/1 var(--mono); }
 .row-actions { white-space: nowrap; }
-.row-actions .btn + .btn { margin-left: 6px; }
-@media (max-width: 1240px) { td.row-actions { white-space: normal; } td.row-actions .btn { margin: 3px 6px 3px 0; } td.row-actions .btn + .btn { margin-left: 0; } }
+.row-actions > * + * { margin-left: 6px; }
+/* Menus: a button and its actions, each with what it does. */
+.menu { display: inline-block; }
+.menu > summary { list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > summary::after { content: ""; border: 5px solid transparent; border-top-color: currentColor; margin: 5px 0 0 2px; }
+.menu[open] > summary { --face: var(--amber); --lit: #ffe9a8; --shade: #c48e00; color: var(--amber-ink); }
+.menu-list { position: fixed; z-index: 500; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; text-align: left; white-space: normal; background: var(--panel); border: 2px solid var(--silver); border-radius: 7px; box-shadow: var(--rim), var(--drop); }
+.menu-item { display: grid; gap: 1px; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.menu-item span { font-size: 0.9rem; color: var(--text-2); }
+.menu-item:hover, .menu-item:focus-visible { background: rgba(143, 176, 255, 0.2); }
 .text-btn { background: none; border: 0; cursor: pointer; font: inherit; color: var(--brand); text-decoration: underline; }
 .text-btn:hover { color: var(--amber); }
 
