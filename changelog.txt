@@ -59,6 +59,8 @@ UNRELEASED
     that already holds an empty thought still opens, verifies, merges, branches and restores.
     New `ThoughtInput::check_content` and `MentisDb::append_copied_thought`
     (`tests/empty_thought_tests.rs`).
+  - fix(pymentisdb): the LangChain memory skips a message that is only whitespace, as it does an
+    empty one. MentisDB refuses it, which would fail the conversation turn.
   - fix(server): a save without `agent_name` keeps the agent's name. An append or a retrospective
     over REST, MCP or the command line renamed the agent to the chain key, and a bootstrap renamed
     it to "MentisDB"; the name is part of what search reads. A new agent without a name is now

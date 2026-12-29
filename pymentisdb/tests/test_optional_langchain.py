@@ -176,6 +176,22 @@ class InstalledLangChainTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, msg=result.stderr)
 
+    def test_a_blank_message_is_not_saved(self) -> None:
+        """MentisDB refuses a thought without content, so a blank message is skipped."""
+        result = run_python(
+            "import sys",
+            """
+            from unittest.mock import MagicMock
+            from pymentisdb import MentisDbMemory
+            memory = MentisDbMemory(chain_key="c", agent_id="assistant")
+            memory._client = MagicMock()
+            memory.save_context({"input": " \\n"}, {"output": "hello", "note": ""})
+            calls = memory._client.append_thought.call_args_list
+            assert [c.kwargs["content"] for c in calls] == ["hello"], calls
+            """,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
