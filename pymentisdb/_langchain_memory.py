@@ -170,6 +170,8 @@ class MentisDbMemory(BaseMemory):
         - HumanMessage -> ThoughtType.SUMMARY with role Memory
         - AIMessage -> ThoughtType.SUMMARY with role Memory
 
+        A message without text, or with only whitespace, is skipped.
+
         Args:
             messages: List of messages to add to memory.
 
@@ -178,7 +180,7 @@ class MentisDbMemory(BaseMemory):
         """
         for msg in messages:
             content = msg.content
-            if not content or not isinstance(content, str):
+            if not isinstance(content, str) or not content.strip():
                 continue
 
             self.client.append_thought(
