@@ -1116,7 +1116,7 @@ REST and MCP errors map to HTTP statuses as follows:
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid input: malformed JSON, bad UUID, unknown thought type/role, invalid `chain_key`, an unknown `scope`, `graph.max_depth` above 32 or `graph.max_visited` above 4,096, a result window (`offset + limit`) above 10,000 or a standing-context `per_type_limit` above 100 |
+| `400` | Invalid input: malformed JSON, bad UUID, a new thought whose `content` is empty or only whitespace, unknown thought type/role, invalid `chain_key`, an unknown `scope`, `graph.max_depth` above 32 or `graph.max_visited` above 4,096, a result window (`offset + limit`) above 10,000 or a standing-context `per_type_limit` above 100 |
 | `401` | Missing/invalid bearer token, or a token whose scope does not cover the operation |
 | `403` | Permission denied: a change to a chain the bearer token may only read, missing or invalid signature on a signed skill upload, inactive agent, a write the chain's access policy refused, a `Host` outside the allowlist, or an operator-only route (`/v1/agents/keys`, `/v1/agents/keys/revoke`, `/v1/agents/disable`, `/v1/access/policy/set`) |
 | `404` | Unknown chain (see above) or another missing resource |
@@ -1183,6 +1183,8 @@ streams a body must not act on it before the end: the digest is only confirmed t
 }
 ```
 
+`content` must hold more than whitespace. A save without it is refused with `400`, and nothing is written.  
+`agent_id` is optional and defaults to the chain key. `agent_name` is optional: without it a known agent keeps its name, and a new one is called by its `agent_id`. A name that is sent becomes the agent's display name.  
 `chain_key`, `role`, `scope`, `tags`, `concepts`, `entity_type`, `source_episode`, `importance`, `confidence`, `refs`, and `relations` are optional.  
 `relations[].kind` accepts: `References`, `Summarizes`, `Corrects`, `Invalidates`, `CausedBy`, `Supports`, `Contradicts`, `DerivedFrom`, `ContinuesFrom`, `BranchesFrom`, `RelatedTo`, `Supersedes`.  
 `relations[].chain_key` is optional — omit for intra-chain edges, set for cross-chain references.  

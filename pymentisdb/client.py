@@ -162,10 +162,12 @@ class MentisDbClient:
 
         Args:
             thought_type: Semantic category of the thought.
-            content: Primary human-readable content of the thought.
+            content: Primary human-readable content of the thought. Must hold more
+                than whitespace.
             chain_key: Optional chain identifier. Uses default if not provided.
             agent_id: Optional agent identifier.
-            agent_name: Optional human-readable agent name.
+            agent_name: Optional human-readable agent name. Without it a known agent
+                keeps its name, and a new one is called by its id.
             agent_owner: Optional owner or grouping label.
             role: Operational role. Defaults to Memory.
             importance: Importance score (0.0-1.0). Defaults to 0.5.
@@ -180,6 +182,10 @@ class MentisDbClient:
 
         Returns:
             The committed Thought record.
+
+        Raises:
+            requests.HTTPError: If the server refuses the thought, for example
+                because its content is empty.
         """
         input_data = ThoughtInput(
             thought_type=thought_type,
