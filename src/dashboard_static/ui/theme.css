@@ -203,8 +203,27 @@ tr.clickable > td:first-child { position: relative; padding-left: 30px; }
 thead:has(+ tbody > tr.clickable) th:first-child { padding-left: 30px; }
 tr.clickable:hover, tr.clickable:focus-visible { background: rgba(143, 176, 255, 0.16); }
 tr.clickable:focus-visible { outline-offset: -3px; }
+td.when, td.size { color: var(--text-3); }
+td.size { white-space: nowrap; }
+td.when { min-width: 96px; font-size: 0.88rem; }
+td.name { overflow-wrap: anywhere; }
+/* The start of a thought: two lines, however long it is. */
+td.text { width: 50%; min-width: 180px; color: var(--text-2); }
+.excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* On a narrow window each row is a card: every value on a line of its own, after its column's name. */
+@media (max-width: 820px) {
+  .stack, .stack tbody, .stack tr, .stack td { display: block; }
+  .stack thead { display: none; }
+  .stack tbody { display: grid; gap: 12px; }
+  .stack tr { padding: 12px; background: var(--well); border: 2px solid var(--edge-mid); border-radius: 4px; }
+  .stack td, .stack tr:last-child > td { width: auto; min-width: 0; padding: 4px 0; border: 0; }
+  .stack tr.clickable > td:first-child { padding-left: 30px; }
+  .stack td[data-label] { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; text-align: right; overflow-wrap: anywhere; }
+  .stack td[data-label]::before { content: attr(data-label); flex: none; font-family: var(--px-sm); font-size: 0.88rem; color: var(--blue); }
+  .stack td.row-actions { padding-top: 10px; text-align: left; }
+}
 /* Save files: a memory card in front of each chain. */
-.save-file { white-space: nowrap; display: inline-flex; align-items: center; gap: 10px; font-weight: 700; }
+.save-file { overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 10px; font-weight: 700; }
 .save-file::before { content: ""; flex: none; width: 12px; height: 16px; background: linear-gradient(var(--amber) 0 0) 2px 11px / 8px 3px no-repeat, var(--brand); clip-path: polygon(0 0, 66% 0, 100% 25%, 100% 100%, 0 100%); }
 
 /* ── Party: the agents of a chain ─────────────────────────────────────── */

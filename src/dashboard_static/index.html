@@ -2673,6 +2673,39 @@
     });
   }
 
+  // The table of thoughts, the same on every page that lists them. `rows` holds
+  // what a search adds to a thought: its rank and a line of badges.
+  function thoughtTable(thoughts, chainKey, { agents = false, rows = [] } = {}) {
+    return `
+      <div class="table-wrap"><table class="stack">
+        <thead><tr><th>#</th><th>Type</th><th>Role</th>${agents ? '<th>Agent</th>' : ''}<th>Content</th><th>Date</th><th></th></tr></thead>
+        <tbody>
+          ${thoughts.map((t, i) => {
+            const content = (t.content || '').trim();
+            return `
+              <tr class="clickable">
+                <td class="mono">${rows[i]?.rank || esc(String(t.index ?? '—'))}</td>
+                <td data-label="Type"><span>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</span></td>
+                <td data-label="Role">${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '—'}</td>
+                ${agents ? `<td data-label="Agent" class="name">${t.agent_id
+                  ? `<a class="mono" href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(t.agent_id)}" data-act="noop">${esc(t.agent_id)}</a>`
+                  : '—'}</td>` : ''}
+                <td class="text"><div class="excerpt">${esc(content.length > 160 ? `${content.slice(0, 160)}…` : content)}</div>${rows[i]?.badges || ''}</td>
+                <td data-label="Date" class="when">${esc(fmtDate(t.timestamp || t.created_at))}</td>
+                <td class="row-actions"><button class="btn btn-sm btn-glyph" title="Branch from this thought" aria-label="Branch from this thought" data-act="branch" data-chain="${esc(chainKey || '')}" data-thought="${esc(t.id || t.thought_id || '')}">⑂</button></td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`;
+  }
+
+  // A click on a row opens its thought; the branch button and the agent's link in it do their own work.
+  function wireThoughtTable(el, thoughts, chainKey) {
+    el.querySelectorAll('tbody tr').forEach((row, i) => {
+      row.addEventListener('click', e => { if (!e.target.closest('a, button')) openModal(thoughts[i], chainKey); });
+    });
+  }
+
   function loadThoughts() {
     const body = document.getElementById('ex-body');
     const bundlesEl = document.getElementById('ex-bundles');
@@ -2713,60 +2746,26 @@
           if (pgEl) pgEl.innerHTML = '';
           return;
         }
-        body.innerHTML = `
-          <div class="table-wrap"><table>
-            <thead><tr><th>#</th><th>Type</th><th>Role</th><th>Agent</th><th>Content</th><th>Date</th><th></th></tr></thead>
-            <tbody>
-              ${thoughts.map((t, i) => {
-                const meta = t.__search && typeof t.__search === 'object' ? t.__search : null;
-                const rankOrIndex = meta && Number.isFinite(meta.rank)
-                  ? `<div class="mono" style="color:var(--brand);font-size:0.84rem">${esc(String(meta.rank))}</div><div class="search-subtle mono">idx ${esc(String(t.index ?? '—'))}</div>`
-                  : `<span class="mono" style="color:var(--text-3);font-size:0.82rem">${esc(String(t.index ?? (activePage-1)*EX.perPage+i+1))}</span>`;
-                const content = (t.content || '').trim();
-                const contentPreview = content.length > 120 ? `${content.slice(0, 120)}…` : content;
-                const scoreBadge = meta && meta.score && Number.isFinite(meta.score.total)
-                  ? `<span class="badge badge-blue" title="Rank score">score ${esc(normalizeSearchMetaNumber(meta.score.total))}</span>`
-                  : '';
-                const graphBadge = meta && meta.graphDistance != null
-                  ? `<span class="badge badge-purple" title="Graph distance">depth ${esc(String(meta.graphDistance))}</span>`
-                  : '';
-                const supportBadge = meta && Number.isFinite(meta.supportCount) && meta.supportCount > 0
-                  ? `<span class="badge badge-green" title="Context-bundle support">ctx ${esc(String(meta.supportCount))}</span>`
-                  : '';
-                const termsBadge = meta && Array.isArray(meta.matchedTerms) && meta.matchedTerms.length
-                  ? `<span class="badge badge-gray" title="${esc(meta.matchedTerms.join(', '))}">${esc(meta.matchedTerms.slice(0, 2).join(', '))}${meta.matchedTerms.length > 2 ? '…' : ''}</span>`
-                  : '';
-                const backendBadge = isRanked && rankBackend
-                  ? `<span class="badge badge-gray">${esc(rankBackend)}</span>`
-                  : '';
-                const metaLine = (scoreBadge || graphBadge || supportBadge || termsBadge || backendBadge)
-                  ? `<div class="search-meta">${scoreBadge}${graphBadge}${supportBadge}${termsBadge}${backendBadge}</div>`
-                  : '';
-                return `
-                  <tr class="clickable" data-idx="${i}">
-                    <td>${rankOrIndex}</td>
-                    <td>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                    <td>${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '<span style="color:var(--text-3)">—</span>'}</td>
-                    <td style="font-size:0.82rem">
-                      ${t.agent_id
-                        ? `<a class="mono" href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(t.agent_id)}" data-act="noop">${esc(t.agent_id)}</a>`
-                        : '<span style="color:var(--text-3)">—</span>'}
-                    </td>
-                    <td style="max-width:340px;overflow:hidden;color:var(--text-2)">
-                      <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(contentPreview)}</div>
-                      ${metaLine}
-                    </td>
-                    <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
-                    <td style="white-space:nowrap"><button class="btn btn-sm btn-glyph" title="Branch from this thought" data-act="branch" data-chain="${esc(EX.chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table></div>
-        `;
-        body.querySelectorAll('tbody tr').forEach((row, i) => {
-          row.addEventListener('click', () => openModal(thoughts[i], EX.chainKey));
+        const rows = thoughts.map((t, i) => {
+          const meta = t.__search && typeof t.__search === 'object' ? t.__search : null;
+          const badge = (color, title, text) => `<span class="badge badge-${color}" title="${esc(title)}">${esc(text)}</span>`;
+          const terms = meta && Array.isArray(meta.matchedTerms) ? meta.matchedTerms : [];
+          const badges = [
+            meta?.score && Number.isFinite(meta.score.total) ? badge('blue', 'Rank score', `score ${normalizeSearchMetaNumber(meta.score.total)}`) : '',
+            meta?.graphDistance != null ? badge('purple', 'Graph distance', `depth ${meta.graphDistance}`) : '',
+            meta?.supportCount > 0 ? badge('green', 'Context-bundle support', `ctx ${meta.supportCount}`) : '',
+            terms.length ? badge('gray', terms.join(', '), `${terms.slice(0, 2).join(', ')}${terms.length > 2 ? '…' : ''}`) : '',
+            isRanked && rankBackend ? badge('gray', 'Search backend', rankBackend) : '',
+          ].join('');
+          return {
+            rank: meta && Number.isFinite(meta.rank)
+              ? `<span style="color:var(--brand)">${esc(String(meta.rank))}</span><div class="search-subtle">idx ${esc(String(t.index ?? '—'))}</div>`
+              : esc(String(t.index ?? (activePage - 1) * EX.perPage + i + 1)),
+            badges: badges && `<div class="search-meta">${badges}</div>`,
+          };
         });
+        body.innerHTML = thoughtTable(thoughts, chainKey, { agents: true, rows });
+        wireThoughtTable(body, thoughts, chainKey);
         renderExplorerBundles(isRanked ? bundles : [], bundlesEl);
         if (pgEl) {
           pgEl.innerHTML = `
@@ -3130,27 +3129,8 @@
         const tEl = document.getElementById('ad-thoughts');
         if (!tEl) return;
         if (!thoughts.length) { tEl.innerHTML = '<div class="empty-state">No thoughts recorded.</div>'; return; }
-        tEl.innerHTML = `
-          <div class="table-wrap"><table>
-            <thead><tr><th>#</th><th>Type</th><th>Content</th><th>Date</th><th></th></tr></thead>
-            <tbody>
-              ${thoughts.map((t,i) => `
-                <tr class="clickable" data-tidx="${i}">
-                  <td class="mono" style="color:var(--text-3);font-size:0.81rem">${esc(String(t.index ?? i+1))}</td>
-                  <td>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                  <td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)">
-                    ${esc((t.content||'').slice(0,120))}${(t.content||'').length>120?'…':''}
-                  </td>
-                  <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
-                  <td style="white-space:nowrap"><button class="btn btn-sm btn-glyph" title="Branch from this thought" data-act="branch" data-chain="${esc(chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table></div>
-        `;
-        tEl.querySelectorAll('tbody tr').forEach((row, i) => {
-          row.addEventListener('click', () => openModal(thoughts[i], chainKey));
-        });
+        tEl.innerHTML = thoughtTable(thoughts, chainKey);
+        wireThoughtTable(tEl, thoughts, chainKey);
       })
       .catch(err => {
         const tEl = document.getElementById('ad-thoughts');
@@ -3415,23 +3395,7 @@
           </div>
 
           ${thoughts.length ? `
-          <div class="table-wrap"><table>
-            <thead><tr><th>#</th><th>Type</th><th>Role</th><th>Content</th><th>Date</th><th></th></tr></thead>
-            <tbody>
-              ${thoughts.map((t,i) => `
-                <tr class="clickable" data-tidx="${i}">
-                  <td class="mono" style="color:var(--text-3);font-size:0.81rem">${esc(String(t.index ?? ''))}</td>
-                  <td>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                  <td><span class="badge badge-gray">${esc(t.role||'')}</span></td>
-                  <td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)">
-                    ${esc((t.content||'').slice(0,120))}${(t.content||'').length>120?'…':''}
-                  </td>
-                  <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>
-                  <td style="white-space:nowrap"><button class="btn btn-sm btn-glyph" title="Branch from this thought" data-act="branch" data-chain="${esc(chainKey||'')}" data-thought="${esc(t.id||t.thought_id||'')}">⑂</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table></div>
+          ${thoughtTable(thoughts, chainKey)}
 
           <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;gap:8px">
             <div style="color:var(--text-3);font-size:0.85rem">Page ${page} / ${pages}</div>
@@ -3452,10 +3416,7 @@
       document.getElementById('at-prev')?.addEventListener('click', () => { if (page > 1) { page--; load(); } });
       document.getElementById('at-next')?.addEventListener('click', () => { if (page < pages) { page++; load(); } });
 
-      // row click → modal
-      main.querySelectorAll('tbody tr').forEach((row, i) => {
-        row.addEventListener('click', () => openModal(thoughts[i], chainKey));
-      });
+      wireThoughtTable(main, thoughts, chainKey);
     }
 
     load();
