@@ -1184,7 +1184,7 @@ streams a body must not act on it before the end: the digest is only confirmed t
 ```
 
 `content` must hold more than whitespace. A save without it is refused with `400`, and nothing is written.  
-`agent_id` is optional and defaults to the chain key. `agent_name` is optional: without it a known agent keeps its name, and a new one is called by its `agent_id`. A name that is sent becomes the agent's display name.  
+`agent_id` is optional and defaults to the chain key. `agent_name` is optional: without it a known agent keeps its name, and a new one is called by its `agent_id`. A name that is sent becomes the agent's display name, unless it is already one of its aliases; `mentisdb_upsert_agent` sets it then.  
 `chain_key`, `role`, `scope`, `tags`, `concepts`, `entity_type`, `source_episode`, `importance`, `confidence`, `refs`, and `relations` are optional.  
 `relations[].kind` accepts: `References`, `Summarizes`, `Corrects`, `Invalidates`, `CausedBy`, `Supports`, `Contradicts`, `DerivedFrom`, `ContinuesFrom`, `BranchesFrom`, `RelatedTo`, `Supersedes`.  
 `relations[].chain_key` is optional — omit for intra-chain edges, set for cross-chain references.  
