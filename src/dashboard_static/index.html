@@ -1650,17 +1650,17 @@
     }
     tableEl.innerHTML = `
       <div class="table-wrap"><table class="stack">
-        <thead><tr><th>Alias</th><th>Scope</th><th>Status</th><th>Created</th><th>Last Used</th><th>Revoked</th><th></th></tr></thead>
+        <thead><tr><th>Alias</th><th>Scope</th><th>Status</th><th>Created</th><th>Last Used</th><th class="wide">Revoked</th><th></th></tr></thead>
         <tbody>
           ${tokens.map(token => {
             const active = token.status === 'active';
             return `<tr>
               <td class="name mono">${esc(token.alias)}</td>
               <td data-label="Scope" class="name mono">${esc(token.scope || 'global')}</td>
-              <td data-label="Status">${statusBadge(token.status)}</td>
+              <td data-label="Status">${statusBadge(token.status)}${token.revoked_at ? `<div class="under-name">${esc(fmtDate(token.revoked_at))}</div>` : ''}</td>
               <td data-label="Created" class="when">${esc(fmtDate(token.created_at))}</td>
               <td data-label="Last Used" class="when">${esc(fmtDate(token.last_used_at))}</td>
-              <td data-label="Revoked" class="when">${esc(fmtDate(token.revoked_at))}</td>
+              <td data-label="Revoked" class="when wide">${esc(fmtDate(token.revoked_at))}</td>
               <td class="row-actions">
                 ${active
                   ? `<button class="btn btn-sm btn-danger" data-bt-revoke="${esc(token.alias)}" title="Revoke this token (keeps an audit row)">Revoke</button>`
@@ -2056,17 +2056,24 @@
             <div title="Total estimated RAM used by in-memory BM25 text-search indices — rebuilt from chain files when loaded"><span class="stat-k">Total Lexical (RAM)</span><div class="stat-v" style="color:var(--orange)">${esc(formatBytes(totalLexicalSize))}</div></div>
           </div>
           <div class="table-wrap"><table class="stack">
-            <thead><tr><th title="Unique identifier for this memory chain">Chain Key</th><th title="Number of committed thoughts in this chain">Thoughts</th><th title="Number of unique agents that have written to this chain">Agents</th><th title="On-disk size of the main chain file (.tcbin) — stores thoughts, relations, and graph structure">Chain</th><th title="On-disk size of vector embedding sidecars — powers semantic similarity search">Semantic</th><th title="On-disk size of the implicit-edge overlay sidecar (.auto_edges.bin) — cosine-inferred graph used for BFS expansion; shows &mdash; when not yet built">Edges</th><th title="Estimated RAM footprint of the in-memory BM25 text-search index — rebuilt from the chain file when loaded; shows \`—\` when the chain is not in memory" style="color:var(--orange);cursor:help">Lexical (RAM)</th><th></th></tr></thead>
+            <thead><tr><th title="Unique identifier for this memory chain">Chain Key</th><th title="Number of committed thoughts in this chain">Thoughts</th><th title="Number of unique agents that have written to this chain">Agents</th><th title="On-disk size of the main chain file (.tcbin) — stores thoughts, relations, and graph structure">Chain</th><th class="wide" title="On-disk size of vector embedding sidecars — powers semantic similarity search">Semantic</th><th class="wide" title="On-disk size of the implicit-edge overlay sidecar (.auto_edges.bin) — cosine-inferred graph used for BFS expansion; shows &mdash; when not yet built">Edges</th><th class="wide" title="Estimated RAM footprint of the in-memory BM25 text-search index — rebuilt from the chain file when loaded; shows \`—\` when the chain is not in memory" style="color:var(--orange);cursor:help">Lexical (RAM)</th><th></th></tr></thead>
             <tbody>
-              ${chains.map(c => `
+              ${chains.map(c => {
+                const semantic = esc((c.vectors_size_formatted && c.vector_config_size_formatted) ? formatBytes((c.vectors_size || 0) + (c.vector_config_size || 0)) : '—');
+                const edges = esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—');
+                const lexical = esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—');
+                return `
                 <tr class="clickable" data-act="nav" data-hash="chains/${encodeURIComponent(c.chain_key)}">
-                  <td><span class="mono save-file">${esc(c.chain_key)}</span></td>
+                  <td>
+                    <span class="mono save-file">${esc(c.chain_key)}</span>
+                    <div class="under-name">Semantic ${semantic} · Edges ${edges} · Lexical (RAM) ${lexical}</div>
+                  </td>
                   <td data-label="Thoughts">${esc(String(c.thought_count ?? '—'))}</td>
                   <td data-label="Agents" data-act="noop"><a href="${agentListHash(c.chain_key)}" class="mono" style="color:var(--brand);text-decoration:none">${esc(String(c.agent_count  ?? '—'))}</a></td>
                   <td data-label="Chain" class="size">${esc(c.storage_size_formatted ?? '—')}</td>
-                  <td data-label="Semantic" class="size">${esc((c.vectors_size_formatted && c.vector_config_size_formatted) ? formatBytes((c.vectors_size || 0) + (c.vector_config_size || 0)) : '—')}</td>
-                  <td data-label="Edges" class="size">${esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—')}</td>
-                  <td data-label="Lexical (RAM)" class="size" style="color:var(--orange)">${esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—')}</td>
+                  <td data-label="Semantic" class="size wide">${semantic}</td>
+                  <td data-label="Edges" class="size wide">${edges}</td>
+                  <td data-label="Lexical (RAM)" class="size wide" style="color:var(--orange)">${lexical}</td>
                   <td data-act="noop" class="row-actions">
                     <details class="menu">
                       <summary class="btn btn-sm" aria-label="Manage ${esc(c.chain_key)}" title="Branch this chain or merge it into another">Manage</summary>
@@ -2078,7 +2085,8 @@
                     <button class="btn btn-danger btn-sm" title="Permanently delete this chain and all its sidecar files — this cannot be undone" data-act="delete-chain" data-chain="${esc(c.chain_key)}">Delete</button>
                   </td>
                 </tr>
-              `).join('')}
+              `;
+              }).join('')}
             </tbody>
           </table></div>
         `;
@@ -2680,15 +2688,15 @@
   function thoughtTable(thoughts, chainKey, { agents = false, rows = [] } = {}) {
     return `
       <div class="table-wrap"><table class="stack">
-        <thead><tr><th>#</th><th>Type</th><th>Role</th>${agents ? '<th>Agent</th>' : ''}<th>Content</th><th>Date</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>Type</th><th class="wide">Role</th>${agents ? '<th>Agent</th>' : ''}<th>Content</th><th>Date</th><th></th></tr></thead>
         <tbody>
           ${thoughts.map((t, i) => {
             const content = (t.content || '').trim();
             return `
               <tr class="clickable">
                 <td class="mono">${rows[i]?.rank || esc(String(t.index ?? '—'))}</td>
-                <td data-label="Type"><span>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</span></td>
-                <td data-label="Role">${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '—'}</td>
+                <td data-label="Type"><span>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</span>${t.role ? `<div class="under-name">${esc(t.role)}</div>` : ''}</td>
+                <td data-label="Role" class="wide">${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '—'}</td>
                 ${agents ? `<td data-label="Agent" class="name">${t.agent_id
                   ? `<a class="mono" href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(t.agent_id)}" data-act="noop">${esc(t.agent_id)}</a>`
                   : '—'}</td>` : ''}
