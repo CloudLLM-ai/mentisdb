@@ -209,3 +209,7 @@ requires signatures, and use that key for the head lookup too. The stdio MCP
 proxy reads the same environment variables. The CLI never follows an HTTP
 redirect (its requests carry the proof, token and PIN); a `3xx` from `--url`
 is reported as an error with the redirect target.
+
+`add`, `thought append` and `thought retro` fail when the content is empty or only
+whitespace. For the last two that includes an empty standard input (`-`). Without
+`--agent-name` they leave the agent's name as it is.
