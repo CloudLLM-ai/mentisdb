@@ -1647,19 +1647,19 @@
       return;
     }
     tableEl.innerHTML = `
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="stack">
         <thead><tr><th>Alias</th><th>Scope</th><th>Status</th><th>Created</th><th>Last Used</th><th>Revoked</th><th></th></tr></thead>
         <tbody>
           ${tokens.map(token => {
             const active = token.status === 'active';
             return `<tr>
-              <td class="mono">${esc(token.alias)}</td>
-              <td class="mono">${esc(token.scope || 'global')}</td>
-              <td>${statusBadge(token.status)}</td>
-              <td>${esc(fmtDate(token.created_at))}</td>
-              <td>${esc(fmtDate(token.last_used_at))}</td>
-              <td>${esc(fmtDate(token.revoked_at))}</td>
-              <td style="text-align:right;white-space:nowrap">
+              <td class="name mono">${esc(token.alias)}</td>
+              <td data-label="Scope" class="name mono">${esc(token.scope || 'global')}</td>
+              <td data-label="Status">${statusBadge(token.status)}</td>
+              <td data-label="Created" class="when">${esc(fmtDate(token.created_at))}</td>
+              <td data-label="Last Used" class="when">${esc(fmtDate(token.last_used_at))}</td>
+              <td data-label="Revoked" class="when">${esc(fmtDate(token.revoked_at))}</td>
+              <td class="row-actions">
                 ${active
                   ? `<button class="btn btn-sm btn-danger" data-bt-revoke="${esc(token.alias)}" title="Revoke this token (keeps an audit row)">Revoke</button>`
                   : `<button class="btn btn-sm btn-danger" data-bt-delete="${esc(token.alias)}" title="Permanently delete this revoked token from the list">Delete</button>`}
@@ -2053,18 +2053,18 @@
             <div title="Total on-disk size of implicit-edge overlay sidecars (.auto_edges.bin) — precomputed cosine-similarity graph used to expand BFS search"><span class="stat-k">Total Edges</span><div class="stat-v">${esc(formatBytes(totalEdgesSize))}</div></div>
             <div title="Total estimated RAM used by in-memory BM25 text-search indices — rebuilt from chain files when loaded"><span class="stat-k">Total Lexical (RAM)</span><div class="stat-v" style="color:var(--orange)">${esc(formatBytes(totalLexicalSize))}</div></div>
           </div>
-          <div class="table-wrap"><table>
+          <div class="table-wrap"><table class="stack">
             <thead><tr><th title="Unique identifier for this memory chain">Chain Key</th><th title="Number of committed thoughts in this chain">Thoughts</th><th title="Number of unique agents that have written to this chain">Agents</th><th title="On-disk size of the main chain file (.tcbin) — stores thoughts, relations, and graph structure">Chain</th><th title="On-disk size of vector embedding sidecars — powers semantic similarity search">Semantic</th><th title="On-disk size of the implicit-edge overlay sidecar (.auto_edges.bin) — cosine-inferred graph used for BFS expansion; shows &mdash; when not yet built">Edges</th><th title="Estimated RAM footprint of the in-memory BM25 text-search index — rebuilt from the chain file when loaded; shows \`—\` when the chain is not in memory" style="color:var(--orange);cursor:help">Lexical (RAM)</th><th></th></tr></thead>
             <tbody>
               ${chains.map(c => `
                 <tr class="clickable" data-act="nav" data-hash="chains/${encodeURIComponent(c.chain_key)}">
                   <td><span class="mono save-file">${esc(c.chain_key)}</span></td>
-                  <td>${esc(String(c.thought_count ?? '—'))}</td>
-                  <td data-act="noop"><a href="${agentListHash(c.chain_key)}" class="mono" style="color:var(--brand);text-decoration:none">${esc(String(c.agent_count  ?? '—'))}</a></td>
-                  <td style="white-space:nowrap;color:var(--text-3)">${esc(c.storage_size_formatted ?? '—')}</td>
-                  <td style="white-space:nowrap;color:var(--text-3)">${esc((c.vectors_size_formatted && c.vector_config_size_formatted) ? formatBytes((c.vectors_size || 0) + (c.vector_config_size || 0)) : '—')}</td>
-                  <td style="white-space:nowrap;color:var(--text-3)">${esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—')}</td>
-                  <td style="white-space:nowrap;color:var(--orange)">${esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—')}</td>
+                  <td data-label="Thoughts">${esc(String(c.thought_count ?? '—'))}</td>
+                  <td data-label="Agents" data-act="noop"><a href="${agentListHash(c.chain_key)}" class="mono" style="color:var(--brand);text-decoration:none">${esc(String(c.agent_count  ?? '—'))}</a></td>
+                  <td data-label="Chain" class="size">${esc(c.storage_size_formatted ?? '—')}</td>
+                  <td data-label="Semantic" class="size">${esc((c.vectors_size_formatted && c.vector_config_size_formatted) ? formatBytes((c.vectors_size || 0) + (c.vector_config_size || 0)) : '—')}</td>
+                  <td data-label="Edges" class="size">${esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—')}</td>
+                  <td data-label="Lexical (RAM)" class="size" style="color:var(--orange)">${esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—')}</td>
                   <td data-act="noop" class="row-actions">
                     <details class="menu">
                       <summary class="btn btn-sm" aria-label="Manage ${esc(c.chain_key)}" title="Branch this chain or merge it into another">Manage</summary>
@@ -2157,7 +2157,7 @@
           </div>
           <p style="color:var(--text-3);margin:0 0 8px 0;font-size:0.85rem">${isPrivate ? 'Writes need a signature by an allowed key; what is written while private is readable only by allowed keys.' : 'Anyone can write unsigned and read. Making it private starts a private segment.'}</p>
           ${policy.keys_root ? `<div class="mono" style="font-size:0.8rem;color:var(--text-3);word-break:break-all">keys root ${esc(policy.keys_root)}</div>` : ''}
-          ${keys.length ? `<table style="margin-top:10px"><thead><tr><th>Agent</th><th>Key id</th><th>Public key</th><th></th></tr></thead><tbody>${keys.map(k => `<tr><td>${esc(k.agent_id)}</td><td>${esc(k.key_id)}</td><td class="mono" style="word-break:break-all">${esc(k.public_key)}</td><td>${(k.agent_id === operatorKey.agent_id && k.key_id === operatorKey.key_id) ? '<span class="badge badge-blue">operator</span>' : `<button class="btn btn-danger btn-sm" data-access-deny-agent="${esc(k.agent_id)}" data-access-deny-key="${esc(k.key_id)}">Remove</button>`}</td></tr>`).join('')}</tbody></table>` : ''}
+          ${keys.length ? `<table class="stack" style="margin-top:10px"><thead><tr><th>Agent</th><th>Key id</th><th>Public key</th><th></th></tr></thead><tbody>${keys.map(k => `<tr><td class="name">${esc(k.agent_id)}</td><td data-label="Key id" class="name">${esc(k.key_id)}</td><td data-label="Public key" class="name mono">${esc(k.public_key)}</td><td class="row-actions">${(k.agent_id === operatorKey.agent_id && k.key_id === operatorKey.key_id) ? '<span class="badge badge-blue">operator</span>' : `<button class="btn btn-danger btn-sm" data-access-deny-agent="${esc(k.agent_id)}" data-access-deny-key="${esc(k.key_id)}">Remove</button>`}</td></tr>`).join('')}</tbody></table>` : ''}
           ${isPrivate ? `
           <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
             <input id="ex-access-agent" placeholder="agent id" style="width:140px">
@@ -3425,7 +3425,7 @@
   function buildKeysTable(keys) {
     if (!keys || !keys.length) return '<div class="empty-state" style="padding:12px 0">No public keys registered.</div>';
     return `
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="stack">
         <thead><tr><th>Key ID</th><th>Algorithm</th><th>Public key</th><th></th></tr></thead>
         <tbody>
           ${keys.map(k => {
@@ -3433,10 +3433,10 @@
             const revoked = Boolean(k.revoked_at);
             return `
             <tr>
-              <td class="mono" style="font-size:0.83rem">${esc(k.key_id)}</td>
-              <td><span class="badge badge-gray">${esc(k.algorithm)}</span>${revoked ? ' <span class="badge badge-red">revoked</span>' : ''}</td>
-              <td class="mono" style="font-size:0.8rem;color:var(--text-3)" title="${esc(hex)}">${hex ? esc(hex.slice(0, 8) + '…' + hex.slice(-8)) : '—'}</td>
-              <td style="white-space:nowrap">
+              <td class="name mono">${esc(k.key_id)}</td>
+              <td data-label="Algorithm"><span class="badge badge-gray">${esc(k.algorithm)}</span>${revoked ? ' <span class="badge badge-red">revoked</span>' : ''}</td>
+              <td data-label="Public key" class="mono" title="${esc(hex)}">${hex ? esc(hex.slice(0, 8) + '…' + hex.slice(-8)) : '—'}</td>
+              <td class="row-actions">
                 ${hex ? `<button class="btn btn-secondary btn-sm copy-key-btn" data-pub="${esc(hex)}" title="Copy the public key (64 hex characters) to paste into a chain's Access panel or mentisdb chain access allow">Copy</button>` : ''}
                 ${hex && !revoked ? `<button class="btn btn-secondary btn-sm allow-key-btn" data-kid="${esc(k.key_id)}" data-pub="${esc(hex)}" title="Let this key write to, and read, a private chain">Allow on chain…</button>` : ''}
                 <button class="btn btn-danger btn-sm del-key-btn" data-kid="${esc(k.key_id)}">Delete</button>
@@ -3711,17 +3711,17 @@
         }
         el.innerHTML = `
           ${summary}
-          <div class="table-wrap"><table>
+          <div class="table-wrap"><table class="stack">
             <thead><tr><th title="Skill name or identifier">Name</th><th title="Current lifecycle status: Active, Deprecated, or Revoked">Status</th><th title="Number of immutable versions stored">Versions</th><th title="Agent that uploaded the latest version">Uploader</th><th title="When the latest version was uploaded">Updated</th><th></th></tr></thead>
             <tbody>
               ${skills.map(s => `
                 <tr class="clickable" data-act="nav" data-hash="skills/${encodeURIComponent(s.skill_id)}">
-                  <td style="color:var(--brand);font-weight:700">${esc(s.name || s.skill_id)}</td>
-                  <td>${statusBadge(s.status)}</td>
-                  <td>${esc(String(s.version_count ?? '—'))}</td>
-                  <td class="mono" style="font-size:0.81rem;color:var(--text-3)">${esc(s.latest_uploaded_by_agent_id || '—')}</td>
-                  <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(s.updated_at))}</td>
-                  <td data-act="noop" style="white-space:nowrap">
+                  <td class="name" style="color:var(--brand);font-weight:700">${esc(s.name || s.skill_id)}</td>
+                  <td data-label="Status">${statusBadge(s.status)}</td>
+                  <td data-label="Versions">${esc(String(s.version_count ?? '—'))}</td>
+                  <td data-label="Uploader" class="name mono">${esc(s.latest_uploaded_by_agent_id || '—')}</td>
+                  <td data-label="Updated" class="when">${esc(fmtDate(s.updated_at))}</td>
+                  <td data-act="noop" class="row-actions">
                     <button class="btn btn-secondary btn-sm" data-skill-edit data-skill-id="${esc(s.skill_id)}" data-skill-change title="Edit this skill">Edit</button>
                     ${(s.status||'').toLowerCase() === 'revoked' ? `<button class="btn btn-danger btn-sm" data-skill-delete data-skill-id="${esc(s.skill_id)}" data-skill-change title="Permanently delete this revoked skill from the registry">Delete</button>` : ''}
                   </td>
