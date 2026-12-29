@@ -177,6 +177,26 @@ async fn a_bootstrap_without_a_name_keeps_a_registered_agents_name() {
     }
 }
 
+/// So does a bootstrap that names no agent at all, for the system agent.
+#[tokio::test]
+async fn a_bootstrap_without_an_agent_keeps_the_system_agents_name() {
+    for surface in [Surface::Rest, Surface::Mcp] {
+        let service = Service::new(surface);
+        service
+            .call(
+                &UPSERT,
+                json!({"agent_id": "system", "display_name": "Ops"}),
+            )
+            .await;
+        service.save(&BOOTSTRAP, json!({})).await;
+        assert_eq!(
+            service.names("system").await,
+            ("Ops".to_string(), vec!["system".to_string()]),
+            "{surface:?}"
+        );
+    }
+}
+
 /// A name that is sent is used: for a new agent, and to rename a known one.
 #[tokio::test]
 async fn a_name_that_is_sent_is_used() {

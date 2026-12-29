@@ -4741,14 +4741,19 @@ impl MentisDbService {
             .get_or_create_chain(Some(&chain_key), storage_adapter)
             .await?;
         let bootstrapped = {
-            let is_empty = chain.read().await.thoughts().is_empty();
+            let (is_empty, system_is_registered) = {
+                let guard = chain.read().await;
+                let agents = &guard.agent_registry().agents;
+                (guard.thoughts().is_empty(), agents.contains_key("system"))
+            };
             if is_empty {
                 let (agent_id, agent_name, agent_owner) = resolve_agent_identity(
                     request.agent_id.as_deref(),
                     request.agent_name.as_deref(),
                     request.agent_owner.as_deref(),
                     "system",
-                    Some("MentisDB"),
+                    // Sent for a registered agent, a name would rename it.
+                    (!system_is_registered).then_some("MentisDB"),
                 );
                 let mut input = ThoughtInput::new(ThoughtType::Summary, request.content)
                     .with_role(ThoughtRole::Checkpoint)
@@ -10740,7 +10745,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         )
         .with_parameter(
             ToolParameter::new("agent_id", ToolParameterType::String)
-                .with_description("Optional producing agent id. Defaults to 'system' for bootstrap."),
+                .with_description("Optional producing agent id. Defaults to 'system' for bootstrap, which is called 'MentisDB' when it is new and no name is given."),
         )
         .with_parameter(
             ToolParameter::new("agent_name", ToolParameterType::String)
