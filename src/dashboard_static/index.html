@@ -1122,7 +1122,7 @@
                 if (s.kind === 'boolean') {
                   const checked = (s.value || s.default_value).toLowerCase();
                   const isChecked = ['1','true','yes','on'].includes(checked);
-                  control = `<input type="checkbox" id="${inputId}" data-idx="${idx}" ${isChecked ? 'checked' : ''} style="width:auto;margin:0;accent-color:var(--brand)" title="Toggle this boolean setting">`;
+                  control = `<input type="checkbox" id="${inputId}" data-idx="${idx}" ${isChecked ? 'checked' : ''} title="Toggle this boolean setting">`;
                 } else if (s.kind === 'number') {
                   control = `<input type="number" step="any" id="${inputId}" data-idx="${idx}" value="${esc(s.value || s.default_value)}" placeholder="${esc(s.default_value)}" title="Enter a numeric value">`;
                 } else {
@@ -2160,7 +2160,7 @@
     panel.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px">
         <div class="card-title" style="margin:0;padding:0;border:0">Vector Sidecars</div>
-        <button class="btn btn-secondary btn-sm" id="ex-vector-toggle" style="padding:4px 10px;font-size:0.8rem;line-height:1.2">Show</button>
+        <button class="btn btn-secondary btn-sm" id="ex-vector-toggle">Show</button>
       </div>
       <div id="ex-vector-body"><div class="empty-state">Loading vector sidecars…</div></div>
     `;
@@ -2347,7 +2347,7 @@
               ${TYPE_GROUPS.map(g => `
                 <div class="type-group">
                   <div class="type-group-hdr">
-                    <span class="badge badge-${g.color}" style="font-size:0.7rem">${g.label}</span>
+                    <span class="badge badge-${g.color}">${g.label}</span>
                     <div class="tg-actions">
                       <button data-act="ex-group" data-color="${esc(g.color)}" data-on="1"  style="color:var(--brand)">All</button>
                       <button data-act="ex-group" data-color="${esc(g.color)}" data-on="0" style="color:var(--text-3)">Clear</button>
