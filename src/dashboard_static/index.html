@@ -525,6 +525,31 @@
     if (fn) fn(el, ev);
   });
 
+  // Menus: one open at a time, beside its button and inside the window. A click
+  // elsewhere, a choice, Escape or a scroll that moves the button closes it.
+  const openMenus = () => document.querySelectorAll('details.menu[open]');
+  const closeMenus = () => openMenus().forEach(menu => { menu.open = false; });
+  document.addEventListener('toggle', ev => {
+    const menu = ev.target;
+    if (!menu.matches?.('details.menu') || !menu.open) return;
+    openMenus().forEach(other => { if (other !== menu) other.open = false; });
+    const button = menu.firstElementChild.getBoundingClientRect(), list = menu.lastElementChild;
+    const below = button.bottom + 8, above = Math.max(8, button.top - list.offsetHeight - 8);
+    list.style.left = `${Math.max(8, Math.min(button.right, innerWidth - 8) - list.offsetWidth)}px`;
+    list.style.top = `${below + list.offsetHeight + 4 > innerHeight ? above : below}px`;
+  }, true);
+  document.addEventListener('click', ev => {
+    if (!ev.target.closest?.('details.menu') || ev.target.closest('.menu-item')) closeMenus();
+  });
+  document.addEventListener('scroll', ev => {
+    openMenus().forEach(menu => { if (ev.target.contains?.(menu)) menu.open = false; });
+  }, true);
+  window.addEventListener('resize', closeMenus);
+  document.addEventListener('keydown', ev => {
+    const menu = ev.key === 'Escape' && openMenus()[0];
+    if (menu) { menu.open = false; menu.firstElementChild.focus(); }
+  });
+
   function safeMarkdownHref(rawHref) {
     const href = String(rawHref || '').trim();
     const normalized = href.replace(/[\u0000-\u001F\u007F\s]+/g, '').toLowerCase();
@@ -574,6 +599,22 @@
   let _chainListCache = [];
   let _chainsRequested = false; // set once the chain list has asked for /api/chains
 
+  // The Branch, Merge and Delete dialogs take the focus and give it back to
+  // what opened them; for a choice in a menu that is the menu's button.
+  let _chainModalFrom = null;
+  function showChainModal(id) {
+    const from = document.activeElement;
+    _chainModalFrom = from?.closest('details.menu')?.firstElementChild || from;
+    const modal = document.getElementById(id);
+    modal.classList.remove('hidden');
+    modal.querySelector('input, select').focus();
+  }
+  function hideChainModal(id) {
+    document.getElementById(id).classList.add('hidden');
+    _chainModalFrom?.focus();
+    _chainModalFrom = null;
+  }
+
   window._openBranchChain = function(ck, thoughtId) {
     closeModal();
     _branchSourceKey = ck;
@@ -583,7 +624,7 @@
     document.getElementById('cl-br-thought-id').value = thoughtId || '';
     document.getElementById('cl-br-fb').textContent = '';
     document.getElementById('cl-br-fb').className = 'feedback';
-    document.getElementById('cl-branch-modal').classList.remove('hidden');
+    showChainModal('cl-branch-modal');
     const container = document.getElementById('cl-br-thoughts');
     container.innerHTML = '<div style="color:var(--text-3);font-size:0.85rem">Loading thoughts…</div>';
     api(`/dashboard/api/chains/${encodeURIComponent(ck)}/thoughts?per_page=20&order=desc`)
@@ -606,8 +647,7 @@
     document.getElementById('cl-del-name').textContent = ck;
     document.getElementById('cl-del-confirm').value = '';
     document.getElementById('cl-del-submit').disabled = true;
-    document.getElementById('cl-delete-modal').classList.remove('hidden');
-    document.getElementById('cl-del-confirm').focus();
+    showChainModal('cl-delete-modal');
   };
 
   window._openMergeChain = function(ck) {
@@ -631,14 +671,14 @@
       _chainListCache = chains || [];
       if (_mergeSourceKey === ck) { sel.innerHTML = ''; populate(_chainListCache); }
     }).catch(() => {});
-    document.getElementById('cl-merge-modal').classList.remove('hidden');
+    showChainModal('cl-merge-modal');
     document.getElementById('cl-mrg-fb').textContent = '';
     document.getElementById('cl-mrg-fb').className = 'feedback';
   };
 
   (function wireChainModals() {
     document.getElementById('cl-del-cancel').addEventListener('click', () => {
-      document.getElementById('cl-delete-modal').classList.add('hidden');
+      hideChainModal('cl-delete-modal');
       _delChainKey = null;
     });
     document.getElementById('cl-del-confirm').addEventListener('input', function() {
@@ -652,13 +692,13 @@
       api(`/dashboard/api/chains/${encodeURIComponent(_delChainKey)}`, { method: 'DELETE' })
         .then(() => {
           showFeedback(fb, true, 'Chain deleted');
-          setTimeout(() => { document.getElementById('cl-delete-modal').classList.add('hidden'); renderChainList(); }, 800);
+          setTimeout(() => { hideChainModal('cl-delete-modal'); renderChainList(); }, 800);
         })
         .catch(err => { showFeedback(fb, false, err.message); btn.disabled = false; });
     });
 
     document.getElementById('cl-mrg-cancel').addEventListener('click', () => {
-      document.getElementById('cl-merge-modal').classList.add('hidden');
+      hideChainModal('cl-merge-modal');
       _mergeSourceKey = null;
     });
     document.getElementById('cl-mrg-submit').addEventListener('click', () => {
@@ -677,7 +717,7 @@
         .then(res => {
           showFeedback(fb, true, `✓ Copied ${res.thoughts_copied} thoughts → ${target}. Source deleted.`);
           setTimeout(() => {
-            document.getElementById('cl-merge-modal').classList.add('hidden');
+            hideChainModal('cl-merge-modal');
             _mergeSourceKey = null;
             renderChainList();
           }, 1800);
@@ -689,7 +729,7 @@
     });
 
     document.getElementById('cl-br-cancel').addEventListener('click', () => {
-      document.getElementById('cl-branch-modal').classList.add('hidden');
+      hideChainModal('cl-branch-modal');
       _branchSourceKey = null;
     });
     document.getElementById('cl-br-submit').addEventListener('click', () => {
@@ -710,7 +750,7 @@
         .then(res => {
           showFeedback(fb, true, `✓ Branch '${res.branch_chain_key}' created from thought ${res.branch_thought_id.slice(0,8)}…`);
           setTimeout(() => {
-            document.getElementById('cl-branch-modal').classList.add('hidden');
+            hideChainModal('cl-branch-modal');
             _branchSourceKey = null;
             renderChainList();
           }, 1800);
@@ -724,11 +764,14 @@
     ['cl-delete-modal','cl-merge-modal','cl-branch-modal'].forEach(id => {
       const overlay = document.getElementById(id);
       if (!overlay) return;
-      overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.add('hidden'); });
+      overlay.addEventListener('click', e => { if (e.target === overlay) hideChainModal(id); });
     });
-    document.getElementById('cl-del-x').addEventListener('click', () => { document.getElementById('cl-delete-modal').classList.add('hidden'); _delChainKey = null; });
-    document.getElementById('cl-mrg-x').addEventListener('click', () => { document.getElementById('cl-merge-modal').classList.add('hidden'); _mergeSourceKey = null; });
-    document.getElementById('cl-br-x').addEventListener('click', () => { document.getElementById('cl-branch-modal').classList.add('hidden'); _branchSourceKey = null; });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') document.querySelector('[id^="cl-"].modal-overlay:not(.hidden) .modal-close')?.click();
+    });
+    document.getElementById('cl-del-x').addEventListener('click', () => { hideChainModal('cl-delete-modal'); _delChainKey = null; });
+    document.getElementById('cl-mrg-x').addEventListener('click', () => { hideChainModal('cl-merge-modal'); _mergeSourceKey = null; });
+    document.getElementById('cl-br-x').addEventListener('click', () => { hideChainModal('cl-branch-modal'); _branchSourceKey = null; });
   })();
 
   function thoughtKeyFromThought(thought) {
@@ -2023,8 +2066,13 @@
                   <td style="white-space:nowrap;color:var(--text-3)">${esc(c.auto_edges_size > 0 ? c.auto_edges_size_formatted : '—')}</td>
                   <td style="white-space:nowrap;color:var(--orange)">${esc(c.lexical_size > 0 ? c.lexical_size_formatted : '—')}</td>
                   <td data-act="noop" class="row-actions">
-                    <button class="btn btn-sm" title="Create a new chain that branches from this one — inherits all existing thoughts" data-act="branch" data-chain="${esc(c.chain_key)}">Branch…</button>
-                    <button class="btn btn-sm" title="Copy all thoughts from this chain into another existing chain" data-act="merge" data-chain="${esc(c.chain_key)}">Merge into…</button>
+                    <details class="menu">
+                      <summary class="btn btn-sm" aria-label="Manage ${esc(c.chain_key)}" title="Branch this chain or merge it into another">Manage</summary>
+                      <div class="menu-list">
+                        <button type="button" class="menu-item" data-act="branch" data-chain="${esc(c.chain_key)}"><strong>Branch…</strong><span>Start a new chain from one of its thoughts. Searches there also cover this chain.</span></button>
+                        <button type="button" class="menu-item" data-act="merge" data-chain="${esc(c.chain_key)}"><strong>Merge into…</strong><span>Copy its thoughts into another chain, then delete this one.</span></button>
+                      </div>
+                    </details>
                     <button class="btn btn-danger btn-sm" title="Permanently delete this chain and all its sidecar files — this cannot be undone" data-act="delete-chain" data-chain="${esc(c.chain_key)}">Delete</button>
                   </td>
                 </tr>
