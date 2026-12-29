@@ -780,7 +780,9 @@ async fn dashboard_chain_agent_counts_link_to_agent_sections() {
     assert!(html.contains("function agentListAnchorId(chainKey) {"));
     assert!(html.contains("function agentListHash(chainKey) {"));
     assert!(html.contains("else if (parts[0] === 'agents' && parts[1])             renderAgentList(decodeURIComponent(parts[1]));"));
-    assert!(html.contains(r#"<td data-act="noop"><a href="${agentListHash(c.chain_key)}""#));
+    assert!(html.contains(
+        r#"<td data-label="Agents" data-act="noop"><a href="${agentListHash(c.chain_key)}""#
+    ));
     assert!(html.contains(
         r#"<div class="section-label" id="${agentListAnchorId(ck)}"><a href="${agentListHash(ck)}""#
     ));
@@ -1850,20 +1852,27 @@ async fn dashboard_html_includes_chain_search_scaffolding() {
     assert!(html.contains("Context Bundles"));
     assert!(html.contains("updateExplorerOrderUi"));
     assert!(html.contains(
-        "<thead><tr><th>#</th><th>Type</th><th>Role</th><th>Agent</th><th>Content</th><th>Date</th><th></th></tr></thead>"
-    ));
-
-    assert!(html.contains(
-        r#"${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</td>
-                    <td>${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '<span style="color:var(--text-3)">—</span>'}</td>
-                    <td style="font-size:0.82rem">
-                      ${t.agent_id"#
+        r#"<thead><tr><th>#</th><th>Type</th><th class="wide">Role</th>${agents ? '<th>Agent</th>' : ''}<th>Content</th><th>Date</th><th></th></tr></thead>"#
     ));
     assert!(html.contains(
-        r#"${esc(contentPreview)}</div>
-                      ${metaLine}
-                    </td>
-                    <td style="white-space:nowrap;color:var(--text-3);font-size:0.81rem">${esc(fmtDate(t.timestamp||t.created_at))}</td>"#
+        r#"<td data-label="Type"><span>${typeBadge(t.thought_type)}${entityTypeBadge(t.entity_type)}</span>"#
+    ));
+    assert!(html.contains(
+        r#"<td data-label="Role" class="wide">${t.role ? `<span class="badge badge-gray">${esc(t.role)}</span>` : '—'}</td>"#
+    ));
+    assert!(html.contains(r#"<td data-label="Agent" class="name">${t.agent_id"#));
+    assert!(html.contains(r#"</div>${rows[i]?.badges || ''}</td>"#));
+    for badge in [
+        "'Rank score'",
+        "'Graph distance'",
+        "'Context-bundle support'",
+        "terms.join(', ')",
+        "'Search backend'",
+    ] {
+        assert!(html.contains(badge), "a search result lacks {badge}");
+    }
+    assert!(html.contains(
+        r#"<td data-label="Date" class="when">${esc(fmtDate(t.timestamp || t.created_at))}</td>"#
     ));
 
     let _ = std::fs::remove_dir_all(&dir);

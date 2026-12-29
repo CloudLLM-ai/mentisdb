@@ -118,6 +118,18 @@ UNRELEASED
   - BREAKING (public API): the log pane holds `tui::LogLine` values: `TuiLogger::new`,
     `init_tui_logger`, `run_tui`, `TuiState::add_log` and `TuiState::log_lines` use it instead of
     `String`. `tui::ChainInfo` has a new field, `private`.
+  - feat(dashboard): a small gold pixel arrow marks the chosen item of the menu, a fainter one the
+    item or row under the pointer or the focus, and the same arrow the selected thought in the 3D
+    view. It takes the place of the pixel hand (`tests/dashboard_ui_tests.rs`).
+  - fix(dashboard): no page is cut off or scrolls sideways between 520 and 1500 pixels. Names wrap,
+    an agent's badge stays inside its card, a setting's description stands under its name, an
+    agent's signing keys are a list, and the columns used less move under the row's name. Up to
+    820 pixels each table row is a card (`tests/dashboard_ui_tests.rs`).
+  - change(dashboard): *Branch* and *Merge into* are in a *Manage* menu on each chain. The Branch,
+    Merge and Delete dialogs take the focus, give it back, and close with Escape
+    (`tests/dashboard_ui_tests.rs`).
+  - change(dashboard): buttons and fields have one height, and badges are larger, as in the
+    MentisChat dashboard. An agent's thoughts use the header and filter bar of the other pages.
 
 0.14.0.63 DEC/26/2026
   - fix(security): a bearer token limited to some chains stays in them whatever the shape of the

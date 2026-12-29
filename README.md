@@ -1897,6 +1897,8 @@ the HTTPS MCP and REST surfaces.
 Dashboard capabilities:
 
 - live chain listing with thought, agent, and storage-size counts
+- *Manage* menu on each chain: branch it from one of its thoughts, or merge it into another chain
+- every page fits a window from phone width up; on a narrow one each table row is a card
 - thought exploration with grouped ThoughtType filters, refs, and typed relations
 - chain-scoped ranked search with text and live-agent filters
 - grouped context bundles for seed-anchored supporting search context

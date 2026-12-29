@@ -232,3 +232,64 @@ fn the_chain_list_updates_the_totals_before_the_empty_case() {
         .unwrap();
     assert!(totals < empty, "totals come after the empty-list return");
 }
+
+/// One arrow, drawn once, marks the chosen menu item in full and what is under
+/// the pointer or the focus fainter. The 3D view points with the same arrow.
+#[test]
+fn one_arrow_marks_the_chosen_item_and_fainter_what_would_be() {
+    assert_eq!(THEME.matches("--arrow:").count(), 1);
+    assert_eq!(THEME.matches("clip-path: var(--arrow)").count(), 1);
+    assert!(THEME.contains(
+        ".nav-links a:not(.active)::before, tr.clickable > td:first-child::before { opacity: 0.45; }"
+    ));
+    let graph = include_str!("../src/dashboard_static/graph3d/graph3d.css");
+    assert!(graph.contains("clip-path: var(--arrow)"));
+    assert!(!THEME.contains("--hand") && !graph.contains("--hand"));
+}
+
+/// Branch and Merge into stand in the chain's Manage menu, which opens as a
+/// `details` element and so takes the keyboard. Escape closes it.
+#[test]
+fn branch_and_merge_into_are_in_the_manage_menu_of_a_chain() {
+    let row = &INDEX[INDEX.find("<details class=\"menu\"").expect("a menu")..];
+    let menu = &row[..row.find("</details>").unwrap()];
+    assert!(menu.contains("<summary"));
+    assert!(menu.contains("Branch") && menu.contains("Merge into"));
+    assert!(INDEX.contains("closeMenus"));
+}
+
+/// On a narrow window a table row is a card, so every cell that shows a value
+/// there names its column.
+#[test]
+fn every_table_of_records_becomes_cards_on_a_narrow_window() {
+    assert!(THEME.contains(".stack thead { display: none; }"));
+    for label in [
+        "Thoughts", "Agents", "Chain", "Type", "Role", "Agent", "Date", "Status", "Scope",
+    ] {
+        assert!(
+            INDEX.contains(&format!("data-label=\"{label}\"")),
+            "no cell is labelled {label}"
+        );
+    }
+}
+
+/// The explorer, an agent's page and an agent's thoughts draw one table.
+#[test]
+fn thoughts_are_drawn_by_one_table() {
+    assert_eq!(INDEX.matches("function thoughtTable(").count(), 1);
+    assert!(INDEX.matches("thoughtTable(").count() >= 4);
+}
+
+/// Buttons and fields share one height, which grows on a phone.
+#[test]
+fn buttons_and_fields_share_one_height() {
+    assert!(THEME.contains("--tap: 40px;") && THEME.contains("--tap: 44px;"));
+    assert!(!INDEX.contains("min-height:30px"));
+}
+
+/// The menu marks Agents while an agent's thoughts are open, and Chains while
+/// a chain's 3D view is.
+#[test]
+fn the_menu_marks_the_section_of_every_page() {
+    assert!(INDEX.contains("{ graph: 'chains', 'agent-thoughts': 'agents' }[section] || section"));
+}
