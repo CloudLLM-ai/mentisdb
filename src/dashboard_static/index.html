@@ -2702,7 +2702,7 @@
                   : '—'}</td>` : ''}
                 <td class="text"><div class="excerpt">${esc(content.length > 160 ? `${content.slice(0, 160)}…` : content)}</div>${rows[i]?.badges || ''}</td>
                 <td data-label="Date" class="when">${esc(fmtDate(t.timestamp || t.created_at))}</td>
-                <td class="row-actions"><button class="btn btn-sm btn-glyph" title="Branch from this thought" aria-label="Branch from this thought" data-act="branch" data-chain="${esc(chainKey || '')}" data-thought="${esc(t.id || t.thought_id || '')}">⑂</button></td>
+                <td class="row-actions corner"><button class="btn btn-sm btn-glyph" title="Branch from this thought" aria-label="Branch from this thought" data-act="branch" data-chain="${esc(chainKey || '')}" data-thought="${esc(t.id || t.thought_id || '')}">⑂</button></td>
               </tr>`;
           }).join('')}
         </tbody>
@@ -2950,7 +2950,7 @@
         <!-- RIGHT: Public Keys -->
         <div class="card">
           <div class="card-title" title="Cryptographic keys used to verify signed thoughts from this agent">Public Keys</div>
-          <div id="keys-wrap">${buildKeysTable(agent.public_keys || [])}</div>
+          <div id="keys-wrap">${buildKeyList(agent.public_keys || [])}</div>
           <div class="divided">
             <div class="section-label">Add Key</div>
             <div class="form-group"><label title="Unique identifier for this signing key">Key ID</label><input type="text" id="nk-id" placeholder="e.g. my-key-v1" title="A descriptive name like 'production-v1' or 'laptop-key'"></div>
@@ -2986,10 +2986,10 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="btn btn-secondary btn-sm" id="ad-export-btn" title="Export this agent's thoughts as a MEMORY.md file">Export Memory…</button>
             <button class="btn btn-secondary btn-sm" id="ad-copy-btn" title="Copy this agent's thoughts to another chain">Copy to Chain…</button>
-            <a class="btn btn-secondary btn-sm" href="#agent-thoughts/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}" title="View all thoughts by this agent in a dedicated explorer">All ${esc(agent.display_name || agentId)}'s thoughts on ${esc(chainKey)} →</a>
+            <a class="btn btn-secondary btn-sm" href="#agent-thoughts/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}" title="View all thoughts by this agent in a dedicated explorer">All thoughts on this chain →</a>
           </div>
         </div>
-        <div id="ad-thoughts-chains" style="margin-bottom:10px"></div>
+        <div id="ad-thoughts-chains" class="page-actions" style="margin-bottom:10px"></div>
         <div id="ad-thoughts"><div class="spinner-wrap"><div class="spinner"></div></div></div>
       </div>
     `;
@@ -3124,10 +3124,7 @@
           .filter(([ck, entry]) => agentsFromChainEntry(entry).some(a => a.agent_id === agentId || a.id === agentId));
         if (chains.length <= 1) return; // only show if more than the current chain
         chainsEl.innerHTML = chains.map(([ck]) =>
-          `<a class="btn btn-secondary btn-sm" style="margin-right:6px;margin-bottom:4px"
-              href="#agent-thoughts/${encodeURIComponent(ck)}/${encodeURIComponent(agentId)}">
-            ${esc(displayName)}'s thoughts on ${esc(ck)} →
-          </a>`
+          `<a class="btn btn-secondary btn-sm" href="#agent-thoughts/${encodeURIComponent(ck)}/${encodeURIComponent(agentId)}" title="${esc(displayName)}'s thoughts on ${esc(ck)}">Thoughts on ${esc(ck)} →</a>`
         ).join('');
       })
       .catch(() => {});
@@ -3433,34 +3430,29 @@
     load();
   }
 
-  function buildKeysTable(keys) {
+  function buildKeyList(keys) {
     if (!keys || !keys.length) return '<div class="empty-state" style="padding:12px 0">No public keys registered.</div>';
     return `
-      <div class="table-wrap"><table class="stack">
-        <thead><tr><th>Key ID</th><th>Algorithm</th><th>Public key</th><th></th></tr></thead>
-        <tbody>
-          ${keys.map(k => {
-            const hex = agentKeyPublicHex(k);
-            const revoked = Boolean(k.revoked_at);
-            return `
-            <tr>
-              <td class="name mono">${esc(k.key_id)}</td>
-              <td data-label="Algorithm"><span class="badge badge-gray">${esc(k.algorithm)}</span>${revoked ? ' <span class="badge badge-red">revoked</span>' : ''}</td>
-              <td data-label="Public key" class="mono" title="${esc(hex)}">${hex ? esc(hex.slice(0, 8) + '…' + hex.slice(-8)) : '—'}</td>
-              <td class="row-actions">
-                ${hex ? `<button class="btn btn-secondary btn-sm copy-key-btn" data-pub="${esc(hex)}" title="Copy the public key (64 hex characters) to paste into a chain's Access panel or mentisdb chain access allow">Copy</button>` : ''}
-                ${hex && !revoked ? `<button class="btn btn-secondary btn-sm allow-key-btn" data-kid="${esc(k.key_id)}" data-pub="${esc(hex)}" title="Let this key write to, and read, a private chain">Allow on chain…</button>` : ''}
-                <button class="btn btn-danger btn-sm del-key-btn" data-kid="${esc(k.key_id)}">Delete</button>
-              </td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table></div>
+      <ul class="key-list">
+        ${keys.map(k => {
+          const hex = agentKeyPublicHex(k);
+          return `
+          <li>
+            <div class="key-name"><strong class="mono">${esc(k.key_id)}</strong> <span class="badge badge-gray">${esc(k.algorithm)}</span>${k.revoked_at ? ' <span class="badge badge-red">revoked</span>' : ''}</div>
+            <div class="mono" title="${esc(hex)}">${hex ? esc(hex.slice(0, 8) + '…' + hex.slice(-8)) : 'No public key'}</div>
+            <div class="key-actions">
+              ${hex ? `<button class="btn btn-secondary btn-sm copy-key-btn" data-pub="${esc(hex)}" title="Copy the public key (64 hex characters) to paste into a chain's Access panel or mentisdb chain access allow">Copy</button>` : ''}
+              ${hex && !k.revoked_at ? `<button class="btn btn-secondary btn-sm allow-key-btn" data-kid="${esc(k.key_id)}" data-pub="${esc(hex)}" title="Let this key write to, and read, a private chain">Allow on chain…</button>` : ''}
+              <button class="btn btn-danger btn-sm del-key-btn" data-kid="${esc(k.key_id)}">Delete</button>
+            </div>
+          </li>`;
+        }).join('')}
+      </ul>
       <div id="allow-key-panel"></div>
     `;
   }
 
-  // Delete, Copy and "Allow on chain…" on every row of the keys table.
+  // Delete, Copy and "Allow on chain…" on every key of the list.
   function wireKeyActions(chainKey, agentId) {
     wireKeyDelete(chainKey, agentId);
     document.querySelectorAll('.copy-key-btn').forEach(btn => {
@@ -3482,7 +3474,7 @@
     });
   }
 
-  // Inline picker under the keys table: choose a chain, see whether it is
+  // Inline picker under the key list: choose a chain, see whether it is
   // private and whether the key is already allowed, then allow it through the
   // operator route (POST /dashboard/api/chains/{chain}/access, op allow_key;
   // PIN required, the same as `mentisdb chain access allow`). The agent's own
@@ -3660,7 +3652,7 @@
     return api(`/dashboard/api/agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}`)
       .then(a => {
         const wrap = document.getElementById('keys-wrap');
-        if (wrap) { wrap.innerHTML = buildKeysTable(a.public_keys || []); wireKeyActions(chainKey, agentId); }
+        if (wrap) { wrap.innerHTML = buildKeyList(a.public_keys || []); wireKeyActions(chainKey, agentId); }
       });
   }
 

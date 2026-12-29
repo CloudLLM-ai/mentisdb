@@ -822,20 +822,18 @@ async fn test_allow_on_chain_flow_against_the_dashboard() {
 
 /// Static pins: Copy and Allow carry only the public key (from
 /// `agentKeyPublicHex`), revoked keys get no Allow button, the picker posts
-/// `allow_key` to the operator access route, and both table renders wire the
+/// `allow_key` to the operator access route, and both renders of the list wire the
 /// new buttons.
 #[test]
-fn test_keys_table_offers_copy_and_allow_with_the_public_key_only() {
-    let table = &INDEX_HTML[INDEX_HTML.find("function buildKeysTable").unwrap()
+fn test_key_list_offers_copy_and_allow_with_the_public_key_only() {
+    let list = &INDEX_HTML[INDEX_HTML.find("function buildKeyList").unwrap()
         ..INDEX_HTML.find("function wireKeyActions").unwrap()];
-    assert!(table.contains("const hex = agentKeyPublicHex(k);"));
-    assert!(table.contains(r#"copy-key-btn" data-pub="${esc(hex)}""#));
-    assert!(table
-        .contains("hex && !revoked ? `<button class=\"btn btn-secondary btn-sm allow-key-btn\""));
-    assert!(
-        !table.contains("seed"),
-        "the table never sees a private key"
-    );
+    assert!(list.contains("const hex = agentKeyPublicHex(k);"));
+    assert!(list.contains(r#"copy-key-btn" data-pub="${esc(hex)}""#));
+    assert!(list.contains(
+        "hex && !k.revoked_at ? `<button class=\"btn btn-secondary btn-sm allow-key-btn\""
+    ));
+    assert!(!list.contains("seed"), "the list never sees a private key");
 
     let panel = &INDEX_HTML[INDEX_HTML.find("function openAllowKeyPanel").unwrap()
         ..INDEX_HTML.find("function wireKeyDelete").unwrap()];
