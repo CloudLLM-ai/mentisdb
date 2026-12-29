@@ -216,11 +216,7 @@ async fn the_command_line_fails_on_blank_content() {
             format!("{:?}", std::process::ExitCode::SUCCESS),
             "{command:?}"
         );
-        if command[0] == "add" {
-            assert!(err.contains("400"), "{command:?}: {err}");
-        } else {
-            assert!(err.contains(REFUSAL), "{command:?}: {err}");
-        }
+        assert!(err.contains(REFUSAL), "{command:?}: {err}");
     }
 }
 

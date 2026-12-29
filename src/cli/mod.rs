@@ -331,8 +331,10 @@ fn resolve_mentisdb_dir(dir: &Option<String>) -> PathBuf {
 /// defaults to `fact-learned` when `--type` is omitted, matching the documented
 /// CLI behavior. An explicit `--type` is validated locally against
 /// [`crate::ThoughtType`], so a typo fails with the list of valid types instead
-/// of an opaque server-side rejection.
+/// of an opaque server-side rejection. Content is checked the same way, with
+/// [`crate::ThoughtInput::check_content`].
 pub fn build_add_body(cmd: &AddCommand) -> Result<serde_json::Value, String> {
+    crate::ThoughtInput::check_content(&cmd.content).map_err(|error| error.to_string())?;
     let thought_type = match cmd.thought_type.as_deref() {
         Some(raw) => raw
             .parse::<crate::ThoughtType>()

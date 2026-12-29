@@ -54,7 +54,8 @@ UNRELEASED
   - fix: a new thought without content is refused. Empty or whitespace-only content was saved, and
     with a `Supersedes`, `Corrects` or `Invalidates` relation it hid the thought it named; an empty
     standard input to `mentisdb thought append -` was enough. `MentisDb::append_thought` now fails
-    with `InvalidInput`, REST answers 400, and no chain is created for the refused save. A chain
+    with `InvalidInput`, REST answers 400, and no chain is created for the refused save.
+    `mentisdb add` says why before it contacts the daemon (`tests/cli_payload_tests.rs`). A chain
     that already holds an empty thought still opens, verifies, merges, branches and restores.
     New `ThoughtInput::check_content` and `MentisDb::append_copied_thought`
     (`tests/empty_thought_tests.rs`).
