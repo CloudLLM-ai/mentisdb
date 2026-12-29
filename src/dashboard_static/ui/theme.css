@@ -1,7 +1,7 @@
 /* The dashboard's look: the menu screens of 32-bit role-playing games.
  *
  * Same palette, faces and CRT options as mentisdb.com ("Memory Card", v4), with
- * the blue gradient windows, hand cursor and help line of a console RPG menu.
+ * the blue gradient windows, menu arrow and help line of a console RPG menu.
  * Pixel faces are for headings, labels and numbers; anything to be read is set
  * in Atkinson Hyperlegible. Shared by index.html and login.html, so it is
  * served without the PIN and must never hold data.
@@ -51,7 +51,8 @@
   --window: linear-gradient(155deg, #22368f 0, #182668 34%, #101a50 68%, #0b123c 100%);
   --rim: 0 0 0 2px var(--ink), inset 0 0 0 2px #5268b8, inset 0 0 0 3px var(--ink);
   --drop: 5px 5px 0 1px rgba(4, 8, 24, 0.75);
-  --hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 13' shape-rendering='crispEdges'%3E%3Cpath fill='%23040818' d='M6 0h4v1h-4zM5 1h1v1h-1zM10 1h1v1h-1zM4 2h1v1h-1zM10 2h6v1h-6zM2 3h3v1h-3zM15 3h1v1h-1zM1 4h1v1h-1zM4 4h1v1h-1zM14 4h2v1h-2zM0 5h1v1h-1zM4 5h2v1h-2zM9 5h6v1h-6zM0 6h1v1h-1zM9 6h1v1h-1zM0 7h1v1h-1zM10 7h1v1h-1zM0 8h1v1h-1zM10 8h1v1h-1zM0 9h1v1h-1zM9 9h1v1h-1zM1 10h1v1h-1zM9 10h1v1h-1zM2 11h1v1h-1zM8 11h1v1h-1zM3 12h5v1h-5z'/%3E%3Cpath fill='%23fff' d='M6 1h4v1h-4zM5 2h5v1h-5zM5 3h10v1h-10zM2 4h2v1h-2zM5 4h9v1h-9zM1 5h3v1h-3zM6 5h3v1h-3zM1 6h8v1h-8zM1 7h9v1h-9zM1 8h8v1h-8zM1 9h8v1h-8zM2 10h5v1h-5z'/%3E%3Cpath fill='%239aa9de' d='M9 8h1v1h-1zM7 10h2v1h-2zM3 11h5v1h-5z'/%3E%3C/svg%3E");
+  /* A pixel arrow to the right, as a clip path. It marks what is chosen in a menu. */
+  --arrow: polygon(0 0, 33% 0, 33% 12.5%, 50% 12.5%, 50% 25%, 75% 25%, 75% 37.5%, 100% 37.5%, 100% 62.5%, 75% 62.5%, 75% 75%, 50% 75%, 50% 87.5%, 33% 87.5%, 33% 100%, 0 100%);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -117,13 +118,13 @@ nav { position: sticky; top: 0; z-index: 100; display: flex; align-items: center
 .nav-links a { position: relative; display: flex; align-items: center; min-height: var(--tap); padding: 6px 12px 6px 26px; font-family: var(--px-sm); font-size: 0.93rem; font-weight: 700; color: var(--text-2); white-space: nowrap; }
 .nav-links a:hover { color: var(--amber); }
 .nav-links a.active { color: var(--text); text-shadow: 2px 2px 0 var(--ink); }
-/* The hand points at what is chosen, and at what would be. */
+/* The arrow points at what is chosen and, fainter, at what would be. */
 .nav-links a.active::before, .nav-links a:hover::before, .nav-links a:focus-visible::before,
 tr.clickable:hover > td:first-child::before, tr.clickable:focus-visible > td:first-child::before {
-  content: ""; position: absolute; left: 0; top: 50%; width: 26px; height: 21px; background: var(--hand) center / contain no-repeat; transform: translateY(-50%); pointer-events: none;
+  content: ""; position: absolute; left: 8px; top: 50%; width: 12px; height: 16px; background: var(--amber); clip-path: var(--arrow); transform: translateY(-50%); pointer-events: none;
 }
 .nav-links a:hover::before, tr.clickable:hover > td:first-child::before, tr.clickable:focus-visible > td:first-child::before { animation: point 0.6s steps(1) infinite; }
-.nav-links:hover a.active:not(:hover)::before { opacity: 0.35; }
+.nav-links a:not(.active)::before, tr.clickable > td:first-child::before { opacity: 0.45; }
 .hud { display: none; }
 .hud div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .hud dt { font-family: var(--px-sm); font-size: 0.8rem; color: var(--blue); }
@@ -152,7 +153,7 @@ tr.clickable:hover > td:first-child::before, tr.clickable:focus-visible > td:fir
   body:not(.g3d-open, .title-screen) .nav-brand img { height: 26px; }
   body:not(.g3d-open, .title-screen) .nav-links { flex-direction: column; padding: 12px 10px; margin-right: 8px; background: var(--window); border: 2px solid var(--silver); box-shadow: var(--rim), var(--drop); }
   body:not(.g3d-open, .title-screen) .nav-links a { padding: 9px 4px 9px 36px; font-size: 0.93rem; }
-  body:not(.g3d-open, .title-screen) .nav-links a::before { left: 3px; }
+  body:not(.g3d-open, .title-screen) .nav-links a::before { left: 13px; }
   body:not(.g3d-open, .title-screen) .hud { display: grid; gap: 9px; margin: auto 8px 0 0; padding: 14px 15px; }
   body:not(.g3d-open, .title-screen) .retro-dock { margin: 0 8px 0 0; }
   body:not(.g3d-open, .title-screen) .retro-toggle { flex: 1; }
