@@ -238,7 +238,7 @@ fn agent_identity() -> Vec<Flag> {
             "agent_name",
             Kind::Text,
             "NAME",
-            "Producing agent display name.",
+            "Producing agent display name (default: keep the current one, or the id for a new agent).",
         ),
         Flag::opt(
             "agent-owner",

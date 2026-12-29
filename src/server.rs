@@ -4738,25 +4738,20 @@ impl MentisDbService {
         let bootstrapped = {
             let is_empty = chain.read().await.thoughts().is_empty();
             if is_empty {
-                let (agent_id, agent_name, agent_owner) = self.resolve_agent_identity(
-                    Some(&chain_key),
+                let (agent_id, agent_name, agent_owner) = resolve_agent_identity(
                     request.agent_id.as_deref(),
                     request.agent_name.as_deref(),
                     request.agent_owner.as_deref(),
                     "system",
-                    "MentisDB",
+                    Some("MentisDB"),
                 );
-                let input = ThoughtInput::new(ThoughtType::Summary, request.content)
-                    .with_agent_name(agent_name)
+                let mut input = ThoughtInput::new(ThoughtType::Summary, request.content)
                     .with_role(ThoughtRole::Checkpoint)
                     .with_importance(request.importance.unwrap_or(1.0))
                     .with_tags(request.tags.unwrap_or_default())
                     .with_concepts(request.concepts.unwrap_or_default());
-                let input = if let Some(agent_owner) = agent_owner {
-                    input.with_agent_owner(agent_owner)
-                } else {
-                    input
-                };
+                input.agent_name = agent_name;
+                input.agent_owner = agent_owner;
                 let thought = Self::append_for_caller(&chain, &agent_id, input).await?;
                 let guard = chain.read().await;
                 self.log_interaction(InteractionLogEntry {
@@ -4827,18 +4822,15 @@ impl MentisDbService {
             .map(parse_thought_role)
             .transpose()?
             .unwrap_or(ThoughtRole::Memory);
-        let fallback_agent_id = chain_key.clone();
-        let (agent_id, agent_name, agent_owner) = self.resolve_agent_identity(
-            Some(&chain_key),
+        let (agent_id, agent_name, agent_owner) = resolve_agent_identity(
             request.agent_id.as_deref(),
             request.agent_name.as_deref(),
             request.agent_owner.as_deref(),
-            &fallback_agent_id,
-            &fallback_agent_id,
+            &chain_key,
+            None,
         );
 
         let mut input = ThoughtInput::new(thought_type, request.content)
-            .with_agent_name(agent_name)
             .with_role(role)
             .with_importance(request.importance.unwrap_or(0.5))
             .with_tags(request.tags.unwrap_or_default())
@@ -4871,9 +4863,8 @@ impl MentisDbService {
         if !parsed_relations.is_empty() {
             input = input.with_relations(parsed_relations);
         }
-        if let Some(agent_owner) = agent_owner {
-            input = input.with_agent_owner(agent_owner);
-        }
+        input.agent_name = agent_name;
+        input.agent_owner = agent_owner;
         if let Some(signing_key_id) = request.signing_key_id {
             input = input.with_signing_key_id(signing_key_id);
         }
@@ -4945,26 +4936,22 @@ impl MentisDbService {
             .map(parse_thought_type)
             .transpose()?
             .unwrap_or(ThoughtType::LessonLearned);
-        let fallback_agent_id = chain_key.clone();
-        let (agent_id, agent_name, agent_owner) = self.resolve_agent_identity(
-            Some(&chain_key),
+        let (agent_id, agent_name, agent_owner) = resolve_agent_identity(
             request.agent_id.as_deref(),
             request.agent_name.as_deref(),
             request.agent_owner.as_deref(),
-            &fallback_agent_id,
-            &fallback_agent_id,
+            &chain_key,
+            None,
         );
 
         let mut input = ThoughtInput::new(thought_type, request.content)
-            .with_agent_name(agent_name)
             .with_role(ThoughtRole::Retrospective)
             .with_importance(request.importance.unwrap_or(0.7))
             .with_tags(request.tags.unwrap_or_default())
             .with_concepts(request.concepts.unwrap_or_default())
             .with_refs(request.refs.unwrap_or_default());
-        if let Some(agent_owner) = agent_owner {
-            input = input.with_agent_owner(agent_owner);
-        }
+        input.agent_name = agent_name;
+        input.agent_owner = agent_owner;
         if let Some(signing_key_id) = request.signing_key_id {
             input = input.with_signing_key_id(signing_key_id);
         }
@@ -7270,44 +7257,6 @@ impl MentisDbService {
             .filter(|value| !value.is_empty())
             .unwrap_or(&self.config.default_chain_key)
             .to_string()
-    }
-
-    fn resolve_agent_identity(
-        &self,
-        chain_key: Option<&str>,
-        agent_id: Option<&str>,
-        agent_name: Option<&str>,
-        agent_owner: Option<&str>,
-        default_agent_id: &str,
-        default_agent_name: &str,
-    ) -> (String, String, Option<String>) {
-        let fallback_agent_id = if default_agent_id.is_empty() {
-            self.resolve_chain_key(chain_key)
-        } else {
-            default_agent_id.to_string()
-        };
-        let resolved_agent_id = agent_id
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or(fallback_agent_id);
-        let resolved_agent_name = agent_name
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| {
-                if default_agent_name.is_empty() {
-                    resolved_agent_id.clone()
-                } else {
-                    default_agent_name.to_string()
-                }
-            });
-        let resolved_agent_owner = agent_owner
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned);
-
-        (resolved_agent_id, resolved_agent_name, resolved_agent_owner)
     }
 
     /// Whether `chain_key` has private segments. The caller may hold the
@@ -10817,7 +10766,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         )
         .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key."))
         .with_parameter(ToolParameter::new("agent_id", ToolParameterType::String).with_description("Optional producing agent id. Defaults to the chain key when omitted."))
-        .with_parameter(ToolParameter::new("agent_name", ToolParameterType::String).with_description("Optional producing agent name."))
+        .with_parameter(ToolParameter::new("agent_name", ToolParameterType::String).with_description("Optional producing agent name. Without it a known agent keeps its name, and a new one is called by its id."))
         .with_parameter(ToolParameter::new("agent_owner", ToolParameterType::String).with_description("Optional producing agent owner or tenant label."))
         .with_parameter(ToolParameter::new("thought_type", ToolParameterType::String).with_description("Semantic type of the thought.").required())
         .with_parameter(ToolParameter::new("content", ToolParameterType::String).with_description("Concise durable memory content.").required())
@@ -10839,7 +10788,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
         )
         .with_parameter(ToolParameter::new("chain_key", ToolParameterType::String).with_description("Optional durable chain key."))
         .with_parameter(ToolParameter::new("agent_id", ToolParameterType::String).with_description("Optional producing agent id. Defaults to the chain key when omitted."))
-        .with_parameter(ToolParameter::new("agent_name", ToolParameterType::String).with_description("Optional producing agent name."))
+        .with_parameter(ToolParameter::new("agent_name", ToolParameterType::String).with_description("Optional producing agent name. Without it a known agent keeps its name, and a new one is called by its id."))
         .with_parameter(ToolParameter::new("agent_owner", ToolParameterType::String).with_description("Optional producing agent owner or tenant label."))
         .with_parameter(ToolParameter::new("thought_type", ToolParameterType::String).with_description("Optional retrospective thought type. Defaults to LessonLearned. Useful alternatives include Mistake, Correction, AssumptionInvalidated, StrategyShift, Insight, or Summary."))
         .with_parameter(ToolParameter::new("content", ToolParameterType::String).with_description("Concise lesson, correction, or operating guidance distilled from the struggle.").required())
@@ -12236,6 +12185,32 @@ fn query_is_empty(query: &ThoughtQuery) -> bool {
         && query.limit.is_none()
         && query.entity_type.is_none()
         && query.source_episode.is_none()
+}
+
+/// The agent id, display name and owner of a save.
+///
+/// A save that names no agent belongs to `default_agent_id`, called
+/// `default_agent_name`. A save that gives an id and no name has no name here:
+/// the agent registry then keeps the name it has, and calls a new agent by its id.
+fn resolve_agent_identity(
+    agent_id: Option<&str>,
+    agent_name: Option<&str>,
+    agent_owner: Option<&str>,
+    default_agent_id: &str,
+    default_agent_name: Option<&str>,
+) -> (String, Option<String>, Option<String>) {
+    let given = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+    };
+    let (agent_id, default_agent_name) = match given(agent_id) {
+        Some(agent_id) => (agent_id, None),
+        None => (default_agent_id.to_string(), default_agent_name),
+    };
+    let agent_name = given(agent_name).or_else(|| default_agent_name.map(ToOwned::to_owned));
+    (agent_id, agent_name, given(agent_owner))
 }
 
 fn parse_thought_type(input: &str) -> Result<ThoughtType, Box<dyn Error + Send + Sync>> {
