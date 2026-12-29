@@ -64,7 +64,9 @@ UNRELEASED
   - fix(server): a save without `agent_name` keeps the agent's name. An append or a retrospective
     over REST, MCP or the command line renamed the agent to the chain key, and a bootstrap renamed
     it to "MentisDB"; the name is part of what search reads. A new agent without a name is now
-    called by its id (`tests/agent_name_default_tests.rs`).
+    called by its id (`tests/agent_name_default_tests.rs`). Upgrading does not repair a name that
+    is already wrong: set it once with `mentisdb_upsert_agent` and `display_name`, or
+    `mentisdb agent upsert`.
   - fix: every live chain is set up the same way, whoever opens it. A chain the web dashboard
     opened, reloaded or created delivered no webhooks and skipped deduplication, and so did a
     branch made from the dashboard, REST or MCP, which also took neither the auto flush setting
