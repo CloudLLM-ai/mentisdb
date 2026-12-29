@@ -161,9 +161,9 @@ tr.clickable:hover > td:first-child::before, tr.clickable:focus-visible > td:fir
   .help-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 }
 @media (max-width: 1099px) { nav { flex-wrap: wrap; } }
+@media (max-width: 1000px) { .nav-links { order: 3; } }
 @media (max-width: 600px) {
   nav { position: static; gap: 6px 10px; padding: 8px 10px; }
-  .nav-links { order: 3; }
   .nav-links a { padding: 7px 8px 7px 24px; font-size: 0.86rem; }
   #app { padding: 14px 12px 40px; }
   .card { padding: 14px 12px; }
@@ -206,7 +206,7 @@ tr.clickable:focus-visible { outline-offset: -3px; }
 td.when, td.size { color: var(--text-3); }
 td.size { white-space: nowrap; }
 td.when { min-width: 96px; font-size: 0.88rem; }
-td.name { overflow-wrap: anywhere; }
+td.name { min-width: 136px; overflow-wrap: anywhere; }
 /* The start of a thought: two lines, however long it is. */
 td.text { width: 50%; min-width: 180px; color: var(--text-2); }
 .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -227,6 +227,10 @@ td.text { width: 50%; min-width: 180px; color: var(--text-2); }
   .stack td[data-label] { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; text-align: right; overflow-wrap: anywhere; }
   .stack td[data-label]::before { content: attr(data-label); flex: none; font-family: var(--px-sm); font-size: 0.88rem; color: var(--blue); }
   .stack td.row-actions { padding-top: 10px; text-align: left; }
+  /* A single small button stands in the card's corner. */
+  .stack tr { position: relative; }
+  .stack td.corner { position: absolute; top: 8px; right: 12px; padding: 0; }
+  .stack tr:has(> .corner) > td:first-child { display: flex; align-items: center; min-height: var(--tap); }
 }
 /* Save files: a memory card in front of each chain. */
 .save-file { overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 10px; font-weight: 700; }
@@ -271,6 +275,8 @@ td.text { width: 50%; min-width: 180px; color: var(--text-2); }
 .btn:hover:not(:disabled) { --face: var(--amber); --lit: #ffe9a8; --shade: #c48e00; color: var(--amber-ink); }
 .btn:active:not(:disabled) { transform: translate(1px, 1px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* A link can carry a chain's name, which may be long. */
+a.btn { white-space: normal; overflow-wrap: anywhere; }
 .btn-sm { padding: 4px 11px; }
 .btn-glyph { width: var(--tap); padding: 0; font: 700 17px/1 var(--mono); }
 .row-actions { white-space: nowrap; }
@@ -402,6 +408,10 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 .diff-ctx { color: var(--text-3); }
 
 /* ── Details, settings, tokens ────────────────────────────────────────── */
+.key-list { display: grid; gap: 10px; list-style: none; }
+.key-list li { display: grid; gap: 8px; padding: 12px; background: var(--well); border: 2px solid var(--edge-mid); border-radius: 3px; }
+.key-name { overflow-wrap: anywhere; }
+.key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .kv { display: flex; gap: 10px; margin-bottom: 7px; align-items: baseline; }
 .kv-k { flex: none; min-width: 96px; font-family: var(--px-sm); font-size: 0.8rem; color: var(--blue); }
 .kv-v { overflow-wrap: anywhere; }
@@ -409,7 +419,7 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 .st-desc { margin-top: 3px; max-width: 80ch; color: var(--text-2); font-size: 0.92rem; line-height: 1.45; overflow-wrap: anywhere; }
 .st-value { width: 26%; }
 .st-default { width: 24%; }
-.st-reset { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--text-3); overflow-wrap: anywhere; }
+.st-reset { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; color: var(--text-3); overflow-wrap: anywhere; }
 .settings-table input.changed { border-color: var(--amber); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
 .settings-msg { color: var(--text-2); }
@@ -424,9 +434,9 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 .token-chain-picker.disabled { opacity: 0.55; }
 .token-chain-table { table-layout: fixed; }
 .token-chain-table td { padding: 0; }
-.token-chain-option { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 11px; white-space: nowrap; cursor: pointer; }
+.token-chain-option { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 11px; cursor: pointer; }
 .token-chain-option select { flex: none; width: auto; }
-.token-chain-option .mono { overflow: hidden; text-overflow: ellipsis; }
+.token-chain-option .mono { min-width: 0; overflow-wrap: anywhere; }
 .token-secret { position: relative; margin: 12px 0; min-height: calc(var(--tap) + 16px); padding: 11px 58px 11px 12px; background: var(--well); border: 2px solid var(--amber); border-radius: 3px; word-break: break-all; }
 .token-secret-copy { position: absolute; top: 6px; right: 6px; width: var(--tap); height: var(--tap); display: inline-flex; align-items: center; justify-content: center; border: 0; cursor: pointer; color: var(--text); background: var(--panel-hi); box-shadow: inset 1px 1px 0 var(--edge-hi), inset -1px -1px 0 var(--edge-mid); }
 .token-secret-copy:hover { color: var(--amber-ink); background: var(--amber); }
