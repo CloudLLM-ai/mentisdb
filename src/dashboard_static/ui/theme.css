@@ -227,7 +227,7 @@ td.text { width: 50%; min-width: 180px; color: var(--text-2); }
 .save-file::before { content: ""; flex: none; width: 12px; height: 16px; background: linear-gradient(var(--amber) 0 0) 2px 11px / 8px 3px no-repeat, var(--brand); clip-path: polygon(0 0, 66% 0, 100% 25%, 100% 100%, 0 100%); }
 
 /* ── Party: the agents of a chain ─────────────────────────────────────── */
-.party { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-bottom: 26px; }
+.party { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin-bottom: 26px; }
 .party > .empty-state, .party > .spinner-wrap { grid-column: 1 / -1; }
 .party-member { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 4px 14px; padding: 14px; color: var(--text); }
 .party-member:hover { color: var(--text); border-color: var(--amber); }
@@ -235,10 +235,10 @@ td.text { width: 50%; min-width: 180px; color: var(--text-2); }
 .portrait { display: block; width: 60px; height: 60px; border: 2px solid var(--silver); border-radius: 3px; box-shadow: 0 0 0 2px var(--ink); background: linear-gradient(180deg, #3a54b4, #0b123c); }
 .portrait svg { display: block; width: 100%; height: 100%; }
 .party-info { min-width: 0; display: grid; gap: 3px; }
-.party-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.party-name { font-weight: 700; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.party-id { font-size: 0.82rem; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.party-stat { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 8px; }
+.party-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.party-name { font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+.party-id { font-size: 0.82rem; color: var(--text-2); overflow-wrap: anywhere; }
+.party-stat { grid-column: 1 / -1; align-self: end; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 8px; }
 .party-stat span { font-family: var(--px-sm); font-size: 0.8rem; color: var(--blue); }
 .party-stat b { font-family: var(--px); font-size: 0.7rem; font-weight: 400; color: var(--amber); }
 
