@@ -1874,7 +1874,7 @@
   document.addEventListener('focusin', e => showHelp(e.target));
 
   // Rows that open something can be reached and opened from the keyboard, and
-  // the arrow keys move the hand through the menu, through a table and through
+  // the arrow keys move the focus through the menu, through a table and through
   // the agent cards.
   new MutationObserver(() => {
     document.querySelectorAll('tr.clickable:not([tabindex])').forEach(row => { row.tabIndex = 0; });

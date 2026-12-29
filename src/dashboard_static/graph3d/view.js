@@ -1171,10 +1171,10 @@ class GraphView {
       } else for (let x = Math.max(0, now.x - span); x <= now.x + span; x += span / 9) { const i = indexAtX(xs, x); if (Math.abs(xs[i] - x) < span / 9) tick(i); }
     }
 
-    // The hand points at the selected thought.
+    // The arrow points at the selected thought.
     if (this.selected != null) {
       const p = scene.project(scene.localOf(this.selected, v)), edge = scene.project(scene.localOf(this.selected, v).setY(layout.y[this.selected] + scene.half[this.selected]));
-      if (p && edge && p.y > 60 && p.y < height - 90) this.put(n++, 'g3d-hand', '', '#ffffff', p.x - Math.max(4, Math.hypot(p.x - edge.x, p.y - edge.y)), p.y);
+      if (p && edge && p.y > 60 && p.y < height - 90) this.put(n++, 'g3d-arrow', '', '#ffffff', p.x - Math.max(4, Math.hypot(p.x - edge.x, p.y - edge.y)), p.y);
     }
 
     // The match a search is standing on.

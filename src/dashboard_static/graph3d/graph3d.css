@@ -103,8 +103,8 @@ body.g3d-open > #app { flex: 1; min-height: 0; width: 100%; max-width: none; mar
 .g3d-tick { font: 11px/1.45 var(--px-sm); color: var(--text-2); text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink); }
 .g3d-callout { max-width: 280px; margin: -38px 0 0 -14px; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; background: var(--panel); border: 2px solid var(--c); box-shadow: 0 0 0 2px var(--ink); }
 
-/* The hand of the menus, pointing at the selected thought. */
-.g3d-hand::before { content: ''; position: absolute; right: 3px; top: -14px; width: 32px; height: 26px; background: var(--hand) center / contain no-repeat; animation: g3d-point 0.6s steps(1) infinite; }
+/* The arrow of the menus, pointing at the selected thought. */
+.g3d-arrow::before { content: ''; position: absolute; right: 6px; top: -13px; width: 18px; height: 24px; background: var(--amber); clip-path: var(--arrow); animation: g3d-point 0.6s steps(1) infinite; }
 @keyframes g3d-point { 50% { translate: -4px 0; } }
 
 .g3d-tip { position: absolute; top: 0; left: 0; max-width: 320px; padding: 8px 11px; pointer-events: none; z-index: 7; }
