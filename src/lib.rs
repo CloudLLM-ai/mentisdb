@@ -2833,6 +2833,35 @@ impl ThoughtInput {
             + self.refs.len()) as u64
     }
 
+    /// Check that `content` can be saved as a new thought: it must hold more
+    /// than whitespace.
+    ///
+    /// An empty thought says nothing, and one that supersedes, corrects or
+    /// invalidates another would hide it. [`MentisDb::append_thought`] makes this
+    /// check; call it earlier to refuse a save before a chain is created for it.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidInput` when `content` is empty or only whitespace.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mentisdb::ThoughtInput;
+    ///
+    /// assert!(ThoughtInput::check_content("The cache is warm.").is_ok());
+    /// assert!(ThoughtInput::check_content(" \n").is_err());
+    /// ```
+    pub fn check_content(content: &str) -> io::Result<()> {
+        if content.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "thought content is empty: nothing was saved",
+            ));
+        }
+        Ok(())
+    }
+
     /// Create a new input with default metadata.
     ///
     /// Defaults:
@@ -6861,6 +6890,7 @@ impl MentisDb {
     /// This is the primary write method when using MentisDB from a custom integration.
     ///
     /// The method will:
+    /// - Refuse content that is empty or only whitespace
     /// - Validate any `refs` (they must point to existing thoughts)
     /// - Automatically add `References` relations for any `refs`
     /// - Apply deduplication (if `dedup_threshold` was set at open time)
@@ -6889,8 +6919,28 @@ impl MentisDb {
     ///
     /// [`access::AccessError`] wrapped in `io::Error` (recover it with
     /// [`access::AccessError::from_io`]) when access control refuses the write;
-    /// other `io::Error`s for invalid references or storage failures.
+    /// other `io::Error`s for empty content (`InvalidInput`), invalid references
+    /// or storage failures.
     pub fn append_thought(&mut self, agent_id: &str, input: ThoughtInput) -> io::Result<&Thought> {
+        ThoughtInput::check_content(&input.content)?;
+        self.append_copied_thought(agent_id, input)
+    }
+
+    /// [`MentisDb::append_thought`] for a thought that is already stored on
+    /// another chain, as when chains are merged.
+    ///
+    /// The one difference is that the content may be empty: a chain can hold
+    /// such a thought, and it is copied like the rest. Use `append_thought` for
+    /// everything new.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`MentisDb::append_thought`], except the one for empty content.
+    pub fn append_copied_thought(
+        &mut self,
+        agent_id: &str,
+        input: ThoughtInput,
+    ) -> io::Result<&Thought> {
         self.append_thought_inner(agent_id, input, false)
     }
 

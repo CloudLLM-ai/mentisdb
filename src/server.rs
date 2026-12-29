@@ -4732,6 +4732,11 @@ impl MentisDbService {
             .as_deref()
             .map(parse_storage_adapter_kind)
             .transpose()?;
+        validate_chain_key_shape(&chain_key)?;
+        // A chain that has thoughts takes no new one here, so it needs no content.
+        if !self.chains.contains_key(&chain_key) && !self.chain_exists_on_disk(&chain_key) {
+            ThoughtInput::check_content(&request.content)?;
+        }
         let chain = self
             .get_or_create_chain(Some(&chain_key), storage_adapter)
             .await?;
@@ -4812,6 +4817,7 @@ impl MentisDbService {
         &self,
         request: AppendThoughtRequest,
     ) -> Result<AppendThoughtResponse, Box<dyn Error + Send + Sync>> {
+        ThoughtInput::check_content(&request.content)?;
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
         let chain = self.get_or_create_chain(Some(&chain_key), None).await?;
 
@@ -4927,6 +4933,7 @@ impl MentisDbService {
         &self,
         request: AppendRetrospectiveRequest,
     ) -> Result<AppendThoughtResponse, Box<dyn Error + Send + Sync>> {
+        ThoughtInput::check_content(&request.content)?;
         let chain_key = self.resolve_chain_key(request.chain_key.as_deref());
         let chain = self.get_or_create_chain(Some(&chain_key), None).await?;
 
@@ -7622,7 +7629,7 @@ impl MentisDbService {
         {
             let mut tgt = target_arc.write().await;
             for (agent_id, input) in remapped_thoughts {
-                tgt.append_thought(&agent_id, input).map_err(|e| {
+                tgt.append_copied_thought(&agent_id, input).map_err(|e| {
                     Box::new(io::Error::other(format!(
                         "append thought to target chain: {e}"
                     ))) as Box<dyn Error + Send + Sync>

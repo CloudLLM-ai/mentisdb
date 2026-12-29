@@ -2498,7 +2498,10 @@ async fn api_bootstrap_chain(
     validate_new_chain_key(&chain_key)?;
     let arc = match get_or_open_chain(&state, &chain_key).await {
         Ok(arc) => arc,
-        Err((StatusCode::NOT_FOUND, _)) => create_chain(&state, &chain_key).await?,
+        Err((StatusCode::NOT_FOUND, _)) => {
+            ThoughtInput::check_content(&body.content).map_err(write_error)?;
+            create_chain(&state, &chain_key).await?
+        }
         Err(err) => return Err(err),
     };
     let mut chain = arc.write().await;
@@ -3755,7 +3758,7 @@ async fn api_copy_agent_to_chain(
     let mut copied = 0usize;
     for input in agent_thoughts {
         dst_chain
-            .append_thought(&agent_id, input)
+            .append_copied_thought(&agent_id, input)
             .map_err(write_error)?;
         copied += 1;
     }
@@ -3949,7 +3952,8 @@ async fn api_merge_chains(
     {
         let mut tgt = target_arc.write().await;
         for (agent_id, input) in remapped_thoughts {
-            tgt.append_thought(&agent_id, input).map_err(write_error)?;
+            tgt.append_copied_thought(&agent_id, input)
+                .map_err(write_error)?;
             thoughts_copied += 1;
         }
     }

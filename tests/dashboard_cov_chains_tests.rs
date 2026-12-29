@@ -345,3 +345,42 @@ async fn vector_sidecar_routes_change_state_and_validate_input() {
     let (status, _) = call("nope", "rebuild", json!({"confirm_delete": true})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// The bootstrap form refuses a thought without content. An empty thought that
+/// is already stored is carried by a copy and by a merge.
+#[tokio::test]
+async fn an_empty_thought_is_refused_when_new_and_carried_when_stored() {
+    let fx = open_with(|dir| {
+        seed_chain(dir, "source", &[("astro", ThoughtType::Insight, "first")]);
+        reopen(dir, "source")
+            .append_copied_thought("astro", ThoughtInput::new(ThoughtType::Insight, ""))
+            .unwrap();
+        seed_chain(dir, "target", &[("nova", ThoughtType::Summary, "seed")]);
+    });
+    let (status, out) = fx
+        .post(
+            "/dashboard/api/chains",
+            json!({"chain_key": "blank", "content": " \n"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+    let (_, list) = fx.get("/dashboard/api/chains").await;
+    assert_eq!(chain_keys(&list), ["source", "target"]);
+
+    let (status, out) = fx
+        .post(
+            "/dashboard/api/agents/source/astro/copy-to/copied",
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["copied"], 2);
+    let (status, out) = fx
+        .post(
+            "/dashboard/api/chains/merge",
+            json!({"source_chain_key": "source", "target_chain_key": "target"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["thoughts_copied"], 2);
+}
