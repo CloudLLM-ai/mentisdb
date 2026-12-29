@@ -73,6 +73,18 @@ fn add_body_rejects_unknown_thought_type_with_valid_options() {
     assert!(error.contains("Insight"), "error should list valid types");
 }
 
+/// Blank content fails locally with the reason instead of an opaque server 4xx.
+#[test]
+fn add_body_rejects_blank_content() {
+    for blank in ["", "  ", "\n\t"] {
+        let error = build_add_body(&add_command(blank, None)).unwrap_err();
+        assert!(
+            error.contains("thought content is empty"),
+            "{blank:?}: {error}"
+        );
+    }
+}
+
 /// Optional flags map onto their REST field names.
 #[test]
 fn add_body_carries_optional_fields() {
