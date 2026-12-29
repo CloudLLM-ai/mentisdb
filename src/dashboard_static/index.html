@@ -2358,7 +2358,7 @@
         </div>
         <div class="filter-item">
           <label title="Quick navigation to chain boundaries">Jump to</label>
-          <div style="display:flex;gap:6px">
+          <div class="filter-buttons">
             <button id="ex-genesis-btn" class="btn btn-secondary btn-sm" title="Jump to oldest thought">⏮ Genesis</button>
             <button id="ex-head-btn"    class="btn btn-secondary btn-sm" title="Jump to newest thought">Head ⏭</button>
           </div>
@@ -2384,7 +2384,7 @@
         </div>
         <div class="filter-item">
           <label title="Execute or reset the search query">Search</label>
-          <div style="display:flex;gap:6px">
+          <div class="filter-buttons">
             <button id="ex-search-btn" class="btn btn-primary btn-sm" title="Run the search with current filters">Search</button>
             <button id="ex-clear-search-btn" class="btn btn-secondary btn-sm" title="Clear all search filters and show all thoughts">Clear</button>
           </div>
@@ -3366,7 +3366,7 @@
         data = await api(`/dashboard/api/chains/${encodeURIComponent(chainKey)}/agents/${encodeURIComponent(agentId)}/thoughts?page=${page}&per_page=${perPage}&order=${order}`);
       } catch (err) {
         if (seq !== _routeSeq) return;
-        main.innerHTML = `<div class="error-box">Error: ${esc(err.message)}</div>`; return;
+        errBox(main, err.message); return;
       }
       if (seq !== _routeSeq) return;
       const thoughts = data.thoughts || [];
@@ -3374,39 +3374,40 @@
       const pages = data.pages || Math.max(1, Math.ceil(total / perPage));
 
       main.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
-          <a href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}"
-             style="color:var(--brand);text-decoration:none;font-size:0.9rem">← Back to ${esc(displayName)}</a>
+        <a href="#agents/${encodeURIComponent(chainKey)}/${encodeURIComponent(agentId)}" class="back-link" title="Return to this agent">← Back to ${esc(displayName)}</a>
+        <div class="page-header">
+          <h1 title="Every thought of this agent on this chain">${esc(displayName)}: thoughts on <span class="mono" style="color:var(--brand)">${esc(chainKey)}</span></h1>
         </div>
-        <div class="page-title">${esc(displayName)}'s thoughts on <span style="color:var(--brand)">${esc(chainKey)}</span></div>
-        <div style="color:var(--text-3);font-size:0.88rem;margin-bottom:16px">${total} total thought${total !== 1 ? 's' : ''}</div>
-
-        <div class="card">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-            <label style="color:var(--text-3);font-size:0.85rem">Per page:</label>
-            <select id="at-perpage" class="filter-select">
+        <div class="filter-bar">
+          <div class="filter-item">
+            <label for="at-perpage">Per page</label>
+            <select id="at-perpage">
               ${[25,50,100].map(n => `<option value="${n}" ${n===perPage?'selected':''}>${n}</option>`).join('')}
             </select>
-            <label style="color:var(--text-3);font-size:0.85rem">Order:</label>
-            <select id="at-order" class="filter-select">
+          </div>
+          <div class="filter-item">
+            <label for="at-order">Order</label>
+            <select id="at-order">
               <option value="desc" ${order==='desc'?'selected':''}>Newest first</option>
               <option value="asc"  ${order==='asc'?'selected':''}>Oldest first</option>
             </select>
-            <button class="btn btn-secondary btn-sm" id="at-genesis" title="Jump to genesis">⏮ Genesis</button>
-            <button class="btn btn-secondary btn-sm" id="at-head"    title="Jump to head">Head ⏭</button>
           </div>
-
-          ${thoughts.length ? `
-          ${thoughtTable(thoughts, chainKey)}
-
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;gap:8px">
-            <div style="color:var(--text-3);font-size:0.85rem">Page ${page} / ${pages}</div>
-            <div style="display:flex;gap:8px">
-              <button class="btn btn-secondary btn-sm" id="at-prev" ${page<=1?'disabled':''}>← Prev</button>
-              <button class="btn btn-secondary btn-sm" id="at-next" ${page>=pages?'disabled':''}>Next →</button>
+          <div class="filter-item">
+            <label>Jump to</label>
+            <div class="filter-buttons">
+              <button class="btn btn-secondary btn-sm" id="at-genesis" title="Jump to oldest thought">⏮ Genesis</button>
+              <button class="btn btn-secondary btn-sm" id="at-head"    title="Jump to newest thought">Head ⏭</button>
             </div>
           </div>
-          ` : '<div class="empty-state">No thoughts found.</div>'}
+        </div>
+
+        <div class="card">
+          ${thoughts.length ? thoughtTable(thoughts, chainKey) : '<div class="empty-state">No thoughts found.</div>'}
+        </div>
+        <div class="pagination">
+          <button class="btn btn-secondary btn-sm" id="at-prev" ${page<=1?'disabled':''}>← Prev</button>
+          <span class="pagination-info">Page ${page} of ${pages} &nbsp;·&nbsp; ${total.toLocaleString()} thought${total!==1?'s':''}</span>
+          <button class="btn btn-secondary btn-sm" id="at-next" ${page>=pages?'disabled':''}>Next →</button>
         </div>
       `;
 

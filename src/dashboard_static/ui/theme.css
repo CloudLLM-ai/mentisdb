@@ -305,6 +305,7 @@ select option { background: var(--panel); }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin-bottom: 16px; padding: 14px 16px; }
 .filter-item { display: flex; flex-direction: column; }
 .filter-item select { width: auto; min-width: 74px; }
+.filter-buttons { display: flex; gap: 8px; }
 .search-note { margin: 0 0 12px; color: var(--text-2); font-size: 0.9rem; }
 
 /* ── Multi-select ─────────────────────────────────────────────────────── */
