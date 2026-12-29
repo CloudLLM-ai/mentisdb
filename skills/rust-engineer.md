@@ -85,10 +85,55 @@ companion skill and follow it.
    `test(scope):`, `refactor(scope):`, then a clear one- or two-line
    description of *what changed and why it matters*.
 
+<!-- shared: how-we-write-rust -->
+## How we write Rust
+
+> Beautiful code can be seen to be right. It says each thing once, where a reader looks for it first, and nothing in it can be taken away.
+
+Correct comes first, then clear, then said once, then short. Fast matters where a measurement says so.
+
+**Say it once.** Repetition is the mistake that most others grow from.
+
+- Search the crate, the workspace and `std` before writing a helper.
+- Two short copies are tolerable. At the third, extract, unless they only look alike. Reach for a function first, then a generic, and a macro last.
+- What must agree has one source from the start: a `const`, a type, a table, one serde struct for a wire format. Where that is impossible (docs, another language, a script), a test compares the copies.
+- Code that looks alike but changes for different reasons stays apart.
+- Fix the shape, not the site: look for the same mistake in the siblings, and fix them together.
+
+**Keep it simple.** If one sentence cannot explain it, it is over-engineered.
+
+- No trait, generic, option, feature flag or builder for a need that nobody has today.
+- Delete what a change makes unused. A refactor that removes lines is the good kind.
+
+**Compose. Never imitate inheritance.**
+
+- A struct holds the parts it needs and calls them. Behavior that varies is passed in: a closure, an `impl Trait` argument, a field.
+- A closed set of kinds is an `enum` with a `match`, not a trait with one type per kind.
+- A trait earns its place with two real implementations, or with a boundary that a test has to replace. Keep it small.
+- No `Deref` on a type that is not a pointer, no "base" struct embedded to share methods, no trait whose default methods act as a base class, no ladders of supertraits.
+
+**Smallest scope.** Prefer a local, then private, then `pub(crate)`, then `pub`.
+
+- Ask for the least that works: `&str`, `&[T]`, `impl Iterator`, or the one field instead of the whole struct.
+- Test through the public behavior first. Only where the repo keeps every test outside `src/` may a helper become `pub`, and documented, for its test.
+- Keep borrows, guards and handles short-lived. State has one owner. A `static` or a global `OnceLock` needs a reason that an argument cannot meet.
+
+**Inputs in, result out.** Decisions are functions of their arguments. The clock, randomness, files, network and environment stay at the edge and are passed in.
+
+**Easy to test is the design check.** The best test is an input and an expected output. When a test needs a sleep, a long setup or a look inside, split the code instead of working around it in the test.
+
+**Let it be discovered.** Someone who knows the problem finds the way without a guide.
+
+- Modules and types carry the words of the problem. Conversions are `From`, `TryFrom` and `FromStr`, and defaults are `Default`, where a Rust reader expects them.
+- Types and signatures show the right use and refuse the wrong one. If calls have an order that matters, let the types enforce it where that stays simple.
+- No magic strings, no registration that a reader cannot find. A generated list is fine when the docs say where it comes from.
+- A name tells the whole effect: that it blocks, writes, or can fail.
+
+**Leave good code alone.** Write in the style of the code around you. Reshape only what the change needs, in its own commit, with tests that hold the behavior still. In a review, name the cost (a second place to edit, a state that can be wrong, a test that cannot be written) and not the taste.
+<!-- /shared: how-we-write-rust -->
+
 ## Design bias (KISS + robust)
 
-- **Keep it simple and stupid.** Small functions, obvious control flow, no
-  clever macros unless they remove real duplication.
 - **Code robust parts that are used together.** Co-locate related types,
   validation, and persistence. Prefer one coherent module over scattered
   helpers.
