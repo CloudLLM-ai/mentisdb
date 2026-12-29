@@ -1156,8 +1156,8 @@
         _settingsDirty.clear();
         if (!settings || !settings.length) { el.innerHTML = '<div class="empty-state">No settings available.</div>'; return; }
         el.innerHTML = `
-          <div class="table-wrap"><table class="settings-table">
-            <thead><tr><th title="Environment variable name">Variable</th><th title="Currently active value — edit to change">Current Value</th><th title="Original default value — click Reset to restore">Default / Reset</th><th title="What this setting controls and when it takes effect">Description</th></tr></thead>
+          <div class="table-wrap"><table class="stack settings-table">
+            <thead><tr><th title="The environment variable, what it controls and when a change takes effect">Setting</th><th title="Currently active value — edit to change">Current Value</th><th title="Original default value — click Reset to restore">Default / Reset</th></tr></thead>
             <tbody>
               ${settings.map((s, idx) => {
                 const inputId = `st-input-${idx}`;
@@ -1176,18 +1176,20 @@
                   control = control.replace('<input ', '<input disabled ');
                 }
                 const pinLock = s.locked && s.name === 'MENTISDB_DASHBOARD_PIN';
-                const lockNote = pinLock ? ' <span style="color:var(--amber);font-size:0.78rem" title="Whoever chooses the first PIN controls this dashboard, so it cannot be set from another machine.">(locked: open the dashboard at localhost on the machine the daemon runs on, or edit the .env file there)</span>' : s.locked ? ' <span style="color:var(--amber);font-size:0.78rem" title="This setting changes what the daemon exposes or how it authenticates, so it can only be changed on a dashboard protected by a PIN.">(locked: set MENTISDB_DASHBOARD_PIN and sign in, or edit the .env file by hand)</span>' : '';
+                const lockNote = pinLock ? ' <span style="color:var(--amber)" title="Whoever chooses the first PIN controls this dashboard, so it cannot be set from another machine.">(locked: open the dashboard at localhost on the machine the daemon runs on, or edit the .env file there)</span>' : s.locked ? ' <span style="color:var(--amber)" title="This setting changes what the daemon exposes or how it authenticates, so it can only be changed on a dashboard protected by a PIN.">(locked: set MENTISDB_DASHBOARD_PIN and sign in, or edit the .env file by hand)</span>' : '';
                 return `
                   <tr>
-                    <td class="st-name" title="${esc(s.name)} — ${esc(s.description.substring(0, 120))}">${esc(s.name).replaceAll('_', '_<wbr>')}</td>
-                    <td>${control}</td>
-                    <td class="st-default">
-                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                        <span style="color:var(--text-3)">${esc(s.default_value || '—')}</span>
+                    <td class="st-about">
+                      <div class="st-name">${esc(s.name).replaceAll('_', '_<wbr>')}</div>
+                      <div class="st-desc">${esc(s.description)}${lockNote}${s.hot_reload ? ' <span style="color:var(--green)" title="This change takes effect immediately without restarting">(hot-reload)</span>' : ' <span style="color:var(--orange)" title="This change requires a daemon restart to take effect">(restart required)</span>'}</div>
+                    </td>
+                    <td class="st-value" data-label="Current value">${control}</td>
+                    <td class="st-default" data-label="Default">
+                      <div class="st-reset">
+                        <span>${esc(s.default_value || '—')}</span>
                         <button class="btn btn-sm" data-reset="${idx}" ${s.locked ? 'disabled' : ''} title="Restore the default value for this setting">Reset</button>
                       </div>
                     </td>
-                    <td class="st-desc">${esc(s.description)}${lockNote}${s.hot_reload ? ' <span style="color:var(--green);font-size:0.78rem" title="This change takes effect immediately without restarting">(hot-reload)</span>' : ' <span style="color:var(--orange);font-size:0.78rem" title="This change requires a daemon restart to take effect">(restart required)</span>'}</td>
                   </tr>
                 `;
               }).join('')}

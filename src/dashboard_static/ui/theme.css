@@ -398,10 +398,11 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 .kv { display: flex; gap: 10px; margin-bottom: 7px; align-items: baseline; }
 .kv-k { flex: none; min-width: 96px; font-family: var(--px-sm); font-size: 0.8rem; color: var(--blue); }
 .kv-v { overflow-wrap: anywhere; }
-.settings-table .st-name { font-family: var(--mono); font-size: 0.85rem; min-width: 200px; color: var(--brand); }
-.settings-table .st-desc { min-width: 260px; color: var(--text-2); font-size: 0.92rem; line-height: 1.45; }
-.settings-table .st-default { font-size: 0.88rem; }
-.settings-table input[type="text"], .settings-table input[type="number"] { min-width: 170px; }
+.st-name { font-family: var(--mono); font-size: 0.9rem; color: var(--brand); }
+.st-desc { margin-top: 3px; max-width: 80ch; color: var(--text-2); font-size: 0.92rem; line-height: 1.45; overflow-wrap: anywhere; }
+.st-value { width: 26%; }
+.st-default { width: 24%; }
+.st-reset { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--text-3); overflow-wrap: anywhere; }
 .settings-table input.changed { border-color: var(--amber); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
 .settings-msg { color: var(--text-2); }
