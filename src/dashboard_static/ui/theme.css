@@ -173,7 +173,7 @@ tr.clickable:hover > td:first-child::before, tr.clickable:focus-visible > td:fir
 
 /* ── Page furniture ───────────────────────────────────────────────────── */
 .page-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
-.page-header h1 { flex: 1 1 260px; min-width: 0; }
+.page-header h1 { flex: 1 1 320px; min-width: 0; }
 .page-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-family: var(--px-sm); font-size: 0.87rem; color: var(--text-2); margin-bottom: 14px; }
 .section-label { font-family: var(--px-sm); font-size: 0.93rem; font-weight: 700; color: var(--blue); margin: 16px 0 8px; scroll-margin-top: 76px; }

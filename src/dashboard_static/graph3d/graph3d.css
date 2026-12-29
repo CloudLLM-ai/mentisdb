@@ -122,9 +122,9 @@ body.g3d-open > #app { flex: 1; min-height: 0; width: 100%; max-width: none; mar
 @media (max-width: 900px) {
   .g3d-bar { flex-wrap: wrap; }
   .g3d-space { flex-basis: 0; }
-  .g3d-searchbox { flex: 1; }
+  .g3d-searchbox { flex: 1 0 190px; }
   .g3d-search { flex: 1; width: 90px; min-width: 0; }
-  .g3d-popover { top: 104px; max-height: calc(100% - 190px); }
+  .g3d-popover { top: 118px; max-height: calc(100% - 204px); }
 }
 @media (max-width: 760px) {
   .g3d-btn { padding: 0 8px; }
