@@ -248,7 +248,7 @@ fn one_arrow_marks_the_chosen_item_and_fainter_what_would_be() {
 }
 
 /// Branch and Merge into stand in the chain's Manage menu, which opens as a
-/// `details` element and so takes the keyboard. Escape closes it.
+/// `details` element and so takes the keyboard.
 #[test]
 fn branch_and_merge_into_are_in_the_manage_menu_of_a_chain() {
     let row = &INDEX[INDEX.find("<details class=\"menu\"").expect("a menu")..];
@@ -292,4 +292,238 @@ fn buttons_and_fields_share_one_height() {
 #[test]
 fn the_menu_marks_the_section_of_every_page() {
     assert!(INDEX.contains("{ graph: 'chains', 'agent-thoughts': 'agents' }[section] || section"));
+}
+
+/// A page of plain objects for the code of the chain dialogs: elements that
+/// know their classes, listeners and focus, and requests a test answers itself.
+const DIALOG_PAGE: &str = r##"
+const elements = {}, onDocument = [], requests = [], timers = [];
+let listDrawn = 0, listShown = true;
+function element(id) {
+  const classes = new Set(id.endsWith('-modal') ? ['hidden'] : []);
+  const on = {};
+  return {
+    id, value: '', textContent: '', innerHTML: '', disabled: false,
+    classList: { add: c => classes.add(c), remove: c => classes.delete(c) },
+    get open() { return !classes.has('hidden'); },
+    addEventListener(type, fn) { (on[type] ||= []).push(fn); },
+    fire(type) { (on[type] || []).forEach(fn => fn.call(this, { type, target: this })); },
+    click() { if (!this.disabled) this.fire('click'); },
+    focus() { document.activeElement = this; },
+    closest: () => null,
+    querySelector: () => $({ 'cl-delete-modal': 'cl-del-confirm', 'cl-merge-modal': 'cl-mrg-target', 'cl-branch-modal': 'cl-br-name' }[id]),
+    appendChild() {},
+  };
+}
+const $ = id => elements[id] ||= element(id);
+const window = {};
+const document = {
+  activeElement: null,
+  getElementById: id => (id === 'cl-body' && !listShown ? null : $(id)),
+  createElement: () => element('option'),
+  addEventListener(type, fn) { onDocument.push(fn); },
+  querySelector: () => {
+    const shown = { 'cl-delete-modal': 'cl-del-x', 'cl-merge-modal': 'cl-mrg-x', 'cl-branch-modal': 'cl-br-x' };
+    const id = Object.keys(shown).find(id => $(id).open);
+    return id ? $(shown[id]) : null;
+  },
+};
+const setTimeout = fn => { timers.push(fn); };
+const api = (url, options) => new Promise((ok, fail) => requests.push({ url, method: options?.method || 'GET', ok, fail }));
+const esc = text => String(text);
+const closeModal = () => {};
+const renderChainList = () => { listDrawn++; };
+const showFeedback = (el, ok, text) => { el.textContent = text; };
+let _delChainKey = null, _mergeSourceKey = null, _branchSourceKey = null, _chainListCache = [];
+const settle = () => new Promise(done => setImmediate(done));
+const runTimers = () => timers.splice(0).forEach(fn => fn());
+const press = key => {
+  let stopped = false;
+  const event = { key, stopImmediatePropagation() { stopped = true; } };
+  onDocument.forEach(fn => { if (!stopped) fn(event); });
+  return stopped;
+};
+"##;
+
+/// Run the code of the chain dialogs in that page, then `driver`.
+fn chain_dialogs(driver: &str) -> Option<serde_json::Value> {
+    run_block("chain-dialogs", DIALOG_PAGE, driver)
+}
+
+/// Run `page`, then the code between the page's BEGIN and END markers of
+/// `block`, then `driver`, which prints one JSON value; `None` when node is not
+/// installed.
+fn run_block(block: &str, page: &str, driver: &str) -> Option<serde_json::Value> {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let code = &INDEX[INDEX
+        .find(&format!("// BEGIN {block}"))
+        .expect("BEGIN marker")
+        ..INDEX.find(&format!("// END {block}")).expect("END marker")];
+    let script = std::env::temp_dir().join(format!(
+        "mentisdb_{block}_{}_{}.js",
+        std::process::id(),
+        RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
+    std::fs::write(
+        &script,
+        format!("{page}\n{code}\n(async () => {{ {driver} }})();"),
+    )
+    .unwrap();
+    let output = std::process::Command::new("node").arg(&script).output();
+    let _ = std::fs::remove_file(&script);
+    let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("SKIPPED: node is needed for the dashboard's JavaScript tests: {error}");
+            return None;
+        }
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(serde_json::from_slice(&output.stdout).unwrap())
+}
+
+/// A dialog takes the focus, and Escape closes it and gives the focus back.
+/// The key press ends there, so the 3D view below keeps its selected thought.
+#[test]
+fn a_chain_dialog_takes_the_focus_and_escape_gives_it_back() {
+    let Some(seen) = chain_dialogs(
+        r#"
+        const seen = [];
+        for (const [open, id] of [['_openBranchChain', 'cl-branch-modal'], ['_openMergeChain', 'cl-merge-modal'], ['_openDeleteChain', 'cl-delete-modal']]) {
+          $('opener').focus();
+          window[open]('a');
+          const inside = document.activeElement.id, opened = $(id).open;
+          seen.push([opened, inside, press('Escape'), $(id).open, document.activeElement.id]);
+        }
+        console.log(JSON.stringify({ seen, idle: press('Escape') }));
+        "#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        seen,
+        serde_json::json!({
+            "seen": [
+                [true, "cl-br-name", true, false, "opener"],
+                [true, "cl-mrg-target", true, false, "opener"],
+                [true, "cl-del-confirm", true, false, "opener"],
+            ],
+            "idle": false,
+        })
+    );
+}
+
+/// A merge or a branch that fails after its dialog was closed says so in no
+/// other dialog; while its own is open, it can be tried again there.
+#[test]
+fn a_failed_request_answers_only_in_its_own_dialog() {
+    let Some(seen) = chain_dialogs(
+        r#"
+        const cases = [
+          ['_openMergeChain', 'cl-mrg-submit', 'cl-mrg-fb'],
+          ['_openBranchChain', 'cl-br-submit', 'cl-br-fb'],
+        ];
+        const seen = [];
+        for (const [open, submit, feedback] of cases) {
+          for (const reopened of [false, true]) {
+            window[open]('first', 'thought');
+            $('cl-mrg-target').value = 'target';
+            $(submit).click();
+            const sent = requests.findLast(r => r.method === 'POST');
+            if (reopened) { press('Escape'); window[open]('second', 'thought'); $(submit).disabled = true; }
+            sent.fail(new Error('late'));
+            await settle();
+            seen.push([$(feedback).textContent, $(submit).disabled]);
+            press('Escape');
+          }
+        }
+        window._openBranchChain('first');
+        const first = requests.at(-1);
+        press('Escape');
+        window._openBranchChain('second');
+        first.ok({ thoughts: [{ id: 'of-first', content: '' }] });
+        await settle();
+        console.log(JSON.stringify({ seen, mixed: $('cl-br-thoughts').innerHTML.includes('of-first') }));
+        "#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        seen,
+        serde_json::json!({
+            "seen": [["late", false], ["", true], ["late", false], ["", true]],
+            "mixed": false,
+        })
+    );
+}
+
+/// A deletion that fails after its dialog was closed must not enable "Delete
+/// Forever" in the dialog of another chain, whose name nobody typed.
+#[test]
+fn a_late_failed_delete_leaves_the_next_delete_dialog_locked() {
+    let Some(seen) = chain_dialogs(
+        r#"
+        window._openDeleteChain('first');
+        $('cl-del-confirm').value = 'first';
+        $('cl-del-confirm').fire('input');
+        $('cl-del-submit').click();
+        press('Escape');
+        window._openDeleteChain('second');
+        requests[0].fail(new Error('late'));
+        await settle();
+        $('cl-del-submit').click();
+        console.log(JSON.stringify({ locked: $('cl-del-submit').disabled, sent: requests.map(r => r.url), error: $('cl-del-fb').textContent }));
+        "#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        seen,
+        serde_json::json!({ "locked": true, "sent": ["/dashboard/api/chains/first"], "error": "" })
+    );
+}
+
+/// The timer of a finished request closes only its own dialog, and draws the
+/// chain list only while that is the page shown.
+#[test]
+fn a_finished_request_closes_only_its_own_dialog() {
+    let Some(seen) = chain_dialogs(
+        r#"
+        const answer = { thoughts_copied: 1, branch_chain_key: 'b', branch_thought_id: '0123456789' };
+        const cases = [
+          ['_openDeleteChain', 'cl-delete-modal', 'cl-del-submit', 'DELETE'],
+          ['_openMergeChain', 'cl-merge-modal', 'cl-mrg-submit', 'POST'],
+          ['_openBranchChain', 'cl-branch-modal', 'cl-br-submit', 'POST'],
+        ];
+        const seen = [];
+        for (const [open, id, submit, method] of cases) {
+          for (const [reopened, listPage] of [[false, true], [true, true], [true, false]]) {
+            window[open]('first', 'thought');
+            $('cl-mrg-target').value = 'target';
+            $(submit).disabled = false;
+            $(submit).click();
+            if (reopened) { press('Escape'); window[open]('second', 'thought'); }
+            requests.findLast(r => r.method === method).ok(answer);
+            await settle();
+            listShown = listPage;
+            listDrawn = 0;
+            runTimers();
+            listShown = true;
+            seen.push([$(id).open, listDrawn]);
+            press('Escape');
+          }
+        }
+        console.log(JSON.stringify(seen));
+        "#,
+    ) else {
+        return;
+    };
+    // Its own request closes the dialog; an earlier one leaves it open. The list
+    // is drawn again either way, but not over another page.
+    let each = [(false, 1), (true, 1), (true, 0)];
+    assert_eq!(seen, serde_json::json!(each.repeat(3)));
 }

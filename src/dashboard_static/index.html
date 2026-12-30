@@ -599,10 +599,23 @@
   let _chainListCache = [];
   let _chainsRequested = false; // set once the chain list has asked for /api/chains
 
+  // BEGIN chain-dialogs (extracted and run under node by tests/dashboard_ui_tests.rs)
   // The Branch, Merge and Delete dialogs take the focus and give it back to
   // what opened them; for a choice in a menu that is the menu's button.
   let _chainModalFrom = null;
+  // Changes when one of them opens or closes. An answer from the server can come
+  // after that, and must not touch the dialog, which may show another chain.
+  let _chainModalTurn = 0;
+  function chainModalStillOpen() {
+    const turn = _chainModalTurn;
+    return () => turn === _chainModalTurn;
+  }
+  // A chain was made or removed: draw the list again, if it is the page shown.
+  function refreshChainList() {
+    if (document.getElementById('cl-body')) renderChainList();
+  }
   function showChainModal(id) {
+    _chainModalTurn++;
     const from = document.activeElement;
     _chainModalFrom = from?.closest('details.menu')?.firstElementChild || from;
     const modal = document.getElementById(id);
@@ -610,6 +623,7 @@
     modal.querySelector('input, select').focus();
   }
   function hideChainModal(id) {
+    _chainModalTurn++;
     document.getElementById(id).classList.add('hidden');
     _chainModalFrom?.focus();
     _chainModalFrom = null;
@@ -625,10 +639,12 @@
     document.getElementById('cl-br-fb').textContent = '';
     document.getElementById('cl-br-fb').className = 'feedback';
     showChainModal('cl-branch-modal');
+    const stillOpen = chainModalStillOpen();
     const container = document.getElementById('cl-br-thoughts');
     container.innerHTML = '<div style="color:var(--text-3);font-size:0.85rem">Loading thoughts…</div>';
     api(`/dashboard/api/chains/${encodeURIComponent(ck)}/thoughts?per_page=20&order=desc`)
       .then(data => {
+        if (!stillOpen()) return;
         const thoughts = data.thoughts || [];
         if (!thoughts.length) { container.innerHTML = '<div style="color:var(--text-3);font-size:0.85rem">No thoughts found</div>'; return; }
         container.innerHTML = thoughts.map(t => {
@@ -639,7 +655,7 @@
           </div>`;
         }).join('');
       })
-      .catch(() => { container.innerHTML = '<div style="color:var(--coral);font-size:0.85rem">Failed to load thoughts</div>'; });
+      .catch(() => { if (stillOpen()) container.innerHTML = '<div style="color:var(--coral);font-size:0.85rem">Failed to load thoughts</div>'; });
   };
 
   window._openDeleteChain = function(ck) {
@@ -647,6 +663,8 @@
     document.getElementById('cl-del-name').textContent = ck;
     document.getElementById('cl-del-confirm').value = '';
     document.getElementById('cl-del-submit').disabled = true;
+    document.getElementById('cl-del-fb').textContent = '';
+    document.getElementById('cl-del-fb').className = 'feedback';
     showChainModal('cl-delete-modal');
   };
 
@@ -688,13 +706,14 @@
       if (!_delChainKey) return;
       const fb  = document.getElementById('cl-del-fb');
       const btn = document.getElementById('cl-del-submit');
+      const stillOpen = chainModalStillOpen();
       btn.disabled = true;
       api(`/dashboard/api/chains/${encodeURIComponent(_delChainKey)}`, { method: 'DELETE' })
         .then(() => {
-          showFeedback(fb, true, 'Chain deleted');
-          setTimeout(() => { hideChainModal('cl-delete-modal'); renderChainList(); }, 800);
+          if (stillOpen()) showFeedback(fb, true, 'Chain deleted');
+          setTimeout(() => { if (stillOpen()) hideChainModal('cl-delete-modal'); refreshChainList(); }, 800);
         })
-        .catch(err => { showFeedback(fb, false, err.message); btn.disabled = false; });
+        .catch(err => { if (stillOpen()) { showFeedback(fb, false, err.message); btn.disabled = false; } });
     });
 
     document.getElementById('cl-mrg-cancel').addEventListener('click', () => {
@@ -706,6 +725,7 @@
       const btn = document.getElementById('cl-mrg-submit');
       const target = document.getElementById('cl-mrg-target').value;
       if (!target) { showFeedback(fb, false, 'Select a target chain'); return; }
+      const stillOpen = chainModalStillOpen();
       btn.disabled = true;
       fb.textContent = 'Merging…';
       fb.className = 'feedback show';
@@ -715,14 +735,14 @@
         body: JSON.stringify({ source_chain_key: _mergeSourceKey, target_chain_key: target })
       })
         .then(res => {
-          showFeedback(fb, true, `✓ Copied ${res.thoughts_copied} thoughts → ${target}. Source deleted.`);
+          if (stillOpen()) showFeedback(fb, true, `✓ Copied ${res.thoughts_copied} thoughts → ${target}. Source deleted.`);
           setTimeout(() => {
-            hideChainModal('cl-merge-modal');
-            _mergeSourceKey = null;
-            renderChainList();
+            if (stillOpen()) { hideChainModal('cl-merge-modal'); _mergeSourceKey = null; }
+            refreshChainList();
           }, 1800);
         })
         .catch(err => {
+          if (!stillOpen()) return;
           showFeedback(fb, false, err.message);
           btn.disabled = false;
         });
@@ -739,6 +759,7 @@
       const thoughtId = document.getElementById('cl-br-thought-id').value.trim();
       if (!name) { showFeedback(fb, false, 'Enter a branch chain name'); return; }
       if (!thoughtId) { showFeedback(fb, false, 'Enter or pick a thought UUID to branch from'); return; }
+      const stillOpen = chainModalStillOpen();
       btn.disabled = true;
       fb.textContent = 'Branching…';
       fb.className = 'feedback show';
@@ -748,14 +769,14 @@
         body: JSON.stringify({ source_chain_key: _branchSourceKey, branch_thought_id: thoughtId, branch_chain_key: name })
       })
         .then(res => {
-          showFeedback(fb, true, `✓ Branch '${res.branch_chain_key}' created from thought ${res.branch_thought_id.slice(0,8)}…`);
+          if (stillOpen()) showFeedback(fb, true, `✓ Branch '${res.branch_chain_key}' created from thought ${res.branch_thought_id.slice(0,8)}…`);
           setTimeout(() => {
-            hideChainModal('cl-branch-modal');
-            _branchSourceKey = null;
-            renderChainList();
+            if (stillOpen()) { hideChainModal('cl-branch-modal'); _branchSourceKey = null; }
+            refreshChainList();
           }, 1800);
         })
         .catch(err => {
+          if (!stillOpen()) return;
           showFeedback(fb, false, err.message);
           btn.disabled = false;
         });
@@ -767,12 +788,15 @@
       overlay.addEventListener('click', e => { if (e.target === overlay) hideChainModal(id); });
     });
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') document.querySelector('[id^="cl-"].modal-overlay:not(.hidden) .modal-close')?.click();
+      const close = e.key === 'Escape' && document.querySelector('[id^="cl-"].modal-overlay:not(.hidden) .modal-close');
+      // The 3D view under the dialog listens too: there Escape drops the selected thought.
+      if (close) { e.stopImmediatePropagation(); close.click(); }
     });
     document.getElementById('cl-del-x').addEventListener('click', () => { hideChainModal('cl-delete-modal'); _delChainKey = null; });
     document.getElementById('cl-mrg-x').addEventListener('click', () => { hideChainModal('cl-merge-modal'); _mergeSourceKey = null; });
     document.getElementById('cl-br-x').addEventListener('click', () => { hideChainModal('cl-branch-modal'); _branchSourceKey = null; });
   })();
+  // END chain-dialogs
 
   function thoughtKeyFromThought(thought) {
     if (!thought || typeof thought !== 'object') return null;
@@ -2015,7 +2039,7 @@
         })
         .then(r => {
           showFeedback(fb, true, r.bootstrapped ? `Chain "${ck}" created!` : `Chain "${ck}" already exists`);
-          setTimeout(() => { document.getElementById('cl-bootstrap-modal').style.display = 'none'; renderChainList(); }, 1200);
+          setTimeout(() => { document.getElementById('cl-bootstrap-modal').style.display = 'none'; refreshChainList(); }, 1200);
         })
         .catch(err => showFeedback(fb, false, err.message))
         .finally(() => { btn.disabled = false; });
