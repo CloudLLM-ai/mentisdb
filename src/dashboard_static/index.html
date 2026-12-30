@@ -581,7 +581,7 @@
 
   function entityTypeBadge(et) {
     if (!et) return '';
-    return ` <span class="badge badge-orange" title="Entity type">${esc(et)}</span>`;
+    return ` <span class="badge badge-orange badge-name" title="Entity type">${esc(et)}</span>`;
   }
 
   function statusBadge(s) {
@@ -2194,9 +2194,9 @@
           ${keys.length ? `<table class="stack" style="margin-top:10px"><thead><tr><th>Agent</th><th>Key id</th><th>Public key</th><th></th></tr></thead><tbody>${keys.map(k => `<tr><td class="name">${esc(k.agent_id)}</td><td data-label="Key id" class="name">${esc(k.key_id)}</td><td data-label="Public key" class="name mono">${esc(k.public_key)}</td><td class="row-actions">${(k.agent_id === operatorKey.agent_id && k.key_id === operatorKey.key_id) ? '<span class="badge badge-blue">operator</span>' : `<button class="btn btn-danger btn-sm" data-access-deny-agent="${esc(k.agent_id)}" data-access-deny-key="${esc(k.key_id)}">Remove</button>`}</td></tr>`).join('')}</tbody></table>` : ''}
           ${isPrivate ? `
           <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
-            <input id="ex-access-agent" placeholder="agent id" style="width:140px">
-            <input id="ex-access-keyid" placeholder="key id" style="width:140px">
-            <input id="ex-access-pub" placeholder="public key (64 hex)" style="width:320px">
+            <input type="text" id="ex-access-agent" placeholder="agent id" style="width:140px">
+            <input type="text" id="ex-access-keyid" placeholder="key id" style="width:140px">
+            <input type="text" id="ex-access-pub" placeholder="public key (64 hex)" style="width:320px">
             <button class="btn btn-secondary btn-sm" id="ex-access-allow">Allow key</button>
           </div>` : ''}
           <div id="ex-access-feedback" class="feedback" style="margin-top:8px"></div>

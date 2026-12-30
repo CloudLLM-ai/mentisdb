@@ -294,6 +294,34 @@ fn the_menu_marks_the_section_of_every_page() {
     assert!(INDEX.contains("{ graph: 'chains', 'agent-thoughts': 'agents' }[section] || section"));
 }
 
+/// Text that people or other programs chose wraps: in a badge, in the heading
+/// of a chain on the Agents page and in the context bundles of a search.
+#[test]
+fn long_text_wraps_in_badges_headings_and_bundles() {
+    let badge = THEME
+        .lines()
+        .find(|line| line.starts_with(".badge, .status-pill {"))
+        .unwrap();
+    assert!(badge.contains("max-width: 100%") && badge.contains("overflow-wrap: break-word"));
+    assert!(!badge.contains("nowrap"));
+    assert!(THEME.contains(".section-label a { overflow-wrap: anywhere; }"));
+    assert!(THEME.contains(".bundle-stack { display: grid; overflow-wrap: anywhere; "));
+}
+
+/// The theme styles text fields by their `type`, so a field without one is
+/// left with the browser's own look and height.
+#[test]
+fn every_input_names_its_type() {
+    for (at, _) in INDEX.match_indices("<input ") {
+        let tag = &INDEX[at..at + INDEX[at..].find('\n').unwrap()];
+        // The one without an id is the text of a replacement, not a tag.
+        assert!(
+            tag.contains("type=\"") || !tag.contains("id=\""),
+            "no type: {tag}"
+        );
+    }
+}
+
 /// A page of plain objects for the code of the chain dialogs: elements that
 /// know their classes, listeners and focus, and requests a test answers itself.
 const DIALOG_PAGE: &str = r##"
