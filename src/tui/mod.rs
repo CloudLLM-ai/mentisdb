@@ -57,6 +57,9 @@ const HIGHLIGHT_STYLE: Style = Style::new()
 /// How long what was copied stays highlighted, with the notice on screen.
 const COPY_SHOWN: Duration = Duration::from_secs(3);
 
+/// The notice of a copy that the system clipboard did not take.
+const UNCONFIRMED: &str = "Not confirmed: paste to check";
+
 /// The look of what was copied, patched over what is drawn there. The colours
 /// are reset so that every cell of it reverses to the same one.
 const COPIED_STYLE: Style = Style::new()
@@ -242,8 +245,9 @@ pub struct TuiState {
     /// Sender for the update-success dialog.  `true` = restart now,
     /// `false` = quit without restarting.
     pub update_success_tx: Option<mpsc::Sender<bool>>,
-    /// The notice of the last copy and when it was made. It is cleared, with
-    /// the highlight of what was copied, by a draw three seconds later.
+    /// The notice of the last copy and when it was made: what was copied, or
+    /// that it is not confirmed. It is cleared, with the highlight of what was
+    /// copied, by a draw three seconds later.
     pub toast: Option<(String, Instant)>,
     /// What the last copy took, when it is something the view can highlight.
     /// It counts only while there is a notice.
@@ -432,6 +436,31 @@ impl TuiState {
         let shown = text::fit(&text::plain(text.lines().next().unwrap_or_default()), 44);
         self.toast = Some((format!("Copied: {shown}"), Instant::now()));
         self.copied = what;
+    }
+
+    /// Says that the last copy is not confirmed, in place of "Copied", and
+    /// drops its highlight. Call it before the next draw when the system
+    /// clipboard did not take the text that [`TuiState::click`] or
+    /// [`TuiState::handle_key`] returned. The terminal may still have taken it,
+    /// so the notice does not say that the copy failed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// use mentisdb::tui::TuiState;
+    ///
+    /// let mut state = TuiState::new("1.0.0");
+    /// state.primer_text = "prime".to_string();
+    /// state.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    /// state.copy_unconfirmed();
+    /// assert!(state.toast.unwrap().0.starts_with("Not confirmed"));
+    /// ```
+    pub fn copy_unconfirmed(&mut self) {
+        if let Some((notice, _)) = &mut self.toast {
+            *notice = UNCONFIRMED.to_string();
+        }
+        self.copied = None;
     }
 
     /// Notes the copy of `text` and hands it on to the clipboard.
@@ -646,6 +675,11 @@ pub fn draw(frame: &mut Frame, state: &mut TuiState) {
     }
 
     if let Some((ref msg, _)) = state.toast {
-        render_toast(frame, msg, main);
+        let colour = if msg == UNCONFIRMED {
+            Color::Yellow
+        } else {
+            Color::Green
+        };
+        render_toast(frame, msg, colour, main);
     }
 }

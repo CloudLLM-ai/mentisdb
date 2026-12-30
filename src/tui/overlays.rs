@@ -257,7 +257,7 @@ pub(super) fn render_help_overlay(frame: &mut Frame, full_area: Rect) {
 }
 
 /// The copy notice, on the last line of `over`.
-pub(super) fn render_toast(frame: &mut Frame, msg: &str, over: Rect) {
+pub(super) fn render_toast(frame: &mut Frame, msg: &str, colour: Color, over: Rect) {
     if over.height == 0 {
         return;
     }
@@ -270,7 +270,7 @@ pub(super) fn render_toast(frame: &mut Frame, msg: &str, over: Rect) {
         height: 1,
     };
     let style = Style::new()
-        .fg(Color::Green)
+        .fg(colour)
         .add_modifier(Modifier::REVERSED | Modifier::BOLD);
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(Span::styled(text, style)), area);
