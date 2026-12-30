@@ -8,7 +8,8 @@ use ratatui::layout::{Position, Rect};
 impl TuiState {
     /// Applies one click, at a cell of the view as last drawn. Returns the
     /// text to put on the clipboard when the click asked for a copy, which the
-    /// next draw shows as copied.
+    /// next draw shows as copied. When the clipboard does not take it, call
+    /// [`TuiState::copy_unconfirmed`] before that draw.
     ///
     /// A click closes the list of keys, and does nothing while the view is
     /// starting or a dialog is open.

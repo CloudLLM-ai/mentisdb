@@ -11,7 +11,8 @@ impl TuiState {
     /// until it is answered, and the search takes what is typed into it. `q`
     /// asks before stopping the daemon, and Esc only closes things. Returns
     /// the text to put on the clipboard when the key asked for a copy, which
-    /// the next draw shows as copied.
+    /// the next draw shows as copied. When the clipboard does not take it, call
+    /// [`TuiState::copy_unconfirmed`] before that draw.
     ///
     /// # Examples
     ///
