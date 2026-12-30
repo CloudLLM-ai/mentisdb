@@ -258,8 +258,10 @@ The view shows, from the top:
 
 A click picks a tab or a row, sorts by a column heading, and copies the
 dashboard address, the prompt, an endpoint or the data folder. Dragging copies
-the text it covers. The wheel scrolls what is under it. Warnings show as one line
-each at the top of the main panel, and whole on the **Logs** tab.
+the text it covers. A notice says what was copied, and after a click or a key the
+copied text or row is shown reversed for three seconds, except in the settings
+table. The wheel scrolls what is under it. Warnings show as one line each at the
+top of the main panel, and whole on the **Logs** tab.
 
 The view has no PIN, so of a private chain it shows only the name and the public
 thought count, and the log says only that an operation on it ran; the file set with

@@ -94,16 +94,6 @@ pub fn run_tui(
             s.add_log(line);
         }
 
-        // Expire the toast after 2 seconds.
-        {
-            let mut s = state.lock().unwrap();
-            if let Some((_, instant)) = s.toast {
-                if instant.elapsed() > Duration::from_secs(2) {
-                    s.toast = None;
-                }
-            }
-        }
-
         // Capture pending extract before the closure so we can move it in.
         let extract_req = pending_extract.take();
         let text_out = &mut extracted_text;
@@ -118,12 +108,14 @@ pub fn run_tui(
         })?;
 
         // Text dragged over is read from the frame just drawn.
-        let mut copy = extracted_text.take();
+        let dragged = extracted_text.take();
+        // What a key or a click asked to copy.
+        let mut asked = None;
 
         if event::poll(Duration::from_millis(100))? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    copy = state.lock().unwrap().handle_key(key).or(copy);
+                    asked = state.lock().unwrap().handle_key(key);
                 }
 
                 Event::Mouse(mouse) => {
@@ -153,7 +145,7 @@ pub fn run_tui(
                                     // Read from the buffer of the next draw.
                                     pending_extract = Some((start, pos));
                                 }
-                                Some(_) => copy = s.click(pos),
+                                Some(_) => asked = s.click(pos),
                                 None => {}
                             }
                         }
@@ -167,12 +159,14 @@ pub fn run_tui(
             }
         }
 
+        // A key or a click has noted its own copy; dragged text is noted here.
+        let copy =
+            asked.or_else(|| dragged.inspect(|text| state.lock().unwrap().note_copy(text, None)));
         if let Some(text) = copy {
             if let Some(ref mut cb) = clipboard {
                 let _ = cb.set_text(&text);
             }
             write_osc52(&text);
-            state.lock().unwrap().note_copy(&text);
         }
 
         if state.lock().unwrap().should_quit {

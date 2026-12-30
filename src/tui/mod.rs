@@ -37,13 +37,13 @@ use overlays::{
 };
 use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     widgets::TableState,
     Frame,
 };
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Standard 8-color palette — adapts to the terminal's own color theme.
 /// On dark backgrounds these render as bright/saturated; on light backgrounds
@@ -53,6 +53,30 @@ use std::time::Instant;
 const HIGHLIGHT_STYLE: Style = Style::new()
     .add_modifier(Modifier::REVERSED)
     .add_modifier(Modifier::BOLD);
+
+/// How long what was copied stays highlighted, with the notice on screen.
+const COPY_SHOWN: Duration = Duration::from_secs(3);
+
+/// The look of what was copied, patched over what is drawn there. The colours
+/// are reset so that every cell of it reverses to the same one.
+const COPIED_STYLE: Style = Style::new()
+    .fg(Color::Reset)
+    .bg(Color::Reset)
+    .add_modifier(Modifier::REVERSED)
+    .remove_modifier(Modifier::DIM);
+
+/// What was copied, as the thing to highlight rather than its place on screen.
+#[derive(Clone, PartialEq, Eq)]
+enum Copied {
+    Dashboard,
+    Prompt,
+    Endpoint(usize),
+    DataFolder,
+    /// A row of the chains, agents or skills, told apart as the selection is.
+    Row(Tab, (String, String)),
+    /// The whole line: its text alone repeats.
+    LogLine(LogLine),
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChainInfo {
@@ -218,8 +242,12 @@ pub struct TuiState {
     /// Sender for the update-success dialog.  `true` = restart now,
     /// `false` = quit without restarting.
     pub update_success_tx: Option<mpsc::Sender<bool>>,
-    /// Temporary toast shown after a clipboard copy. Cleared after 2 s.
+    /// The notice of the last copy and when it was made. It is cleared, with
+    /// the highlight of what was copied, by a draw three seconds later.
     pub toast: Option<(String, Instant)>,
+    /// What the last copy took, when it is something the view can highlight.
+    /// It counts only while there is a notice.
+    copied: Option<Copied>,
     /// Active drag-select gesture: start and current screen positions.
     pub drag_start: Option<Position>,
     pub drag_current: Option<Position>,
@@ -281,6 +309,7 @@ impl TuiState {
             update_success: None,
             update_success_tx: None,
             toast: None,
+            copied: None,
             drag_start: None,
             drag_current: None,
             env_table_state: TableState::default(),
@@ -398,35 +427,81 @@ impl TuiState {
         self.warnings.push(message);
     }
 
-    /// Says on screen that `text` was copied.
-    pub(super) fn note_copy(&mut self, text: &str) {
+    /// Says on screen that `text` was copied, and highlights `what` it was.
+    fn note_copy(&mut self, text: &str, what: Option<Copied>) {
         let shown = text::fit(&text::plain(text.lines().next().unwrap_or_default()), 44);
         self.toast = Some((format!("Copied: {shown}"), Instant::now()));
+        self.copied = what;
+    }
+
+    /// Notes the copy of `text` and hands it on to the clipboard.
+    fn copy(&mut self, text: String, what: Option<Copied>) -> String {
+        self.note_copy(&text, what);
+        text
+    }
+
+    /// `style`, made the look of what was copied when `what` is that.
+    fn highlighted(&self, style: Style, what: &Copied) -> Style {
+        match &self.copied {
+            Some(copied) if copied == what => style.patch(COPIED_STYLE),
+            _ => style,
+        }
+    }
+
+    /// Highlights `row`, drawn for `item` of `tab`, when it was copied.
+    fn highlight_row(&self, frame: &mut Frame, tab: Tab, item: usize, row: Rect) {
+        let copied = match &self.copied {
+            Some(Copied::LogLine(line)) => tab == Tab::Logs && *line == self.log_lines[item],
+            Some(Copied::Row(of, identity)) => *of == tab && *identity == self.identity(tab, item),
+            _ => false,
+        };
+        if copied {
+            // The last column is the scrollbar's.
+            let row = Rect {
+                width: row.width.saturating_sub(1),
+                ..row
+            };
+            frame.buffer_mut().set_style(row, COPIED_STYLE);
+        }
+    }
+
+    /// The row of `tab` that holds `item`, as something copied.
+    fn row_of(&self, tab: Tab, item: usize) -> Copied {
+        match tab {
+            Tab::Logs => Copied::LogLine(self.log_lines[item].clone()),
+            _ => Copied::Row(tab, self.identity(tab, item)),
+        }
     }
 
     /// The text of the focused item, as `c` copies it: the selected row or log
     /// line, the agent prompt, the selected endpoint, the data folder or the
     /// selected setting.
     pub fn selected_item_text(&self) -> Option<String> {
+        self.focused_item().map(|(text, _)| text)
+    }
+
+    /// The text of the focused item and what to highlight when it is copied.
+    fn focused_item(&self) -> Option<(String, Option<Copied>)> {
         let filled = |text: &str| (!text.is_empty()).then(|| text.to_string());
-        let found = match self.focused_pane {
-            FocusedPane::Prompt => filled(&self.primer_text),
-            FocusedPane::Endpoints => self
-                .endpoints
-                .get(self.endpoint_index)
-                .map(|endpoint| endpoint.url.clone()),
-            FocusedPane::Data => filled(&self.data_dir),
-            FocusedPane::Env => self
-                .env_table_state
-                .selected()
-                .and_then(|i| self.env.get(i))
-                .map(|var| {
-                    let value = var.value.as_ref().unwrap_or(&var.default);
-                    format!("{}={value}", var.name)
-                }),
-            FocusedPane::Main | FocusedPane::Thoughts => self.focused_text(),
+        let (text, what) = match self.focused_pane {
+            FocusedPane::Prompt => (filled(&self.primer_text)?, Some(Copied::Prompt)),
+            FocusedPane::Endpoints => (
+                self.endpoints.get(self.endpoint_index)?.url.clone(),
+                Some(Copied::Endpoint(self.endpoint_index)),
+            ),
+            FocusedPane::Data => (filled(&self.data_dir)?, Some(Copied::DataFolder)),
+            // The table already marks its row, so there is nothing to add.
+            FocusedPane::Env => {
+                let var = self.env.get(self.env_table_state.selected()?)?;
+                let value = var.value.as_ref().unwrap_or(&var.default);
+                (format!("{}={value}", var.name), None)
+            }
+            FocusedPane::Main | FocusedPane::Thoughts => {
+                let (tab, item) = self.focused_row()?;
+                (self.row_text(tab, item), Some(self.row_of(tab, item)))
+            }
         };
-        found.map(|text| text::plain(&text))
+        Some((text::plain(&text), what))
     }
 
     /// Request an in-TUI update dialog. Blocks until the user responds
@@ -491,6 +566,16 @@ impl TuiState {
 pub fn draw(frame: &mut Frame, state: &mut TuiState) {
     let full_area = frame.area();
     state.hits.clear();
+    if state
+        .toast
+        .as_ref()
+        .is_some_and(|(_, at)| at.elapsed() >= COPY_SHOWN)
+    {
+        state.toast = None;
+    }
+    if state.toast.is_none() {
+        state.copied = None;
+    }
     state.data_box_drawn = !state.show_env && full_area.width >= boxes::DATA_BOX_FROM;
     if state.focused_pane == FocusedPane::Data && !state.data_box_drawn {
         state.focused_pane = FocusedPane::Main;

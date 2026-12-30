@@ -112,6 +112,12 @@ fn draw_list(frame: &mut Frame, state: &mut TuiState, area: Rect) {
             area.width.saturating_sub(3),
             line,
         );
+        let row = Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        state.highlight_row(frame, Tab::Chains, item, row);
     }
     draw_scrollbar(frame, area, rows.len(), first);
 }

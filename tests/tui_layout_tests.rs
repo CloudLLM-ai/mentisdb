@@ -335,6 +335,8 @@ fn clicks_copy_and_act() {
 fn only_palette_colours_are_used() {
     let mut state = running();
     state.warn("warning");
+    // With the highlight of a copy showing.
+    press(&mut state, KeyCode::Char('a'));
     let mut buffers = vec![render(&mut state, 120, 40)];
     press(&mut state, KeyCode::Char('e'));
     press(&mut state, KeyCode::Char('q'));

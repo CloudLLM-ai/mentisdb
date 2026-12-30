@@ -380,6 +380,12 @@ fn draw_table(frame: &mut Frame, state: &mut TuiState, tab: Tab, area: Rect) {
             let text = fit(&one_line(&value), usize::from(cell));
             put(frame, body, x, y, cell, Line::styled(text, style));
         }
+        let drawn = Rect {
+            y,
+            height: 1,
+            ..body
+        };
+        state.highlight_row(frame, tab, item, drawn);
     }
     draw_scrollbar(frame, body, rows.len(), first);
 }
@@ -443,6 +449,12 @@ fn draw_log(frame: &mut Frame, state: &mut TuiState, area: Rect) {
             room,
             Line::from(Span::styled(text, style)),
         );
+        let drawn = Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        state.highlight_row(frame, Tab::Logs, item, drawn);
     }
     draw_scrollbar(frame, area, rows.len(), first);
 }

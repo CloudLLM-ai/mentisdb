@@ -1,7 +1,7 @@
 //! What each key press does to the terminal view.
 
 use super::lists::{move_selection, Tab};
-use super::{FocusedPane, Hit, TuiState};
+use super::{Copied, FocusedPane, Hit, TuiState};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl TuiState {
@@ -10,7 +10,8 @@ impl TuiState {
     /// Ctrl+C stops the view at once. Otherwise an open dialog takes every key
     /// until it is answered, and the search takes what is typed into it. `q`
     /// asks before stopping the daemon, and Esc only closes things. Returns
-    /// the text to put on the clipboard when the key asked for a copy.
+    /// the text to put on the clipboard when the key asked for a copy, which
+    /// the next draw shows as copied.
     ///
     /// # Examples
     ///
@@ -119,9 +120,9 @@ impl TuiState {
             KeyCode::Char('q') if self.startup_error.is_some() => self.should_quit = true,
             KeyCode::Char('q') => self.confirm_quit = true,
             KeyCode::Esc => self.close(),
-            KeyCode::Char('c') | KeyCode::Char('C') => return self.selected_item_text(),
-            KeyCode::Char('a') => {
-                return (!self.primer_text.is_empty()).then(|| self.primer_text.clone())
+            KeyCode::Char('c') | KeyCode::Char('C') => return self.copy_focused(),
+            KeyCode::Char('a') if !self.primer_text.is_empty() => {
+                return Some(self.copy(self.primer_text.clone(), Some(Copied::Prompt)));
             }
             KeyCode::Char('e') => self.toggle_env(),
             KeyCode::Tab => self.move_focus(1),
@@ -158,6 +159,12 @@ impl TuiState {
             _ => {}
         }
         None
+    }
+
+    /// Copies the text of the focused item, when there is one.
+    pub(super) fn copy_focused(&mut self) -> Option<String> {
+        let (text, what) = self.focused_item()?;
+        Some(self.copy(text, what))
     }
 
     /// Asks for the thoughts of the selected chain, when they have not been

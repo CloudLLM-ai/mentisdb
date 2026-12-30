@@ -4,7 +4,7 @@
 use super::header::panel;
 use super::lists::Tab;
 use super::text::{fit, home_relative, plain};
-use super::{FocusedPane, Hit, TuiState, HIGHLIGHT_STYLE};
+use super::{Copied, FocusedPane, Hit, TuiState, HIGHLIGHT_STYLE};
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::{Constraint, Layout, Rect},
@@ -62,10 +62,13 @@ pub(super) fn draw_boxes(frame: &mut Frame, state: &mut TuiState, area: Rect) {
     .areas(area);
 
     let lines = vec![
-        Line::from(Span::styled(
-            format!(" {}", plain(&state.primer_text)),
-            strong(),
-        )),
+        Line::from(vec![
+            Span::raw(" "),
+            Span::styled(
+                plain(&state.primer_text),
+                state.highlighted(strong(), &Copied::Prompt),
+            ),
+        ]),
         Line::from(Span::styled(
             " paste it into your agent · a copies",
             secondary(),
@@ -98,7 +101,7 @@ pub(super) fn draw_boxes(frame: &mut Frame, state: &mut TuiState, area: Rect) {
                     &plain(&endpoint.url),
                     usize::from(inner.width.saturating_sub(7)),
                 ),
-                strong(),
+                state.highlighted(strong(), &Copied::Endpoint(i)),
             ),
         ]);
         let row = Rect {
@@ -116,7 +119,7 @@ pub(super) fn draw_boxes(frame: &mut Frame, state: &mut TuiState, area: Rect) {
         let lines = vec![
             Line::from(vec![
                 Span::styled(" Folder   ", secondary()),
-                Span::styled(folder, strong()),
+                Span::styled(folder, state.highlighted(strong(), &Copied::DataFolder)),
             ]),
             Line::from(vec![
                 Span::styled(" Default  ", secondary()),

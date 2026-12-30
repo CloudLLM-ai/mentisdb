@@ -274,7 +274,7 @@ impl TuiState {
     }
 
     /// What tells an item apart from the others when the tables are replaced.
-    fn identity(&self, tab: Tab, item: usize) -> (String, String) {
+    pub(super) fn identity(&self, tab: Tab, item: usize) -> (String, String) {
         match tab {
             Tab::Chains => (self.chains[item].key.clone(), String::new()),
             Tab::Agents => (
@@ -387,8 +387,8 @@ impl TuiState {
         }
     }
 
-    /// Text of the currently focused/selected item — used for clipboard copy.
-    pub(super) fn focused_text(&self) -> Option<String> {
+    /// The tab on screen and the item that `c` copies from it.
+    pub(super) fn focused_row(&self) -> Option<(Tab, usize)> {
         let tab = Tab::of(self.tab_index)?;
         let row = self.selected_row(tab);
         let item = match tab {
@@ -396,11 +396,16 @@ impl TuiState {
             Tab::Logs => self.visible(tab).get(row.unwrap_or(0)).copied(),
             _ => self.selected_item(tab),
         }?;
-        Some(match tab {
+        Some((tab, item))
+    }
+
+    /// The text `c` copies for `item` of `tab`.
+    pub(super) fn row_text(&self, tab: Tab, item: usize) -> String {
+        match tab {
             Tab::Chains => self.chains[item].key.clone(),
             Tab::Agents => self.agents[item].id.clone(),
             Tab::Skills => self.skills[item].name.clone(),
             Tab::Logs => self.log_text(&self.log_lines[item]),
-        })
+        }
     }
 }
