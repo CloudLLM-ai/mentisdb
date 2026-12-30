@@ -412,3 +412,20 @@ fn cut_text_is_highlighted_as_far_as_it_shows() {
     let start = shown.strip_suffix('…').expect("a cut mark");
     assert!(MCP.starts_with(start) && start.len() < MCP.len(), "{shown}");
 }
+
+/// Text dragged over stands out from the highlight of a copy, so that what the
+/// drag takes can be seen.
+#[test]
+fn a_drag_shows_over_the_highlight() {
+    let mut state = running();
+    click(&mut state, "REST http");
+    let before = reversed(&render(&mut state, WIDTH, HEIGHT));
+    let start = before[0];
+    let end = Position::new(start.x + 3, start.y);
+    state.drag_start = Some(start);
+    state.drag_current = Some(end);
+    let during = reversed(&render(&mut state, WIDTH, HEIGHT));
+    let rest: Vec<Position> = before.into_iter().filter(|at| at.x > end.x).collect();
+    assert!(!rest.is_empty());
+    assert_eq!(during, rest);
+}

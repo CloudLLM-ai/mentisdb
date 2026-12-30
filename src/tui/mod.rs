@@ -639,9 +639,11 @@ pub fn draw(frame: &mut Frame, state: &mut TuiState) {
                 width: x2 - x1 + 1,
                 height: y2 - y1 + 1,
             };
-            frame
-                .buffer_mut()
-                .set_style(sel, Style::default().add_modifier(Modifier::REVERSED));
+            // Toggled, so that it also shows over what is drawn reversed.
+            let buffer = frame.buffer_mut();
+            for at in sel.intersection(buffer.area).positions() {
+                buffer[at].modifier.toggle(Modifier::REVERSED);
+            }
         }
     }
 
