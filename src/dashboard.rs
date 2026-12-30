@@ -65,8 +65,18 @@ pub(crate) mod pin_guard;
 /// Main dashboard page HTML.
 const DASHBOARD_HTML: &str = include_str!("dashboard_static/index.html");
 
-/// Login page HTML (used only when a PIN is configured).
+/// Login page HTML (used only when a PIN is configured), before the version is
+/// written into it.
 const LOGIN_HTML: &str = include_str!("dashboard_static/login.html");
+
+/// Where [`LOGIN_HTML`] shows the running version, under the PIN box.
+const LOGIN_VERSION_PLACEHOLDER: &str = "{{MENTISDB_VERSION}}";
+
+/// The login page as served: [`LOGIN_HTML`] with the crate version written in
+/// once, so the page needs no script and no request to show it.
+static LOGIN_PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    LOGIN_HTML.replace(LOGIN_VERSION_PLACEHOLDER, env!("CARGO_PKG_VERSION"))
+});
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -903,12 +913,12 @@ async fn serve_dashboard() -> impl IntoResponse {
     )
 }
 
-/// Serve the login page HTML.
+/// Serve the login page HTML, with the running version under the PIN box.
 async fn serve_login() -> impl IntoResponse {
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        LOGIN_HTML,
+        LOGIN_PAGE.as_str(),
     )
 }
 

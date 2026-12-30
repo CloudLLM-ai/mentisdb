@@ -171,6 +171,26 @@ fn both_pages_share_the_theme_and_the_display_switches() {
     assert!(LOGIN.contains(r#"name="pin""#) && LOGIN.contains(r#"action="/dashboard/login""#));
 }
 
+/// The sign-in page shows the running version under the PIN box. The server
+/// writes it into the page, so no script asks for it and nothing else is shown.
+#[tokio::test]
+async fn the_sign_in_page_shows_the_running_version_under_the_pin_box() {
+    let fx = protected_with(|_| {});
+    let response = get(&fx, "/dashboard/login", &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let page = std::str::from_utf8(&body).unwrap();
+    let version = format!(r#"<p class="version">v{}</p>"#, env!("CARGO_PKG_VERSION"));
+    let shown = page.find(&version).expect("the version is on the page");
+    let window = page.find(r#"<div class="window">"#).expect("the PIN box");
+    let stack_end = page.find("</main>").expect("end of the title stack");
+    assert!(window < shown && shown < stack_end, "under the PIN box");
+    assert!(!page.contains("{{"), "no placeholder left on the page");
+    assert!(!page.contains("api/version"), "no script asks for it");
+}
+
 /// The sign-in page must stay usable in a short window (a phone on its side,
 /// a page at 200% zoom): it scrolls, and the display switches leave the fixed
 /// corner and follow the form instead of covering it.
