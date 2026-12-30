@@ -75,6 +75,10 @@ UNRELEASED
     nor its managed vector sidecars. The dashboard's auto flush setting now reaches chains that
     REST and MCP open (`tests/dashboard_live_settings_tests.rs`,
     `tests/rest_branch_settings_tests.rs`).
+  - fix(tui): the terminal view says "Copied" only when the system clipboard took the text. When
+    it refuses, or could not be opened, the notice reads "Not confirmed: paste to check" and nothing
+    is highlighted; the text is still sent to the terminal. As a library,
+    `TuiState::copy_unconfirmed` reports it (`tests/tui_copy_tests.rs`).
   - fix(tui): the level of a log line decides its colour, so errors are red and warnings yellow
     whatever their text, and every line shows when it was logged.
   - fix(tui): PageUp and PageDown act on the focused pane instead of always on Endpoints
