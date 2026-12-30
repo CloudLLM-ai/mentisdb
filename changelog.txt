@@ -103,6 +103,11 @@ UNRELEASED
     lands on. Stored and logged text is shown and copied without control or bidirectional
     characters (`tests/tui_layout_tests.rs`, `tests/tui_tabs_tests.rs`,
     `tests/tui_chains_tests.rs`).
+  - feat(tui): what was copied is shown reversed for three seconds, with the "Copied:" notice:
+    the dashboard address, the prompt, an endpoint or the data folder alone, and a chain, agent,
+    skill or log line across its row. The highlight stays on the item while the list changes. A
+    drag and a setting show the notice only. As a library, `TuiState::click` and `handle_key`
+    now set `toast` themselves (`tests/tui_copy_tests.rs`).
   - BREAKING (public API): `tui::TuiState` has no `config_lines`, `migration_lines`,
     `endpoint_lines`, `tls_info_lines`, `left_scroll`, `right_scroll`, `scroll_left_up`,
     `scroll_left_down`, `scroll_right_up`, `scroll_right_down` or `toast_anchor`. It has

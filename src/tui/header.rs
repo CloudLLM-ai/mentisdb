@@ -1,7 +1,7 @@
 //! The banner and the row of figures under it.
 
 use super::data::format_bytes;
-use super::{Hit, TuiState};
+use super::{Copied, Hit, TuiState};
 use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
@@ -108,7 +108,8 @@ pub(super) fn draw_tiles(frame: &mut Frame, state: &mut TuiState, area: Rect) {
                 Span::styled("○ ", Style::new().fg(Color::DarkGray))
             };
             state.hits.push((area, Hit::Dashboard));
-            Line::from(vec![dot, Span::styled(value, bold)])
+            let link = state.highlighted(bold, &Copied::Dashboard);
+            Line::from(vec![dot, Span::styled(value, link)])
         } else {
             Line::from(Span::styled(value, bold))
         };

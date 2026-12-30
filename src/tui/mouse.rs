@@ -1,13 +1,14 @@
 //! What a click and the wheel do to the terminal view.
 
 use super::lists::{move_selection, Tab};
-use super::{FocusedPane, Hit, TuiState};
+use super::{Copied, FocusedPane, Hit, TuiState};
 use crossterm::event::{KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 
 impl TuiState {
     /// Applies one click, at a cell of the view as last drawn. Returns the
-    /// text to put on the clipboard when the click asked for a copy.
+    /// text to put on the clipboard when the click asked for a copy, which the
+    /// next draw shows as copied.
     ///
     /// A click closes the list of keys, and does nothing while the view is
     /// starting or a dialog is open.
@@ -35,19 +36,22 @@ impl TuiState {
             .find(|(area, _)| area.contains(at))
             .map(|(_, hit)| *hit);
         match hit {
-            Some(Hit::Dashboard) => return self.dashboard_url.clone(),
+            Some(Hit::Dashboard) => {
+                let url = self.dashboard_url.clone()?;
+                return Some(self.copy(url, Some(Copied::Dashboard)));
+            }
             Some(Hit::Prompt) => {
                 self.focused_pane = FocusedPane::Prompt;
-                return self.selected_item_text();
+                return self.copy_focused();
             }
             Some(Hit::Endpoint(i)) => {
                 self.focused_pane = FocusedPane::Endpoints;
                 self.endpoint_index = i;
-                return self.selected_item_text();
+                return self.copy_focused();
             }
             Some(Hit::Data) => {
                 self.focused_pane = FocusedPane::Data;
-                return self.selected_item_text();
+                return self.copy_focused();
             }
             Some(Hit::EnvRow(i)) => {
                 self.focused_pane = FocusedPane::Env;
