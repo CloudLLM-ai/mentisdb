@@ -9,6 +9,11 @@ UNRELEASED
     without a PIN, says of a private chain only that an operation ran. It named the agents, tags
     and concepts involved. The file set with `MENTISDB_LOG_FILE` keeps the whole entry
     (`tests/interaction_log_privacy_tests.rs`).
+  - fix: deleting a chain, or merging it into another, also removes its vector log
+    (`.json.wal`), search graph and signed checkpoint. A checkpoint left behind locked a private
+    chain made again under the same name. Files left by earlier deletes are not removed;
+    to unlock such a chain, check it and delete its `.verified.json`. Thanks to faulknerpearce for
+    the report (#35, `tests/chain_delete_files_tests.rs`).
   - fix: a chain that is deleted, or merged into another, cannot come back. A request that reached
     it during the removal could open its files again and leave a live chain that was no longer on
     disk. The removal now holds the chain's open lock, and a request that waited for it answers

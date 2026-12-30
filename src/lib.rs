@@ -1861,8 +1861,7 @@ pub struct MentisDbRegistration {
 /// opened, allowing fast listing without touching individual chain files.
 ///
 /// Use `load_registered_chains()` to read the registry, and
-/// `deregister_chain()` to remove an entry (this does **not** delete the
-/// underlying chain data).
+/// `deregister_chain()` to remove an entry together with the chain's files.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MentisDbRegistry {
     /// Version of the registry file itself.
@@ -15004,7 +15003,9 @@ pub fn load_registered_chains<P: AsRef<Path>>(chain_dir: P) -> io::Result<Mentis
     load_mentisdb_registry(chain_dir.as_ref())
 }
 
-/// Remove a chain from the registry and delete its storage file from disk.
+/// Remove a chain from the registry and delete its files from disk: its storage
+/// file, agent and entity type registries, vector files, edge overlay and signed
+/// checkpoint. Scratch files that a crash left beside other files can remain.
 ///
 /// If the chain is not registered this is a no-op. The in-memory cache held by
 /// a running daemon must be purged separately by the caller.
@@ -15027,28 +15028,22 @@ pub fn deregister_chain<P: AsRef<Path>>(chain_dir: P, chain_key: &str) -> io::Re
         if entity_type_registry_path.exists() {
             fs::remove_file(entity_type_registry_path)?;
         }
-        let vector_config_path =
-            chain_vector_sidecar_config_path(chain_dir, chain_key, entry.storage_adapter);
-        if vector_config_path.exists() {
-            fs::remove_file(vector_config_path)?;
-        }
         let storage_file = chain_storage_filename(chain_key, entry.storage_adapter);
         let stem = storage_file
             .strip_suffix(&format!(".{}", entry.storage_adapter.file_extension()))
             .unwrap_or(&storage_file);
+        // Every vector file, whatever its ending: settings, snapshots, logs, graphs and the
+        // scratch files of a crash. The stem ends in a hash of the key, so no other chain matches.
         let vector_prefix = format!("{stem}.vectors.");
-        for entry in fs::read_dir(chain_dir)? {
-            let entry = entry?;
-            let file_name = entry.file_name();
-            let file_name = file_name.to_string_lossy();
-            if file_name.starts_with(&vector_prefix) && file_name.ends_with(".json") {
-                let path = entry.path();
-                if path.is_file() {
-                    fs::remove_file(path)?;
-                }
-            }
-            if file_name == format!("{stem}.auto_edges.bin") {
-                let path = entry.path();
+        // A checkpoint left behind would lock a chain made again under this key.
+        let derived = ["auto_edges.bin", "verified.json", "verified.json.tmp"]
+            .map(|suffix| format!("{stem}.{suffix}"));
+        for file in fs::read_dir(chain_dir)? {
+            let file = file?;
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(&vector_prefix) || derived.iter().any(|d| *d == name) {
+                let path = file.path();
                 if path.is_file() {
                     fs::remove_file(path)?;
                 }
