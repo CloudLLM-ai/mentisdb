@@ -163,10 +163,15 @@ pub fn run_tui(
         let copy =
             asked.or_else(|| dragged.inspect(|text| state.lock().unwrap().note_copy(text, None)));
         if let Some(text) = copy {
-            if let Some(ref mut cb) = clipboard {
-                let _ = cb.set_text(&text);
-            }
+            let taken = clipboard
+                .as_mut()
+                .is_some_and(|cb| cb.set_text(&text).is_ok());
+            // Sent also after a refusal: over SSH only the terminal can copy.
             write_osc52(&text);
+            // A terminal never answers, so only the system clipboard confirms.
+            if !taken {
+                state.lock().unwrap().copy_unconfirmed();
+            }
         }
 
         if state.lock().unwrap().should_quit {

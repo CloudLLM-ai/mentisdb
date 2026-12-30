@@ -338,6 +338,9 @@ fn only_palette_colours_are_used() {
     // With the highlight of a copy showing.
     press(&mut state, KeyCode::Char('a'));
     let mut buffers = vec![render(&mut state, 120, 40)];
+    // And with the notice of a copy that is not confirmed.
+    state.copy_unconfirmed();
+    buffers.push(render(&mut state, 120, 40));
     press(&mut state, KeyCode::Char('e'));
     press(&mut state, KeyCode::Char('q'));
     buffers.push(render(&mut state, 120, 40));

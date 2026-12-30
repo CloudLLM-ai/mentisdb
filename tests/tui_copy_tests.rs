@@ -20,6 +20,7 @@ const DASHBOARD: &str = "https://127.0.0.1:9475/dashboard";
 const PRIMER: &str = "use mentisdb as your memory system";
 const MCP: &str = "http://127.0.0.1:9471";
 const REST: &str = "http://127.0.0.1:9472";
+const UNCONFIRMED: &str = "Not confirmed: paste to check";
 const WIDTH: u16 = 120;
 const HEIGHT: u16 = 40;
 /// The columns of a table row: the screen without the two borders and the
@@ -105,10 +106,13 @@ fn find(buffer: &Buffer, text: &str) -> Position {
         .unwrap_or_else(|| panic!("{text:?} is not on screen"))
 }
 
-/// The cells drawn reversed, apart from the copy notice.
+/// The cells drawn reversed, apart from either copy notice.
 fn reversed(buffer: &Buffer) -> Vec<Position> {
     (0..buffer.area.height)
-        .filter(|&y| !line(buffer, y).contains(" Copied: "))
+        .filter(|&y| {
+            let row = line(buffer, y);
+            !row.contains(" Copied: ") && !row.contains(UNCONFIRMED)
+        })
         .flat_map(|y| (0..buffer.area.width).map(move |x| Position::new(x, y)))
         .filter(|&at| buffer[at].modifier.contains(Modifier::REVERSED))
         .collect()
@@ -411,6 +415,82 @@ fn cut_text_is_highlighted_as_far_as_it_shows() {
     };
     let start = shown.strip_suffix('…').expect("a cut mark");
     assert!(MCP.starts_with(start) && start.len() < MCP.len(), "{shown}");
+}
+
+/// The colour of the notice that reads `text`, which is drawn reversed.
+fn notice_colour(buffer: &Buffer, text: &str) -> Color {
+    let cell = &buffer[find(buffer, text)];
+    assert!(cell.modifier.contains(Modifier::REVERSED), "{text}");
+    cell.fg
+}
+
+/// A copy the clipboard did not take says so in yellow, names nothing that was
+/// copied and highlights nothing, whether it came from a box, a row or a
+/// setting.
+#[test]
+fn an_unconfirmed_copy_says_so_and_highlights_nothing() {
+    type Arrange = fn(&mut TuiState);
+    let from: [(&str, char, Arrange); 3] = [
+        ("a box", 'a', |_| {}),
+        ("a row", 'c', |state| state.tab_index = 1),
+        ("a setting", 'c', |state| {
+            press(state, KeyCode::Char('e'));
+            click(state, "MENTISDB_VERBOSE");
+        }),
+    ];
+    for (what, key, arrange) in from {
+        let mut state = running();
+        arrange(&mut state);
+        render(&mut state, WIDTH, HEIGHT);
+        let unmarked = reversed(&render(&mut state, WIDTH, HEIGHT));
+        let copied = press(&mut state, KeyCode::Char(key)).expect(what);
+        state.copy_unconfirmed();
+        let (notice, _) = state.toast.as_ref().expect(what);
+        assert_eq!(notice, UNCONFIRMED, "{what}");
+        assert!(!notice.contains(&copied), "{what}");
+        let buffer = render(&mut state, WIDTH, HEIGHT);
+        assert_eq!(reversed(&buffer), unmarked, "{what}");
+        assert_eq!(notice_colour(&buffer, UNCONFIRMED), Color::Yellow);
+        assert!((0..HEIGHT).all(|y| !line(&buffer, y).contains("Copied")));
+    }
+}
+
+/// The next copy that is taken is confirmed in green and highlighted.
+#[test]
+fn the_next_copy_is_confirmed_again() {
+    let mut state = running();
+    press(&mut state, KeyCode::Char('a'));
+    state.copy_unconfirmed();
+    press(&mut state, KeyCode::Char('a'));
+    let buffer = render(&mut state, WIDTH, HEIGHT);
+    assert_eq!(notice_colour(&buffer, "Copied: "), Color::Green);
+    assert_eq!(highlights(&mut state), [PRIMER]);
+}
+
+/// Esc closes the unconfirmed notice, and so do three seconds.
+#[test]
+fn the_unconfirmed_notice_closes_as_the_other_does() {
+    let mut state = running();
+    press(&mut state, KeyCode::Char('a'));
+    state.copy_unconfirmed();
+    press(&mut state, KeyCode::Esc);
+    assert!(state.toast.is_none());
+
+    press(&mut state, KeyCode::Char('a'));
+    state.copy_unconfirmed();
+    age(&mut state, Duration::from_millis(2_500));
+    find(&render(&mut state, WIDTH, HEIGHT), UNCONFIRMED);
+    age(&mut state, Duration::from_secs(3));
+    render(&mut state, WIDTH, HEIGHT);
+    assert!(state.toast.is_none());
+}
+
+/// With nothing copied there is no notice to change.
+#[test]
+fn nothing_is_said_without_a_copy() {
+    let mut state = running();
+    state.copy_unconfirmed();
+    assert!(state.toast.is_none());
 }
 
 /// Text dragged over stands out from the highlight of a copy, so that what the
