@@ -525,8 +525,10 @@
     if (fn) fn(el, ev);
   });
 
+  // BEGIN menus (extracted and run under node by tests/dashboard_ui_tests.rs)
   // Menus: one open at a time, beside its button and inside the window. A click
-  // elsewhere, a choice, Escape or a scroll that moves the button closes it.
+  // elsewhere, a choice, Escape, the focus leaving it or a scroll that moves the
+  // button closes it.
   const openMenus = () => document.querySelectorAll('details.menu[open]');
   const closeMenus = () => openMenus().forEach(menu => { menu.open = false; });
   document.addEventListener('toggle', ev => {
@@ -544,11 +546,18 @@
   document.addEventListener('scroll', ev => {
     openMenus().forEach(menu => { if (ev.target.contains?.(menu)) menu.open = false; });
   }, true);
+  document.addEventListener('focusout', ev => {
+    const menu = ev.target.closest?.('details.menu[open]');
+    const to = ev.relatedTarget;
+    // Safari gives a pressed button's focus to the row around the menu: still inside.
+    if (menu && to && !menu.contains(to) && !to.contains(menu)) menu.open = false;
+  });
   window.addEventListener('resize', closeMenus);
   document.addEventListener('keydown', ev => {
     const menu = ev.key === 'Escape' && openMenus()[0];
     if (menu) { menu.open = false; menu.firstElementChild.focus(); }
   });
+  // END menus
 
   function safeMarkdownHref(rawHref) {
     const href = String(rawHref || '').trim();

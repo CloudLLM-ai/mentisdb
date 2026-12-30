@@ -555,3 +555,41 @@ fn a_finished_request_closes_only_its_own_dialog() {
     let each = [(false, 1), (true, 1), (true, 0)];
     assert_eq!(seen, serde_json::json!(each.repeat(3)));
 }
+
+/// The Manage menu closes with Escape, and when the focus moves on to something
+/// else. The row around it is not something else: Safari gives that the focus
+/// when a choice in the menu is pressed, before the click.
+#[test]
+fn the_manage_menu_closes_when_the_focus_moves_on() {
+    let page = r#"
+        const on = {}, window = { addEventListener() {} };
+        const summary = { focused: false, focus() { this.focused = true; } };
+        const menu = { open: false, firstElementChild: summary, contains: n => n === choice };
+        const choice = { closest: () => (menu.open ? menu : null), contains: () => false };
+        const row = { contains: n => n === menu }, next = { contains: () => false };
+        const document = {
+          addEventListener(type, fn) { on[type] = fn; },
+          querySelectorAll: () => (menu.open ? [menu] : []),
+        };
+    "#;
+    let Some(seen) = run_block(
+        "menus",
+        page,
+        r#"
+        const stays = to => { menu.open = true; on.focusout({ target: choice, relatedTarget: to }); return menu.open; };
+        const seen = { choice: stays(choice), row: stays(row), nowhere: stays(null), next: stays(next) };
+        menu.open = true;
+        on.keydown({ key: 'Escape' });
+        console.log(JSON.stringify({ ...seen, escape: menu.open, focused: summary.focused }));
+        "#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        seen,
+        serde_json::json!({
+            "choice": true, "row": true, "nowhere": true, "next": false,
+            "escape": false, "focused": true,
+        })
+    );
+}
