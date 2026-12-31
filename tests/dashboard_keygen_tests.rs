@@ -8,8 +8,8 @@
 //! keygen-helpers` in `src/dashboard_static/index.html`. These tests extract that
 //! block and run it under `node` (20 or newer, which has WebCrypto Ed25519),
 //! then check its output with the Rust implementation, and post the body it
-//! builds to the real dashboard router. They skip, loudly, when `node` is
-//! missing or too old. The modal itself needs a browser; the static checks pin
+//! builds to the real dashboard router. Without that `node` they fail in CI
+//! and skip, loudly, elsewhere. The modal itself needs a browser; the static checks pin
 //! its safety properties and the manual steps are in the changelog entry.
 
 use std::path::{Path, PathBuf};
@@ -40,6 +40,7 @@ use tower::util::ServiceExt;
 
 #[path = "../src/dashboard.rs"]
 mod dashboard_impl;
+mod node;
 
 const INDEX_HTML: &str = include_str!("../src/dashboard_static/index.html");
 const PIN: &str = "2468";
@@ -52,27 +53,6 @@ fn helpers() -> &'static str {
         .find("// END keygen-helpers")
         .expect("END marker");
     &INDEX_HTML[start..end]
-}
-
-/// The major version of `node`, or `None` when it is not installed.
-fn node_major() -> Option<u32> {
-    let out = Command::new("node").arg("--version").output().ok()?;
-    String::from_utf8(out.stdout)
-        .ok()?
-        .trim()
-        .trim_start_matches('v')
-        .split('.')
-        .next()?
-        .parse()
-        .ok()
-}
-
-fn node_usable() -> bool {
-    let usable = node_major().is_some_and(|major| major >= 20);
-    if !usable {
-        eprintln!("SKIPPED: these tests need `node` 20 or newer on PATH");
-    }
-    usable
 }
 
 fn scratch(label: &str) -> PathBuf {
@@ -129,7 +109,7 @@ fn public_of_seed(seed_hex: &str) -> String {
 /// the key file the page offers is accepted by the CLI loader.
 #[test]
 fn test_browser_seed_extraction_matches_the_public_key() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     for _ in 0..3 {
@@ -156,7 +136,7 @@ fn test_browser_seed_extraction_matches_the_public_key() {
 /// instead of yielding a wrong seed.
 #[test]
 fn test_pkcs8_with_an_unexpected_layout_is_rejected() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let result = run_node(
@@ -184,7 +164,7 @@ fn test_pkcs8_with_an_unexpected_layout_is_rejected() {
 /// verifies, including non-ASCII ids, and the proof the page signs verifies.
 #[test]
 fn test_registration_payload_and_proof_match_the_server() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let public = [7u8; 32];
@@ -244,7 +224,7 @@ fn test_registration_payload_and_proof_match_the_server() {
 /// no key material is returned.
 #[test]
 fn test_unsupported_webcrypto_is_reported_distinctly() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let result = run_node(
@@ -313,7 +293,7 @@ async fn test_registration_endpoint_accepts_the_body_the_page_sends() {
 
     // Without node, the same body shape is built in Rust, so the contract with
     // the endpoint is still pinned.
-    let (body, public) = if node_usable() {
+    let (body, public) = if node::available() {
         let generated = generate_in_node("reg", "bot", "page-1");
         let public = generated["publicHex"].as_str().unwrap().to_string();
         (generated["body"].clone(), public)
@@ -430,7 +410,7 @@ fn test_page_reveals_the_private_key_only_after_registration() {
 /// bytes, and refuses anything that is not exactly 32 bytes of valid input.
 #[test]
 fn test_add_key_input_forms_normalize_to_64_hex() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let result = run_node(
@@ -502,7 +482,7 @@ async fn test_add_key_body_is_accepted_only_for_the_pin_session() {
     );
     let pasted = format!("0x{public}");
     // The page's own normalization produces the body field.
-    let built = if node_usable() {
+    let built = if node::available() {
         run_node(
             "addkey_body",
             &format!(
@@ -549,7 +529,7 @@ async fn test_add_key_body_is_accepted_only_for_the_pin_session() {
 /// the fix; any other error text passes through unchanged.
 #[test]
 fn test_key_admin_errors_explain_a_missing_pin() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let result = run_node(
@@ -607,7 +587,7 @@ async fn dashboard_call(
 /// give '' so no button is offered for them.
 #[test]
 fn test_agent_key_public_hex_accepts_only_32_byte_keys() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let result = run_node(
@@ -637,7 +617,7 @@ fn test_agent_key_public_hex_accepts_only_32_byte_keys() {
 /// under the same agent/key id is allowed with a warning that it replaces it.
 #[test]
 fn test_allow_key_verdict_covers_every_chain_state() {
-    if !node_usable() {
+    if !node::available() {
         return;
     }
     let result = run_node(
@@ -718,7 +698,7 @@ async fn test_allow_on_chain_flow_against_the_dashboard() {
         dashboard_call(&router, "GET", "/dashboard/api/agents/reg/bot", None).await;
     assert_eq!(status, StatusCode::OK, "{agent}");
     let record = agent["public_keys"][0].clone();
-    let copied = if node_usable() {
+    let copied = if node::available() {
         run_node(
             "allow_hex",
             &format!("console.log(JSON.stringify(agentKeyPublicHex({record})));"),
@@ -739,7 +719,7 @@ async fn test_allow_on_chain_flow_against_the_dashboard() {
     assert_eq!(copied, public, "Copy holds the registered public key");
 
     let verdict = |access: &Value| {
-        if !node_usable() {
+        if !node::available() {
             return None;
         }
         Some(run_node(

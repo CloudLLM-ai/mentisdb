@@ -1,7 +1,7 @@
 //! The dashboard's 3D memory view: the graph endpoint (shape, windows, link
 //! targets, visibility) and the embedded files over the real router, and the
 //! view's pure JavaScript (layout, ancestry, camera) run under `node`. Those
-//! last tests skip, loudly, when `node` is missing. What WebGL draws needs a
+//! last tests need `node`: without it they fail in CI and skip, loudly, elsewhere. What WebGL draws needs a
 //! browser and is checked by hand.
 
 #![cfg(feature = "server")]
@@ -21,6 +21,7 @@ pub use mentisdb::{
 
 #[path = "../src/dashboard.rs"]
 mod dashboard_impl;
+mod node;
 
 mod dashboard_cov_common;
 
@@ -525,8 +526,11 @@ fn view_scripts_stay_local_and_never_build_html() {
 // ── Pure JavaScript ──────────────────────────────────────────────────────────
 
 /// Run `script` under node with the modules `model` and `camera` in scope and
-/// return what it prints as JSON; `None` when node is not installed.
+/// return what it prints as JSON; `None` where they may skip.
 fn run_js(script: &str) -> Option<Value> {
+    if !node::available() {
+        return None;
+    }
     let dir = tempfile::tempdir().unwrap();
     for name in ["model", "camera"] {
         let file = dir.path().join(format!("{name}.mjs"));
@@ -538,13 +542,10 @@ fn run_js(script: &str) -> Option<Value> {
          const out = (() => {{ {script} }})();\nconsole.log(JSON.stringify(out));\n"
     );
     std::fs::write(&main, source).unwrap();
-    let output = match std::process::Command::new("node").arg(&main).output() {
-        Ok(output) => output,
-        Err(error) => {
-            eprintln!("SKIPPED: node is needed for the 3D view's JavaScript tests: {error}");
-            return None;
-        }
-    };
+    let output = std::process::Command::new("node")
+        .arg(&main)
+        .output()
+        .unwrap();
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{errors}");
     Some(serde_json::from_slice(&output.stdout).unwrap())

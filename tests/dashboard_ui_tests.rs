@@ -20,6 +20,7 @@ pub use mentisdb::{
 
 #[path = "../src/dashboard.rs"]
 mod dashboard_impl;
+mod node;
 
 mod dashboard_cov_common;
 
@@ -399,9 +400,12 @@ fn chain_dialogs(driver: &str) -> Option<serde_json::Value> {
 }
 
 /// Run `page`, then the code between the page's BEGIN and END markers of
-/// `block`, then `driver`, which prints one JSON value; `None` when node is not
-/// installed.
+/// `block`, then `driver`, which prints one JSON value; `None` where the test may
+/// skip.
 fn run_block(block: &str, page: &str, driver: &str) -> Option<serde_json::Value> {
+    if !node::available() {
+        return None;
+    }
     static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let code = &INDEX[INDEX
         .find(&format!("// BEGIN {block}"))
@@ -419,13 +423,7 @@ fn run_block(block: &str, page: &str, driver: &str) -> Option<serde_json::Value>
     .unwrap();
     let output = std::process::Command::new("node").arg(&script).output();
     let _ = std::fs::remove_file(&script);
-    let output = match output {
-        Ok(output) => output,
-        Err(error) => {
-            eprintln!("SKIPPED: node is needed for the dashboard's JavaScript tests: {error}");
-            return None;
-        }
-    };
+    let output = output.unwrap();
     assert!(
         output.status.success(),
         "{}",
