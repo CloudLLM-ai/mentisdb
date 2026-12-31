@@ -147,3 +147,76 @@ fn a_private_chain_made_again_after_a_delete_is_readable() {
         assert_eq!(seen, ["a new start"]);
     }
 }
+
+/// The registry may name a file elsewhere: a copied data directory still points at the original.
+/// A delete removes the chain's file here and leaves the other instance alone.
+#[test]
+fn a_delete_never_leaves_its_own_data_directory() {
+    let original = tempfile::tempdir().unwrap();
+    let mut chain = open(original.path(), "demo");
+    chain.append("alice", ThoughtType::Insight, "kept").unwrap();
+    chain.flush().unwrap();
+    drop(chain);
+
+    let copy = tempfile::tempdir().unwrap();
+    for file in std::fs::read_dir(original.path()).unwrap() {
+        let file = file.unwrap();
+        if file.path().is_file() {
+            std::fs::copy(file.path(), copy.path().join(file.file_name())).unwrap();
+        }
+    }
+    let kept = files_of(original.path(), "demo");
+    assert!(!kept.is_empty());
+
+    deregister_chain(copy.path(), "demo").unwrap();
+
+    assert_eq!(files_of(copy.path(), "demo"), Vec::<String>::new());
+    assert_eq!(files_of(original.path(), "demo"), kept);
+}
+
+/// A recorded name that is not this chain's is not deleted, and the chain's own file is.
+#[test]
+fn a_delete_removes_only_the_chains_own_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for key in ["demo", "other"] {
+        let mut chain = open(dir.path(), key);
+        chain.append("alice", ThoughtType::Insight, "kept").unwrap();
+        chain.flush().unwrap();
+    }
+    let other = dir.path().join(chain_storage_filename("other", KIND));
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, "mine").unwrap();
+    let own = std::fs::read(dir.path().join(chain_storage_filename("demo", KIND))).unwrap();
+    let registry = dir.path().join("mentisdb-registry.json");
+    let entries: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
+    for wrong in [&notes, &other] {
+        let mut entries = entries.clone();
+        entries["chains"]["demo"]["storage_location"] = wrong.display().to_string().into();
+        std::fs::write(&registry, entries.to_string()).unwrap();
+        std::fs::write(dir.path().join(chain_storage_filename("demo", KIND)), &own).unwrap();
+
+        deregister_chain(dir.path(), "demo").unwrap();
+
+        assert!(wrong.exists());
+        assert_eq!(files_of(dir.path(), "demo"), Vec::<String>::new());
+    }
+}
+
+/// A chain is registered under the name its file has: `a/b` as `a_b`.
+#[test]
+fn a_delete_removes_the_file_of_a_key_with_special_characters() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut chain = open(dir.path(), "a/b");
+    chain.append("alice", ThoughtType::Insight, "kept").unwrap();
+    chain.flush().unwrap();
+    drop(chain);
+    let file = dir.path().join(chain_storage_filename("a/b", KIND));
+    assert!(file.exists());
+
+    let chains = mentisdb::load_registered_chains(dir.path()).unwrap().chains;
+    assert_eq!(chains.keys().collect::<Vec<_>>(), ["a_b"]);
+    deregister_chain(dir.path(), "a_b").unwrap();
+
+    assert!(!file.exists());
+}

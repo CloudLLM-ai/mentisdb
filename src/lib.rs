@@ -15003,9 +15003,32 @@ pub fn load_registered_chains<P: AsRef<Path>>(chain_dir: P) -> io::Result<Mentis
     load_mentisdb_registry(chain_dir.as_ref())
 }
 
+/// The file of a registered chain in `chain_dir`.
+///
+/// Of the path the registry records only the name counts, and only when it is
+/// one of this chain's. A copied or restored data directory can still record
+/// the path of the original, whose files belong to another instance. The name
+/// can differ from the one made of `chain_key`: a chain opened as `a/b` is
+/// registered as `a_b`, under the fingerprint of `a/b`.
+fn registered_chain_file(
+    chain_dir: &Path,
+    chain_key: &str,
+    entry: &MentisDbRegistration,
+) -> PathBuf {
+    let recorded = Path::new(&entry.storage_location)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| chain_key_from_storage_filename(name).as_deref() == Some(chain_key));
+    match recorded {
+        Some(name) => chain_dir.join(name),
+        None => chain_dir.join(chain_storage_filename(chain_key, entry.storage_adapter)),
+    }
+}
+
 /// Remove a chain from the registry and delete its files from disk: its storage
 /// file, agent and entity type registries, vector files, edge overlay and signed
 /// checkpoint. Scratch files that a crash left beside other files can remain.
+/// Nothing outside `chain_dir` is touched, whatever path the registry records.
 ///
 /// If the chain is not registered this is a no-op. The in-memory cache held by
 /// a running daemon must be purged separately by the caller.
@@ -15014,9 +15037,9 @@ pub fn deregister_chain<P: AsRef<Path>>(chain_dir: P, chain_key: &str) -> io::Re
     let mut registry = load_mentisdb_registry(chain_dir)?;
     if let Some(entry) = registry.chains.remove(chain_key) {
         save_mentisdb_registry(chain_dir, &registry)?;
-        let storage_path = PathBuf::from(&entry.storage_location);
+        let storage_path = registered_chain_file(chain_dir, chain_key, &entry);
         if storage_path.exists() {
-            fs::remove_file(&storage_path)?;
+            fs::remove_file(storage_path)?;
         }
         let agent_registry_path =
             chain_agent_registry_path(chain_dir, chain_key, entry.storage_adapter);

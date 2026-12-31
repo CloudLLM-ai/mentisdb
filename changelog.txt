@@ -14,6 +14,9 @@ UNRELEASED
     chain made again under the same name. Files left by earlier deletes are not removed;
     to unlock such a chain, check it and delete its `.verified.json`. Thanks to faulknerpearce for
     the report (#35, `tests/chain_delete_files_tests.rs`).
+  - fix(security): deleting a chain, or merging it into another, never removes files outside its
+    own data directory. The registry records a full path, and a copied or restored directory can
+    still name the original's file (`tests/chain_delete_files_tests.rs`).
   - fix: a chain that is deleted, or merged into another, cannot come back. A request that reached
     it during the removal could open its files again and leave a live chain that was no longer on
     disk. The removal now holds the chain's open lock, and a request that waited for it answers
