@@ -239,3 +239,26 @@ fn a_probe_is_not_taken_for_a_holder() {
     assert!(DataDirLock::is_held(&dir).unwrap());
     assert!(DataDirLock::try_acquire(&dir).unwrap().is_none());
 }
+
+/// The bearer token goes to that address, so it must be this machine's.
+#[test]
+fn a_published_address_elsewhere_is_not_used() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _lock = DataDirLock::claim(tmp.path()).unwrap();
+    let publish = |url: &str| {
+        let entry = format!("{}\n{url}\n", std::process::id());
+        std::fs::write(tmp.path().join("mentisdb.rest-url"), entry).unwrap();
+        DataDirLock::published_rest_url(tmp.path())
+    };
+    assert!(publish("http://127.0.0.1:4321").is_some());
+    assert!(publish("http://[::1]:4321").is_some());
+    for url in [
+        "http://192.0.2.1:80",
+        "http://example.com:80",
+        "http://127.0.0.1:80@example.com",
+        "https://127.0.0.1:4321",
+        "http://127.0.0.1:4321/elsewhere",
+    ] {
+        assert_eq!(publish(url), None, "{url}");
+    }
+}

@@ -601,7 +601,7 @@ fn flush_owner(data_dir: &Path) -> Result<bool, String> {
     }
     let Some(url) = DataDirLock::published_rest_url(data_dir) else {
         return Err(format!(
-            "{} is in use by a process that published no REST address, so nothing was flushed",
+            "{} is in use by a process that published no REST address on this machine, so nothing was flushed",
             data_dir.display()
         ));
     };

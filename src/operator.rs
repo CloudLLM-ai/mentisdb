@@ -337,7 +337,8 @@ impl DataDirLock {
     /// The REST URL published by the process now recorded as the lock holder.
     ///
     /// Meaningful only while [`Self::is_held`] is true. `None` when that process
-    /// published none.
+    /// published none, or one that is not an address of this machine: callers
+    /// send a bearer token there, and others may be able to write the directory.
     ///
     /// Windows does not let another process read a locked file, so there the
     /// PID cannot be compared and the guarantee is that claiming the lock
@@ -347,6 +348,9 @@ impl DataDirLock {
         let published = std::fs::read_to_string(data_dir.join(REST_URL_FILE)).ok()?;
         let (pid, url) = published.trim().split_once('\n')?;
         let pid: u32 = pid.parse().ok()?;
+        let addr: SocketAddr = url.strip_prefix("http://")?.parse().ok()?;
+        // Only an address of this machine can be bound. Nothing is sent.
+        std::net::UdpSocket::bind((addr.ip(), 0)).ok()?;
         Self::holder(data_dir)
             .is_none_or(|holder| holder == pid)
             .then(|| url.to_string())
