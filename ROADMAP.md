@@ -23,7 +23,12 @@
   (912 together). The first four hold about 59% of the uncovered regions: test the dashboard handlers,
   the daemon's `main` path as a process, and the terminal views against a test buffer.
 
-## Shipped (0.8.2 -> 0.14.0.63)
+## Shipped (0.8.2 -> 0.15.0.64)
+
+### 0.15.0.64 - Deletes that finish, backups you can restore, a new terminal view
+- **Deletes and merges** — every file of the chain goes, nothing outside its data directory does, and a deleted chain cannot come back (issue #35)
+- **Backup and restore** — backups of a running daemon restore, failures are reported, files over 4 GiB fit
+- **Terminal view** — tabs for chains, agents, skills and logs that follow the running daemon
 
 ### 0.14.0.63 - Chain-limited tokens hold, and tokens that can only read
 - **Security** — a bearer token limited to some chains cannot leave them through the shape of a request; write paths check the token again

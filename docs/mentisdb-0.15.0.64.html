@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MentisDB 0.15.0.64 — Deletes that finish, backups you can restore, a new terminal view</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      line-height: 1.7;
+      color: #1a1a2e;
+      background: #fafafa;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+    header { margin-bottom: 3rem; border-bottom: 1px solid #e0e0e0; padding-bottom: 1.5rem; }
+    header h1 { font-size: 1.8rem; font-weight: 700; }
+    header h1 a { color: #1a1a2e; text-decoration: none; }
+    header p { color: #666; margin-top: 0.25rem; font-size: 0.95rem; }
+    article { margin-bottom: 3rem; }
+    article h2 { font-size: 1.4rem; margin-bottom: 0.5rem; }
+    article h3 { font-size: 1.15rem; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #333; }
+    article .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
+    article p { margin-bottom: 1rem; }
+    article ul { margin-left: 1.5rem; margin-bottom: 1rem; }
+    article li { margin-bottom: 0.4rem; }
+    article code { background: #f0f0f0; padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.9em; }
+    article pre { background: #f5f5f5; padding: 1rem; border-radius: 4px; overflow-x: auto; margin-bottom: 1rem; }
+    article pre code { background: none; padding: 0; }
+    article table { border-collapse: collapse; margin-bottom: 1rem; font-size: 0.9rem; width: 100%; }
+    article th, article td { border-bottom: 1px solid #e0e0e0; padding: 0.35rem 0.5rem; text-align: left; }
+    article figure { margin: 0 0 1.25rem; }
+    article img { width: 100%; height: auto; display: block; border-radius: 6px; }
+    article figcaption { color: #666; font-size: 0.85rem; margin-top: 0.4rem; }
+    a { color: #4361ee; }
+    .callout { background: #eef2ff; border-left: 3px solid #4361ee; border-radius: 0 4px 4px 0; padding: 1rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+    </nav>
+    <h1><a href="index.html">MentisDB Blog</a></h1>
+    <p>Durable memory for AI agents</p>
+  </header>
+
+  <article>
+    <h2>MentisDB 0.15.0.64 &mdash; Deletes that finish, backups you can restore, a new terminal view</h2>
+    <div class="meta">January 1, 2027</div>
+
+    <p>
+      This release is mostly about trust in the dull parts: deleting a chain, backing up a data
+      directory and bringing it back. The terminal view is also new.
+    </p>
+
+    <h3>1. A deleted chain is gone, and only that chain</h3>
+    <p>
+      Deleting or merging a chain now also removes its vector log, its search graph and its signed
+      checkpoint. faulknerpearce <a href="https://github.com/CloudLLM-ai/mentisdb/issues/35">reported</a>
+      that a checkpoint left behind locked a private chain made again under the same name. A chain
+      can also no longer come back through a request that was under way when it was deleted.
+    </p>
+    <p>
+      A delete never touches files outside its own data directory. The registry records full
+      paths, so a copied or restored directory could still name the original's file. If you have
+      copied a data directory, <strong>upgrade before you delete or merge chains in the
+      copy</strong>.
+    </p>
+
+    <h3>2. Backups you can restore</h3>
+    <p>
+      A backup taken while the daemon was writing could be refused by restore. Now each file is
+      read once and a chain ends at its last complete record. A backup that fails keeps the archive
+      it was replacing, a folder that cannot be read is an error instead of a gap, and files over
+      4 GiB fit.
+    </p>
+    <pre><code>mentisdb backup --flush</code></pre>
+    <p>
+      With <code>--flush</code> the daemon writes its latest thoughts to disk first, on whatever
+      port it runs, and the backup fails if it cannot.
+    </p>
+
+    <h3>3. A new terminal view</h3>
+    <p>
+      The daemon's terminal view has tabs for chains, agents, skills and logs. They follow the
+      running daemon, and you can search, sort and scroll them, read the latest thoughts of a chain
+      and click to copy. <code>q</code> asks before it stops the daemon, and <code>?</code> lists
+      the keys. The view has no PIN, so of a private chain it shows only the name and the number of
+      public thoughts.
+    </p>
+
+    <h3>Upgrading</h3>
+    <p>
+      There is no data migration. Make a backup, upgrade and restart the daemon. An empty thought
+      is now refused with <code>400</code>, and a failed flush answers <code>500</code>. Programs
+      that use the <code>tui</code> module as a library need changes. The
+      <a href="mentisdb-0.15.0.64-release-notes.md">release notes</a> have the rest.
+    </p>
+    <pre><code>cargo install mentisdb --locked --force</code></pre>
+    <p>
+      With Docker, pulling an image does not change a running container: recreate it. With
+      Compose, change <code>image:</code> to <code>ghcr.io/cloudllm-ai/mentisdb:0.15.0.64</code>,
+      then run <code>docker compose pull &amp;&amp; docker compose up -d</code>.
+    </p>
+  </article>
+</body>
+</html>

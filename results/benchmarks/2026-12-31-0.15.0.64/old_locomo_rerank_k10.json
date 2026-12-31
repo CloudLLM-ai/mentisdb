@@ -1,0 +1,24 @@
+{
+  "overall": 76.58067779463835,
+  "top_k": 10,
+  "total_correct": 1514,
+  "total_queries": 1977,
+  "by_type": {
+    "single": {
+      "correct": 1249,
+      "total": 1554,
+      "hit_10": 1249,
+      "hit_20": 1342,
+      "hit_50": 1429,
+      "recall_pct": 80.37323037323037
+    },
+    "multi": {
+      "correct": 265,
+      "total": 423,
+      "hit_10": 265,
+      "hit_20": 316,
+      "hit_50": 375,
+      "recall_pct": 62.64775413711584
+    }
+  }
+}
