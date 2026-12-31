@@ -14465,6 +14465,30 @@ pub fn chain_key_from_storage_filename(filename: &str) -> Option<String> {
     Some(chain_key.to_string())
 }
 
+/// The registry entry of the chain opened as `chain_key`.
+///
+/// A key such as `team/a` is registered as `team_a`, the name its file carries.
+#[cfg(feature = "server")]
+pub(crate) fn registration_of<'a>(
+    registry: &'a MentisDbRegistry,
+    chain_key: &str,
+) -> Option<&'a MentisDbRegistration> {
+    registry.chains.get(chain_key).or_else(|| {
+        let name = chain_storage_filename(chain_key, StorageAdapterKind::Binary);
+        let entry = registry
+            .chains
+            .get(&chain_key_from_storage_filename(&name)?)?;
+        has_file_of(entry, chain_key).then_some(entry)
+    })
+}
+
+/// Whether the file of `entry` is the one that opening `chain_key` opens.
+#[cfg(feature = "server")]
+pub(crate) fn has_file_of(entry: &MentisDbRegistration, chain_key: &str) -> bool {
+    let name = chain_storage_filename(chain_key, entry.storage_adapter);
+    Path::new(&entry.storage_location).file_name() == Some(name.as_ref())
+}
+
 fn derive_persistence_metadata(storage: &dyn StorageAdapter) -> Option<ChainPersistenceMetadata> {
     let storage_path = storage.storage_path()?;
     let file_name = storage_path.file_name()?.to_str()?;

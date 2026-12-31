@@ -8,8 +8,8 @@ use super::{AgentInfo, ChainInfo, SkillInfo, ThoughtInfo, TuiState};
 use crate::audience::Audience;
 use crate::migration::MigrationManager;
 use crate::{
-    load_registered_chains, skill_chain_scope, MentisDb, MentisDbRegistration, SkillRegistry,
-    Thought,
+    has_file_of, load_registered_chains, registration_of, skill_chain_scope, MentisDb,
+    MentisDbRegistration, SkillRegistry, Thought,
 };
 use dashmap::DashMap;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -161,17 +161,28 @@ impl TableReader {
         match load_registered_chains(&self.chain_dir) {
             Ok(registry) => {
                 self.registry_unreadable = false;
-                self.chains
-                    .retain(|key, _| registry.chains.contains_key(key) || held.contains_key(key));
+                // A held `team/a` is the registry's `team_a`: one row, not two.
+                let elsewhere: BTreeSet<&String> = held
+                    .keys()
+                    .filter(|key| !registry.chains.contains_key(*key))
+                    .filter_map(|key| registration_of(&registry, key))
+                    .map(|registration| &registration.chain_key)
+                    .collect();
+                let keys: BTreeSet<&String> = registry
+                    .chains
+                    .keys()
+                    .filter(|key| !elsewhere.contains(key))
+                    .chain(held.keys())
+                    .collect();
+                self.chains.retain(|key, _| keys.contains(key));
                 if self.unopened.is_none() {
                     self.unopened = Some(registry.chains.keys().cloned().collect());
                 }
-                let keys: BTreeSet<&String> = registry.chains.keys().chain(held.keys()).collect();
                 for key in keys {
                     if (self.stop)() {
                         break;
                     }
-                    let registration = registry.chains.get(key);
+                    let registration = registration_of(&registry, key);
                     match held.get(key) {
                         Some(chain) => self.read_held(key, chain, registration),
                         None => self.read_unheld(key, registration, loaded, open_locks),
@@ -206,10 +217,12 @@ impl TableReader {
         chain: &RwLock<MentisDb>,
         registration: Option<&MentisDbRegistration>,
     ) {
-        match chain.try_read() {
-            Ok(chain) => self.count(key, &chain, registration),
-            Err(_) => self.fall_back(key, registration),
-        }
+        let Ok(chain) = chain.try_read() else {
+            return self.fall_back(key, registration);
+        };
+        let grown = self.count(key, &chain, registration);
+        drop(chain);
+        self.size(key, grown);
     }
 
     /// Reads a chain the daemon did not hold when this read began.
@@ -236,7 +249,10 @@ impl TableReader {
                 .unopened
                 .as_mut()
                 .is_some_and(|unopened| unopened.remove(key));
-        let Some(registration) = registration.filter(|_| first_time) else {
+        // The key that opens `team_a` is not known, only that its file is another's.
+        let Some(registration) =
+            registration.filter(|registration| first_time && has_file_of(registration, key))
+        else {
             return self.fall_back(key, registration);
         };
         // The entry stays in the map: removing it here could let two openers
@@ -260,7 +276,10 @@ impl TableReader {
             .inspect_err(|error| log::warn!("chain '{key}' could not be read: {error}"));
         drop(guard);
         match opened {
-            Ok(chain) => self.count(key, &chain, Some(registration)),
+            Ok(chain) => {
+                let grown = self.count(key, &chain, Some(registration));
+                self.size(key, grown);
+            }
             Err(_) => self.fall_back(key, Some(registration)),
         }
     }
@@ -287,8 +306,22 @@ impl TableReader {
         }
     }
 
+    /// Measures a chain's files, which lists the data directory: not while the
+    /// chain is locked, because appends would wait.
+    fn size(&mut self, key: &str, grown: Option<PathBuf>) {
+        if let (Some(path), Some(read)) = (grown, self.chains.get_mut(key)) {
+            read.row.storage_bytes = chain_bytes(&path);
+        }
+    }
+
     /// Rows for an open chain, counting what was appended since the last read.
-    fn count(&mut self, key: &str, chain: &MentisDb, registration: Option<&MentisDbRegistration>) {
+    /// Returns the chain's file when its size has to be measured again.
+    fn count(
+        &mut self,
+        key: &str,
+        chain: &MentisDb,
+        registration: Option<&MentisDbRegistration>,
+    ) -> Option<PathBuf> {
         let thoughts = chain.thoughts();
         let previous = self.chains.remove(key);
         let (previous_row, counted) = match previous {
@@ -342,6 +375,7 @@ impl TableReader {
                 })
                 .collect(),
         };
+        let measure = !private && (grew || previous_row.is_none());
         let row = ChainInfo {
             key: key.to_string(),
             // A private chain's copy can be locked when it is opened, which
@@ -352,10 +386,9 @@ impl TableReader {
                 counted.public
             },
             agents: if private { 0 } else { records.len() },
-            storage_bytes: match previous_row.as_ref().filter(|_| !grew) {
-                _ if private => 0,
-                Some(row) => row.storage_bytes,
-                None => chain_bytes(Path::new(&storage_path)),
+            storage_bytes: match &previous_row {
+                Some(row) if !private => row.storage_bytes,
+                _ => 0,
             },
             private,
             latest,
@@ -384,6 +417,7 @@ impl TableReader {
             counted: Some(counted),
         };
         self.chains.insert(key.to_string(), read);
+        measure.then(|| PathBuf::from(storage_path))
     }
 }
 

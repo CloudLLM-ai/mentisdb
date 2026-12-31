@@ -179,10 +179,10 @@ use crate::server_lens::{audience_for, scope_allows_chain, scope_allows_write};
 use crate::standing::MAX_STANDING_PER_TYPE_CAP;
 use crate::webhooks::{WebhookManager, WebhookRegistration};
 use crate::{
-    chain_storage_filename, load_registered_chains, AgentPublicKey, AgentRecord, AgentStatus,
-    EntityTypeRecord, ManagedVectorProviderKind, MemoryScope, MentisDb, RankedSearchBackend,
-    RankedSearchGraph, RankedSearchQuery, RankedSearchScore, SkillFormat, SkillQuery,
-    SkillRegistry, SkillRegistryManifest, SkillStatus, SkillSummary, SkillUpload,
+    chain_storage_filename, load_registered_chains, registration_of, AgentPublicKey, AgentRecord,
+    AgentStatus, EntityTypeRecord, ManagedVectorProviderKind, MemoryScope, MentisDb,
+    RankedSearchBackend, RankedSearchGraph, RankedSearchQuery, RankedSearchScore, SkillFormat,
+    SkillQuery, SkillRegistry, SkillRegistryManifest, SkillStatus, SkillSummary, SkillUpload,
     SkillVersionSummary, StorageAdapterKind, Thought, ThoughtInput, ThoughtQuery, ThoughtRelation,
     ThoughtRelationKind, ThoughtRole, ThoughtTimeWindow, ThoughtTraversalAnchor,
     ThoughtTraversalCursor, ThoughtTraversalDirection, ThoughtTraversalRequest, ThoughtType,
@@ -7273,7 +7273,7 @@ impl MentisDbService {
 
     /// Whether `chain_key` has private segments. The caller may hold the
     /// chain's lock: a busy or unloaded chain is looked up in the registry, and
-    /// counts as private when that cannot be read.
+    /// counts as private when it is not found there.
     fn is_private_chain(&self, chain_key: &str) -> bool {
         // Entries about no single chain. A chain may have any other such name.
         if matches!(chain_key, "<all>" | "<skills>" | "<builtin>") {
@@ -7287,10 +7287,7 @@ impl MentisDbService {
             return chain.segments().has_private();
         }
         load_registered_chains(&self.config.chain_dir).map_or(true, |registry| {
-            registry
-                .chains
-                .get(chain_key)
-                .is_some_and(|entry| entry.has_private)
+            registration_of(&registry, chain_key).is_none_or(|entry| entry.has_private)
         })
     }
 

@@ -739,3 +739,39 @@ async fn the_daemon_refreshes_the_view() {
     assert_eq!(view.lock().unwrap().requested_chain(), None);
     view.lock().unwrap().should_quit = true;
 }
+
+/// `team/a` is registered as `team_a`, under the file name of `team/a`.
+#[test]
+fn a_key_with_special_characters_has_one_row_with_its_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut chain = open(dir.path(), "team/a");
+    note(&mut chain, "birch");
+    note(&mut chain, "birch");
+    drop(chain);
+    let rows = |tables: &Tables| -> Vec<(String, usize, bool)> {
+        let row =
+            |chain: &mentisdb::tui::ChainInfo| (chain.key.clone(), chain.thoughts, chain.private);
+        tables.chains.iter().map(row).collect()
+    };
+    let mut reader = TableReader::new(dir.path(), None);
+    let loaded = Loaded::new();
+
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(rows(&tables), [("team_a".to_string(), 2, false)]);
+    let files = std::fs::read_dir(dir.path()).unwrap().count();
+
+    let chain = load(dir.path(), &loaded, "team/a");
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert_eq!(rows(&tables), [("team/a".to_string(), 2, false)]);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), files);
+
+    // It turns private, and stays busy while the tables are read.
+    let mut writing = chain.try_write().unwrap();
+    add_private_segment(&mut writing);
+    let tables = read(&mut reader, dir.path(), &loaded);
+    assert!(
+        tables.chains.iter().all(|chain| chain.private),
+        "still shown as public"
+    );
+    assert!(tables.agents.is_empty());
+}

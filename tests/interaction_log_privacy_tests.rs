@@ -103,6 +103,13 @@ async fn the_console_says_nothing_of_what_is_in_a_private_chain() {
     let import = json!({"chain_key": "notes", "markdown": "- [Insight] a public line"});
     post(&app, &token, "/v1/import-markdown", import).await;
 
+    // `team/a` is registered as `team_a`; an import is logged while it is locked.
+    let mut team = seed(dir.path(), "team/a", "walker");
+    apply(&mut team, &operator, &private).unwrap();
+    drop(team);
+    let import = json!({"chain_key": "team/a", "markdown": "- [Insight] a line", "default_agent_id": "walker"});
+    post(&app, &token, "/v1/import-markdown", import).await;
+
     let lines = LINES.lock().unwrap().clone();
     let of = |chain: &str| -> Vec<&String> {
         let chain = format!("chain={chain} ");
@@ -118,6 +125,8 @@ async fn the_console_says_nothing_of_what_is_in_a_private_chain() {
         assert!(line.contains("result_count=- "), "{line}");
         assert!(line.ends_with("note=private"), "{line}");
     }
+    assert_eq!(of("team/a").len(), 1, "{lines:?}");
+    assert!(of("team/a")[0].ends_with("note=private"), "{lines:?}");
     assert_eq!(of("notes").len(), 3, "{lines:?}");
     assert!(of("notes")
         .iter()

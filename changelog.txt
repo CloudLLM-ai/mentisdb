@@ -8,7 +8,8 @@ UNRELEASED
   - fix(security): the interaction log on the console, which the terminal view's Logs tab shows
     without a PIN, says of a private chain only that an operation ran. It named the agents, tags
     and concepts involved. The file set with `MENTISDB_LOG_FILE` keeps the whole entry
-    (`tests/interaction_log_privacy_tests.rs`).
+    (`tests/interaction_log_privacy_tests.rs`). This also holds for a chain whose key has other
+    characters than letters, digits, `-` and `_`.
   - fix: deleting a chain, or merging it into another, also removes its vector log
     (`.json.wal`), search graph and signed checkpoint. A checkpoint left behind locked a private
     chain made again under the same name. Files left by earlier deletes are not removed;
@@ -26,7 +27,7 @@ UNRELEASED
     that was not yet loaded could each open it, leaving two live handles on one chain file:
     appends through the one that was replaced were missing from the live chain, and two writers
     on one file could break its hash chain. A branch from the dashboard no longer replaces a
-    chain made while it ran. A failed branch also keeps the lock while others
+    chain made while it ran, or brings back a source chain deleted while it ran. A failed branch also keeps the lock while others
     wait for it (`tests/dashboard_open_lock_tests.rs`).
   - fix(backup): a backup taken while the daemon writes can be restored. The manifest was
     computed before the files were copied, so an append in between made restore refuse the
@@ -51,7 +52,9 @@ UNRELEASED
   - fix(cli): backup and restore find the daemon that owns the data directory. Both assumed
     port 9472: backup missed a daemon on another port, and restore refused when any daemon
     answered there. The daemon now records its REST address in the data directory, the bearer
-    token goes only there, and backup says when recent thoughts may be missing
+    token goes only there and only to an address of this machine, and backup says when recent
+    thoughts may be missing. New: `DataDirLock::is_held`, `publish_rest_addr` and
+    `published_rest_url`. The library ignores `BackupOptions::flush_before_backup`, as before
     (`tests/daemon_lock_binary_tests.rs`, `tests/cli_dispatch_tests.rs`).
   - fix(cli): `mentisdb restore` checks that no daemon uses the data directory before it asks about
     overwriting, not after the answer (`tests/cli_dispatch_tests.rs`).
