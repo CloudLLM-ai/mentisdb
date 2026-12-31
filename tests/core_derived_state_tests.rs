@@ -71,3 +71,30 @@ fn test_overlay_persistence_is_amortized_but_flushed_on_flush_and_drop() {
         VectorSidecarFreshness::Fresh
     ));
 }
+
+/// The vector settings are replaced whole, so a backup or a crash never sees
+/// half of them. A second name for the old file still holds the old settings.
+#[test]
+fn vector_settings_are_replaced_not_rewritten_in_place() {
+    use mentisdb::ManagedVectorProviderKind::LocalTextV1;
+    let dir = tempfile::tempdir().unwrap();
+    let mut chain = MentisDb::open_with_key(dir.path(), "settings").unwrap();
+    chain
+        .set_managed_vector_sidecar_enabled(LocalTextV1, true)
+        .unwrap();
+    let settings = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with(".vectors.managed.json"))
+        .expect("the settings file");
+    let old_name = dir.path().join("before");
+    std::fs::hard_link(&settings, &old_name).unwrap();
+    let before = std::fs::read(&old_name).unwrap();
+
+    chain
+        .set_managed_vector_sidecar_enabled(LocalTextV1, false)
+        .unwrap();
+
+    assert_eq!(std::fs::read(&old_name).unwrap(), before);
+    assert_ne!(std::fs::read(&settings).unwrap(), before);
+}

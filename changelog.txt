@@ -39,6 +39,8 @@ UNRELEASED
     could not be flushed; it now answers 500 naming those chains. A sidecar or overlay that
     cannot be written no longer keeps buffered thoughts from reaching disk
     (`tests/server_derived_flush_failure_tests.rs`).
+  - fix: the vector settings of a chain are replaced whole. They were rewritten in place, so a
+    backup or a crash could catch half of them (`tests/core_derived_state_tests.rs`).
   - fix(backup): a chain or other file over 4 GiB can be backed up. The archive was written
     without ZIP64 entry sizes, so the backup failed (`tests/test_backup.rs`).
   - fix(cli): backup and restore find the daemon that owns the data directory. Both assumed

@@ -14775,13 +14775,7 @@ fn save_managed_vector_sidecar_config(
     if let Some(parent) = path.parent() {
         private_fs::create_dir_all(parent)?;
     }
-    let file = private_fs::create(&path)?;
-    let writer = BufWriter::new(file);
-    serde_json::to_writer(writer, config).map_err(|error| {
-        io::Error::other(format!(
-            "Failed to serialize managed vector sidecar config: {error}"
-        ))
-    })
+    write_json_atomic(&path, config, false, "managed vector sidecar config")
 }
 
 fn load_agent_registry(
