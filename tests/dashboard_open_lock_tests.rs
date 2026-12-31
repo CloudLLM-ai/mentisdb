@@ -345,3 +345,30 @@ async fn deleting_and_merging_away_wait_for_an_opener_and_remove_its_handle() {
         assert!(!registry.chains.contains_key("source"));
     }
 }
+
+#[tokio::test]
+async fn a_branch_does_not_bring_back_a_source_deleted_meanwhile() {
+    let dir = TempDir::new().unwrap();
+    seed_chain(dir.path(), "source", &[("a", ThoughtType::Insight, "one")]);
+    let state = state(dir.path(), None);
+    let point = open_handle(dir.path(), "source").thoughts()[0].id;
+    let request = post(
+        "/dashboard/api/chains/branch",
+        json!({
+            "source_chain_key": "source",
+            "branch_thought_id": point.to_string(),
+            "branch_chain_key": "fork",
+        }),
+    );
+
+    let ((), status, body) = while_another_opens(&state, "fork", request, || {
+        state.chains.remove("source");
+        deregister_chain(dir.path(), "source").unwrap();
+    })
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let chains = load_registered_chains(dir.path()).unwrap().chains;
+    assert!(chains.is_empty(), "{:?}", chains.keys());
+    assert!(!state.chains.contains_key("fork"));
+}

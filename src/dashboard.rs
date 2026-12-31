@@ -4052,20 +4052,32 @@ async fn api_branch_chain(
         }
     }
 
-    let source_key = body.source_chain_key.clone();
     let branch_key = body.branch_chain_key.clone();
-    let chain_dir = state.mentisdb_dir.clone();
 
     let _open = lock_chain_open(&state.open_locks, &body.branch_chain_key).await;
     // Another caller may have made it while this one waited.
     if state.chains.contains_key(&body.branch_chain_key) {
         return Err(taken());
     }
+    // The source may have been deleted meanwhile; opening it would bring it back.
+    let is_live = state
+        .chains
+        .get(&body.source_chain_key)
+        .is_some_and(|live| Arc::ptr_eq(&live, &source_arc));
+    if !is_live {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(
+                json!({"error": format!("source chain '{}' was removed or reloaded; try again", body.source_chain_key)}),
+            ),
+        ));
+    }
 
     let settings = state.chain_settings.clone();
     let (branch, genesis_id): (MentisDb, uuid::Uuid) = tokio::task::spawn_blocking(move || {
-        let mut branch =
-            MentisDb::branch_from(&chain_dir, &source_key, branch_thought_id, &branch_key)?;
+        let mut branch = source_arc
+            .blocking_read()
+            .branch_into(branch_thought_id, &branch_key)?;
         settings.apply(&mut branch)?;
         let gid = branch.thoughts()[0].id;
         Ok((branch, gid))
