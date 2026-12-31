@@ -1742,6 +1742,38 @@ fn test_backup_survives_a_purge_of_migration_copies() {
     assert!(listed, "the copy was selected before it went");
 }
 
+/// Restoring into a directory in use brings an old migration copy back as the
+/// copy it is, not as a live chain.
+#[test]
+fn test_restore_does_not_import_a_migration_copy_as_a_chain() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "live", "writer", "one");
+    append_real_thought(&source, "retired", "writer", "old");
+    let copies = source.join("migrations").join("backup").join("retired");
+    fs::create_dir_all(&copies).unwrap();
+    let copy = copies.join(chain_storage_filename(
+        "retired",
+        StorageAdapterKind::Binary,
+    ));
+    fs::copy(chain_path(&source, "retired"), &copy).unwrap();
+    deregister_chain(&source, "retired").unwrap();
+    let archive = tmp.path().join("c.mentis");
+    let manifest = create_backup(&options(&source, &archive)).unwrap();
+    assert_eq!(manifest.chain_count, 1, "the copy is not counted");
+
+    let target = tmp.path().join("target");
+    fs::create_dir(&target).unwrap();
+    append_real_thought(&target, "local", "writer", "here");
+    restore_backup(archive, target.clone(), RestoreOptions { overwrite: false }).unwrap();
+
+    let chains = load_registered_chains(&target).unwrap().chains;
+    assert_eq!(chains.keys().collect::<Vec<_>>(), ["live", "local"]);
+    let restored = target.join(copy.strip_prefix(&source).unwrap());
+    assert_eq!(fs::read(restored).unwrap(), fs::read(copy).unwrap());
+}
+
 /// A mistyped source directory is an error, not an empty archive.
 #[test]
 fn test_backup_of_a_missing_directory_fails() {

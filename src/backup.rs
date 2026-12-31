@@ -674,8 +674,7 @@ fn write_archive(
     }
     for entry in backup_sources(source, output_path, options.include_tls)? {
         before_file(&entry.relative_path);
-        let is_chain = entry.relative_path.ends_with(".tcbin")
-            && Path::new(&entry.relative_path).components().count() == 1;
+        let is_chain = is_chain_data_file(&entry.relative_path);
         let mut src_file = match File::open(source.join(&entry.relative_path)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -706,7 +705,7 @@ fn write_archive(
         total_uncompressed_bytes: files.iter().map(|file| file.uncompressed_bytes).sum(),
         chain_count: files
             .iter()
-            .filter(|file| file.relative_path.ends_with(".tcbin"))
+            .filter(|file| is_chain_data_file(&file.relative_path))
             .count(),
         files,
     };
@@ -1143,23 +1142,29 @@ fn copy_non_chain_files_into_existing_instance(
     Ok(())
 }
 
+/// The name of a file at the top of a data directory, where the live chains are.
+/// Below it are copies, such as those a migration keeps and later purges.
+fn top_level_name(relative_path: &str) -> Option<&str> {
+    let mut parts = Path::new(relative_path)
+        .components()
+        .filter(|part| *part != Component::CurDir);
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(name)), None) => name.to_str(),
+        _ => None,
+    }
+}
+
 fn is_chain_data_file(relative_path: &str) -> bool {
-    Path::new(relative_path)
-        .file_name()
-        .and_then(|value| value.to_str())
-        .is_some_and(|file_name| file_name.ends_with(".tcbin"))
+    top_level_name(relative_path).is_some_and(|file_name| file_name.ends_with(".tcbin"))
 }
 
 fn is_chain_sidecar_file(relative_path: &str) -> bool {
-    Path::new(relative_path)
-        .file_name()
-        .and_then(|value| value.to_str())
-        .is_some_and(|file_name| {
-            file_name.ends_with(".agents.json")
-                || file_name.ends_with(".entity-types.json")
-                || file_name.contains(".vectors.")
-                || file_name.ends_with(".auto_edges.bin")
-        })
+    top_level_name(relative_path).is_some_and(|file_name| {
+        file_name.ends_with(".agents.json")
+            || file_name.ends_with(".entity-types.json")
+            || file_name.contains(".vectors.")
+            || file_name.ends_with(".auto_edges.bin")
+    })
 }
 
 fn import_chain_from_staging(
