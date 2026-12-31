@@ -41,6 +41,9 @@ UNRELEASED
     (`tests/server_derived_flush_failure_tests.rs`).
   - fix: the vector settings of a chain are replaced whole. They were rewritten in place, so a
     backup or a crash could catch half of them (`tests/core_derived_state_tests.rs`).
+  - fix(backup): a folder that cannot be read, or a data directory that does not exist, fails the
+    backup. It was skipped without a word, and the archive looked complete. A chain made while a backup starts is no longer listed without
+    its file, and a purge of old migration copies no longer fails a backup (`tests/test_backup.rs`).
   - fix(backup): a chain or other file over 4 GiB can be backed up. The archive was written
     without ZIP64 entry sizes, so the backup failed (`tests/test_backup.rs`).
   - fix(cli): backup and restore find the daemon that owns the data directory. Both assumed

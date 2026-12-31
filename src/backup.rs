@@ -55,7 +55,7 @@
 use crate::{
     chain_key_from_storage_filename, chain_storage_filename, complete_binary_records_len,
     load_registered_chains, save_registered_chains, BinaryStorageAdapter, MentisDb,
-    MentisDbRegistry, StorageAdapter, StorageAdapterKind, Thought,
+    MentisDbRegistration, MentisDbRegistry, StorageAdapter, StorageAdapterKind, Thought,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -256,16 +256,36 @@ pub fn generate_backup_filename() -> String {
     )
 }
 
-fn walkdir_sorted(path: &Path) -> Vec<PathBuf> {
-    let mut entries: Vec<_> = WalkDir::new(path)
-        .sort_by(|a, b| a.path().cmp(b.path()))
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.path().to_path_buf())
-        .collect();
-    entries.sort();
-    entries
+/// Folders of a data directory that a backup never reads: the operator key and
+/// what the file system keeps at the root of a volume. Hidden ones are left out
+/// too.
+const FOLDERS_LEFT_OUT: [&str; 2] = ["operator", "lost+found"];
+
+/// Every file a backup of `source` may read, sorted by path. A folder that
+/// cannot be listed is an error: without its files the archive would only look
+/// complete. One that goes during the walk is not.
+fn walkdir_sorted(source: &Path, include_tls: bool) -> io::Result<Vec<PathBuf>> {
+    let walk = WalkDir::new(source).into_iter().filter_entry(|entry| {
+        let name = entry.file_name().to_string_lossy();
+        entry.depth() != 1
+            || !entry.file_type().is_dir()
+            || !(name.starts_with('.')
+                || FOLDERS_LEFT_OUT.contains(&name.as_ref())
+                || (name == "tls" && !include_tls))
+    });
+    let mut files = Vec::new();
+    for entry in walk {
+        match entry {
+            Ok(entry) if entry.file_type().is_file() => files.push(entry.into_path()),
+            Ok(_) => {}
+            Err(error)
+                if error.depth() > 0
+                    && error.io_error().map(io::Error::kind) == Some(io::ErrorKind::NotFound) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 fn relative_path(root: &Path, file: &Path) -> Option<PathBuf> {
@@ -328,23 +348,20 @@ fn is_temp_file(path: &Path) -> bool {
         .is_some_and(|extension| extension == "tmp" || extension.starts_with("tmp-"))
 }
 
-/// The files to archive, in the order they must be read: the registry, then the
-/// chain files, then everything else. A sidecar read after its chain holds at
-/// least every agent key the archived records were signed with.
-fn backup_sources(source: &Path, output_path: &Path, include_tls: bool) -> Vec<BackupSource> {
+/// The files to archive besides the registry, in the order they must be read:
+/// the chain files, then everything else. A sidecar read after its chain holds
+/// at least every agent key the archived records were signed with.
+fn backup_sources(
+    source: &Path,
+    output_path: &Path,
+    include_tls: bool,
+) -> io::Result<Vec<BackupSource>> {
     let output_name = output_path
         .file_name()
         .unwrap_or_default()
         .to_string_lossy();
     let mut sources = Vec::new();
-    if source.join(REGISTRY_FILENAME).exists() {
-        sources.push(BackupSource {
-            relative_path: REGISTRY_FILENAME.into(),
-            required: true,
-        });
-    }
-
-    for file_path in walkdir_sorted(source) {
+    for file_path in walkdir_sorted(source, include_tls)? {
         let Some(rel) = relative_path(source, &file_path) else {
             continue;
         };
@@ -363,12 +380,10 @@ fn backup_sources(source: &Path, output_path: &Path, include_tls: bool) -> Vec<B
             continue;
         }
 
-        let required = if rel_str.starts_with("tls/") {
-            if !include_tls {
-                continue;
-            }
-            false
-        } else if rel_str == "mentisdb-skills.bin" || rel_str == "mentisdb-webhooks.json" {
+        let required = if rel_str.starts_with("tls/")
+            || rel_str == "mentisdb-skills.bin"
+            || rel_str == "mentisdb-webhooks.json"
+        {
             false
         } else if rel_str.ends_with(".tcbin")
             || rel_str.ends_with(".agents.json")
@@ -387,12 +402,8 @@ fn backup_sources(source: &Path, output_path: &Path, include_tls: bool) -> Vec<B
     }
 
     // Stable: files of the same rank keep their path order.
-    sources.sort_by_key(|entry| match entry.relative_path.as_str() {
-        REGISTRY_FILENAME => 0,
-        path if path.ends_with(".tcbin") => 1,
-        _ => 2,
-    });
-    sources
+    sources.sort_by_key(|entry| !entry.relative_path.ends_with(".tcbin"));
+    Ok(sources)
 }
 
 /// How many bytes of an open source file go into the archive.
@@ -455,7 +466,7 @@ fn reject_deleted_chains(
     let Ok(listed) = serde_json::from_slice::<MentisDbRegistry>(archived_registry) else {
         return Ok(());
     };
-    let without_file: Vec<&String> = listed
+    let without_file: Vec<&MentisDbRegistration> = listed
         .chains
         .values()
         .filter(|entry| {
@@ -467,18 +478,23 @@ fn reject_deleted_chains(
                         && !archived.iter().any(|file| file.relative_path == name)
                 })
         })
-        .map(|entry| &entry.chain_key)
         .collect();
     if without_file.is_empty() {
         return Ok(());
     }
-    // A chain that is still registered had no file before the backup started.
+    // A chain that is still registered had no file before the backup started,
+    // unless it was deleted and made again.
     let current = load_registered_chains(source)?;
-    match without_file
-        .into_iter()
-        .find(|key| !current.chains.contains_key(*key))
-    {
-        Some(key) => Err(changed_during_backup(&format!("chain '{key}'"))),
+    match without_file.into_iter().find(|entry| {
+        current
+            .chains
+            .get(&entry.chain_key)
+            .is_none_or(|now| now.created_at != entry.created_at)
+    }) {
+        Some(entry) => Err(changed_during_backup(&format!(
+            "chain '{}'",
+            entry.chain_key
+        ))),
         None => Ok(()),
     }
 }
@@ -509,6 +525,8 @@ fn changed_during_backup(what: &str) -> io::Error {
 /// - `mentisdb-webhooks.json` (if present)
 /// - `tls/` directory contents (if `options.include_tls` is true and the directory exists)
 ///
+/// Hidden folders, `operator/` and `lost+found/` are never read.
+///
 /// The function returns the manifest so callers can display summary information
 /// or log it for audit purposes.
 ///
@@ -528,8 +546,9 @@ fn changed_during_backup(what: &str) -> io::Error {
 ///
 /// # Errors
 ///
-/// Returns an error if the output file cannot be created, if a file cannot be
-/// read, or if a chain is deleted or merged while the backup runs. An existing
+/// Returns an error if the source directory does not exist, if the output file
+/// cannot be created, if a file cannot be read or a folder cannot be listed, or
+/// if a chain is deleted or merged while the backup runs. An existing
 /// output file is replaced only by a complete archive. A link at the output path
 /// is followed; anything else there is an error.
 ///
@@ -537,16 +556,21 @@ fn changed_during_backup(what: &str) -> io::Error {
 ///
 /// ```
 /// use mentisdb::backup::{create_backup, BackupOptions};
-/// use std::path::PathBuf;
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let source_dir = dir.path().join("mentisdb");
+/// std::fs::create_dir(&source_dir).unwrap();
+/// std::fs::write(source_dir.join("mentisdb-webhooks.json"), "[]").unwrap();
 ///
 /// let opts = BackupOptions {
-///     source_dir: PathBuf::from("/home/alice/.cloudllm/mentisdb"),
-///     output_path: Some(PathBuf::from("/tmp/my-backup.mentis")),
+///     source_dir,
+///     output_path: Some(dir.path().join("my-backup.mentis")),
 ///     flush_before_backup: false,
 ///     include_tls: true,
 /// };
 ///
 /// let manifest = create_backup(&opts).unwrap();
+/// assert_eq!(manifest.files.len(), 1);
 /// println!("Created {} with {} files",
 ///     opts.output_path.unwrap().display(), manifest.files.len());
 /// ```
@@ -616,7 +640,6 @@ fn write_archive(
     before_file: &mut dyn FnMut(&str),
 ) -> io::Result<BackupManifest> {
     let source = &options.source_dir;
-    let sources = backup_sources(source, output_path, options.include_tls);
 
     // The archive holds plaintext private segments and, with `include_tls`, the
     // TLS private key: owner-only.
@@ -634,10 +657,25 @@ fn write_archive(
 
     // Each file is read once, and the manifest describes the bytes written.
     let mut files: Vec<BackupFileEntry> = Vec::new();
+    // The registry is read before the folder is listed: a chain made in between
+    // is archived without being listed, never listed without its file.
     let mut registry = Vec::new();
-    for entry in sources {
+    if source.join(REGISTRY_FILENAME).exists() {
+        before_file(REGISTRY_FILENAME);
+        registry = fs::read(source.join(REGISTRY_FILENAME))?;
+        zip.start_file(REGISTRY_FILENAME, zip_opts)?;
+        let (sha256, uncompressed_bytes) = copy_hashed(&mut registry.as_slice(), &mut zip)?;
+        files.push(BackupFileEntry {
+            relative_path: REGISTRY_FILENAME.into(),
+            sha256,
+            uncompressed_bytes,
+            required: true,
+        });
+    }
+    for entry in backup_sources(source, output_path, options.include_tls)? {
         before_file(&entry.relative_path);
-        let is_chain = entry.relative_path.ends_with(".tcbin");
+        let is_chain = entry.relative_path.ends_with(".tcbin")
+            && Path::new(&entry.relative_path).components().count() == 1;
         let mut src_file = match File::open(source.join(&entry.relative_path)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -649,13 +687,8 @@ fn write_archive(
             Err(error) => return Err(error),
         };
         zip.start_file(&entry.relative_path, zip_opts)?;
-        let (sha256, uncompressed_bytes) = if entry.relative_path == REGISTRY_FILENAME {
-            src_file.read_to_end(&mut registry)?;
-            copy_hashed(&mut registry.as_slice(), &mut zip)?
-        } else {
-            let len = archivable_len(&mut src_file, &entry.relative_path)?;
-            copy_hashed(&mut src_file.take(len), &mut zip)?
-        };
+        let len = archivable_len(&mut src_file, &entry.relative_path)?;
+        let (sha256, uncompressed_bytes) = copy_hashed(&mut src_file.take(len), &mut zip)?;
         files.push(BackupFileEntry {
             relative_path: entry.relative_path,
             sha256,

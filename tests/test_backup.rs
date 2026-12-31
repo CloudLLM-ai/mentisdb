@@ -1445,6 +1445,19 @@ fn test_backup_fails_when_a_chain_is_deleted_under_it() {
     append_real_thought(&source, "ghost", "writer", "three");
     fs::remove_file(chain_path(&source, "ghost")).unwrap();
     create_backup(&options(&source, &tmp.path().join("ghost.mentis"))).unwrap();
+
+    // Made again under its name, and still empty, it is a different chain.
+    let error = create_backup_with_hook(
+        &options(&source, &tmp.path().join("again.mentis")),
+        &mut |path| {
+            if path != "mentisdb-registry.json" {
+                deregister_chain(&source, "ghost").unwrap();
+                drop(MentisDb::open_with_key(&source, "ghost").unwrap());
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("'ghost'"), "{error}");
 }
 
 /// The manifest is the last entry, and an archive with the manifest first still
@@ -1641,4 +1654,100 @@ fn test_backup_writes_through_a_link_and_refuses_a_directory() {
             assert_eq!(fs::read_dir(&volume).unwrap().count(), 1);
         }
     }
+}
+
+/// A folder that cannot be listed fails the backup and is named: an archive
+/// without its files would look complete. Folders a backup never reads do not
+/// matter.
+#[cfg(unix)]
+#[test]
+fn test_backup_fails_when_a_folder_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    create_realistic_source(&source);
+    let lock = |name: &str, mode: u32| {
+        let folder = source.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+        folder
+    };
+    for name in ["lost+found", ".cache", "operator", "tls"] {
+        lock(name, 0o000);
+    }
+    if fs::read_dir(source.join("operator")).is_ok() {
+        return; // root reads every folder
+    }
+    let archive = tmp.path().join("a.mentis");
+    let unread = create_backup(&options(&source, &archive));
+
+    let folder = lock("older", 0o000);
+    let failed = create_backup(&options(&source, &tmp.path().join("b.mentis")));
+    let missing = create_backup(&options(&tmp.path().join("nowhere"), &archive));
+
+    for name in ["lost+found", ".cache", "operator", "tls", "older"] {
+        lock(name, 0o700);
+    }
+    unread.unwrap();
+    let error = failed.unwrap_err().to_string();
+    assert!(error.contains(&folder.display().to_string()), "{error}");
+    assert!(!tmp.path().join("b.mentis").exists());
+    missing.unwrap_err();
+}
+
+/// A chain made while the backup starts is in the archive with its file, or not
+/// at all: never listed without it.
+#[test]
+fn test_backup_never_lists_a_chain_made_meanwhile_without_its_file() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "old", "writer", "one");
+    let archive = tmp.path().join("m.mentis");
+    create_backup_with_hook(&options(&source, &archive), &mut |path| {
+        if path == "mentisdb-registry.json" {
+            append_real_thought(&source, "new", "writer", "two");
+        }
+    })
+    .unwrap();
+
+    let target = tmp.path().join("restored");
+    restore_backup(archive, target.clone(), RestoreOptions { overwrite: false }).unwrap();
+    for key in load_registered_chains(&target).unwrap().chains.keys() {
+        assert!(chain_path(&target, key).exists(), "{key} has no file");
+    }
+}
+
+/// The daemon purges old migration copies by itself. One that goes while a
+/// backup runs is left out; it is no chain in use.
+#[test]
+fn test_backup_survives_a_purge_of_migration_copies() {
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir(&source).unwrap();
+    append_real_thought(&source, "live", "writer", "one");
+    let copies = source.join("migrations").join("backup").join("live");
+    fs::create_dir_all(&copies).unwrap();
+    fs::write(copies.join("live-0123456789abcdef.tcbin"), b"old").unwrap();
+    let archive = tmp.path().join("p.mentis");
+    let mut listed = false;
+    create_backup_with_hook(&options(&source, &archive), &mut |path| {
+        if Path::new(path).starts_with("migrations") {
+            listed = true;
+            fs::remove_dir_all(&copies).unwrap();
+        }
+    })
+    .unwrap();
+    assert!(listed, "the copy was selected before it went");
+}
+
+/// A mistyped source directory is an error, not an empty archive.
+#[test]
+fn test_backup_of_a_missing_directory_fails() {
+    let tmp = TempDir::new().unwrap();
+    let archive = tmp.path().join("none.mentis");
+    let error = create_backup(&options(&tmp.path().join("missing"), &archive)).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(!archive.exists());
 }
