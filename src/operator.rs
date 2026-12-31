@@ -376,17 +376,19 @@ impl DataDirLock {
     /// `WouldBlock` naming the data directory and, when known, the holder's PID;
     /// other I/O errors from creating or locking the file.
     pub fn claim(data_dir: &Path) -> io::Result<Self> {
-        Self::try_acquire(data_dir)?.ok_or_else(|| {
-            let holder = Self::holder(data_dir)
-                .map_or_else(String::new, |pid| format!(" (pid {pid})"));
-            io::Error::new(
-                io::ErrorKind::WouldBlock,
-                format!(
-                    "another mentisdb process{holder} is using {}: two processes must not write the same chains. Stop it, use its dashboard route, or choose another MENTISDB_DIR",
-                    data_dir.display()
-                ),
-            )
-        })
+        Self::try_acquire(data_dir)?.ok_or_else(|| Self::in_use(data_dir))
+    }
+
+    /// What [`Self::claim`] answers while another process holds `data_dir`.
+    pub(crate) fn in_use(data_dir: &Path) -> io::Error {
+        let holder = Self::holder(data_dir).map_or_else(String::new, |pid| format!(" (pid {pid})"));
+        io::Error::new(
+            io::ErrorKind::WouldBlock,
+            format!(
+                "another mentisdb process{holder} is using {}: two processes must not write the same chains. Stop it, use its dashboard route, or choose another MENTISDB_DIR",
+                data_dir.display()
+            ),
+        )
     }
 }
 

@@ -51,6 +51,8 @@ UNRELEASED
     answered there. The daemon now records its REST address in the data directory, the bearer
     token goes only there, and backup says when recent thoughts may be missing
     (`tests/daemon_lock_binary_tests.rs`, `tests/cli_dispatch_tests.rs`).
+  - fix(cli): `mentisdb restore` checks that no daemon uses the data directory before it asks about
+    overwriting, not after the answer (`tests/cli_dispatch_tests.rs`).
   - fix(cli): `mentisdb backup --flush` requires the flush. The option did nothing. When a
     daemon is using the directory and cannot be flushed, backup now exits with an error and
     writes no archive (`tests/cli_dispatch_tests.rs`).

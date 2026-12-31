@@ -517,6 +517,13 @@ fn run_restore(
     }
     writeln!(out).map_err(|e| e.to_string())?;
 
+    // Restoring writes chain files: never while a daemon owns the directory.
+    // Said before asking anything; the claim itself waits for the answer,
+    // because it changes files.
+    if DataDirLock::is_held(&target_dir).map_err(|e| e.to_string())? {
+        return Err(DataDirLock::in_use(&target_dir).to_string());
+    }
+
     // Interactive prompt if there are conflicting files and --overwrite not passed.
     // A confirmed answer enables chain-scoped overwrite. The restore engine
     // still preserves and merges the local registry instead of replacing the
@@ -545,7 +552,6 @@ fn run_restore(
         }
     }
 
-    // Restoring writes chain files: never while a daemon owns the directory.
     let _lock = DataDirLock::claim(&target_dir).map_err(|e| e.to_string())?;
     restore_backup(
         archive_path,

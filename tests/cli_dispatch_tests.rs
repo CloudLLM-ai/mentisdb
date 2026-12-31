@@ -531,6 +531,8 @@ fn backup_and_restore_dispatch_cover_missing_paths_roundtrip_and_conflict_prompt
     drop(restored);
 
     // Restoring again into the non-empty directory prompts and cancels on 'n'.
+    let address = dst_dir.join("mentisdb.rest-url");
+    std::fs::write(&address, "http://127.0.0.1:1").unwrap();
     let (code, out, err) = run_cli(
         [
             "mentisdb",
@@ -546,6 +548,25 @@ fn backup_and_restore_dispatch_cover_missing_paths_roundtrip_and_conflict_prompt
         out.contains("Restore cancelled — no files were modified."),
         "{out}"
     );
+    assert!(address.exists(), "nothing was modified");
+
+    // While another process uses the directory, restore says so before it asks
+    // anything.
+    let in_use = mentisdb::operator::DataDirLock::claim(&dst_dir).unwrap();
+    let (code, out, err) = run_cli(
+        [
+            "mentisdb",
+            "restore",
+            archive.to_str().unwrap(),
+            "--dir",
+            dst_dir.to_str().unwrap(),
+        ],
+        "y\n",
+    );
+    drop(in_use);
+    assert!(is_exit(code, 1), "{out}");
+    assert!(err.contains("restore failed"), "{err}");
+    assert!(!out.contains("already exist"), "{out}");
 
     // Answering 'y' to the conflict prompt proceeds with restore.
     let (code, out, err) = run_cli(
