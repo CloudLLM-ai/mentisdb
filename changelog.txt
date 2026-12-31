@@ -159,6 +159,8 @@ UNRELEASED
   - test(dashboard): the dashboard's JavaScript tests fail in CI when Node 20 or newer is missing.
     They skipped, which counted as passed. Elsewhere they still skip, and say so. Thanks to
     faulknerpearce for the report (#36, `tests/node_requirement_tests.rs`).
+  - ci(pymentisdb): the Python client's tests run with the Rust ones on master and pull requests, on
+    Python 3.10 and the newest one (`make test-python`). A skipped test fails the run.
 
 0.14.0.63 DEC/26/2026
   - fix(security): a bearer token limited to some chains stays in them whatever the shape of the

@@ -1,5 +1,5 @@
 # Makefile
-.PHONY: coverage coverage-open docker-build docker-run build release clean fmt check test doc bench help tasks clippy publish publish-dry-run build-mentisdb audit
+.PHONY: test-python coverage coverage-open docker-build docker-run build release clean fmt check test doc bench help tasks clippy publish publish-dry-run build-mentisdb audit
 
 default: help
 CARGO_CMD=/usr/bin/env cargo
@@ -79,6 +79,11 @@ coverage: ## Coverage table (functions, branches, regions, lines) + HTML + JSON;
 		--floor functions=$(COVERAGE_FLOOR_FUNCTIONS) --floor branches=$(COVERAGE_FLOOR_BRANCHES) \
 		--floor regions=$(COVERAGE_FLOOR_REGIONS) --floor lines=$(COVERAGE_FLOOR_LINES) \
 		--toolchain "$(COVERAGE_NIGHTLY)" --markdown $(COVERAGE_DIR)/summary.md
+
+# From the repository root: inside pymentisdb/ its types.py hides the standard library module.
+# The extras are part of the check: pip install './pymentisdb[signing,langchain]'
+test-python: ## Run the Python client's tests; fails when one is skipped
+	python3 scripts/test_python.py
 
 coverage-open: coverage ## Open the HTML coverage report (macOS)
 	open $(COVERAGE_DIR)/html/index.html

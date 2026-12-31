@@ -54,6 +54,28 @@ jobs:
           python3 scripts/extract_cookbook_examples.py docs/cookbook/
           cargo test --test cookbook_tests --all-features
 
+  python:
+    name: Python client (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version pyproject.toml allows, and the newest.
+        python: ["3.10", "3.x"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install the client with its extras
+        run: python3 -m pip install './pymentisdb[signing,langchain]'
+
+      - name: Run its tests
+        run: make test-python
+
   msrv:
     name: MSRV (rust-version 1.90)
     runs-on: ubuntu-latest
