@@ -12,7 +12,7 @@ There is no data migration and no library break.
 
 ## Highlights
 
-- **The MCP event stream stays alive** ([cloudllm#57](https://github.com/CloudLLM-ai/cloudllm/issues/57)).
+- **The MCP event stream stays alive** ([cloudllm#57](https://github.com/MentisWare/cloudllm/issues/57)).
   `GET /` on the MCP port wrote no bytes until a tool call was broadcast, so clients
   with an idle-body timeout dropped it and reconnected over and over. Claude Code's HTTP
   client logged hundreds of `SSE stream disconnected: TimeoutError` lines per session, and a
@@ -47,7 +47,7 @@ There is no data migration and no library break.
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.12.2.59`.
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.12.2.59`.
 There is no data migration, and the library API only gained items.
 
 - **Restart the daemon** to get the MCP keepalive. Nothing to configure.
@@ -70,7 +70,7 @@ Full LoCoMo-10P and LongMemEval protocol runs on a fresh daemon and fresh chains
 unchanged: 0.12.1.58, run against the same ingested chains, returned the same top-5 lists for all 500
 LongMemEval questions and the same LoCoMo results. LongMemEval sits one to three questions under the stored
 0.12.1.58 numbers because the harness ingests concurrently; two fresh ingests on 0.12.2.59 alone differ by
-one question. Details: [`results/benchmarks/2026-11-13-0.12.2.59`](https://github.com/CloudLLM-ai/mentisdb/tree/master/results/benchmarks/2026-11-13-0.12.2.59).
+one question. Details: [`results/benchmarks/2026-11-13-0.12.2.59`](https://github.com/MentisWare/mentisdb/tree/master/results/benchmarks/2026-11-13-0.12.2.59).
 
 | Benchmark | Metric | 0.12.1.58 | 0.12.2.59 |
 |---|---|---|---|
@@ -80,4 +80,4 @@ one question. Details: [`results/benchmarks/2026-11-13-0.12.2.59`](https://githu
 | LongMemEval | default R@5 | 70.0 | 69.6-69.8 |
 | LongMemEval | rerank R@5 | 70.6 | 70.0-70.2 |
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.12.2.59/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/MentisWare/mentisdb/blob/0.12.2.59/changelog.txt)

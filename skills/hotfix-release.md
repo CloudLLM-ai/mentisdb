@@ -171,7 +171,7 @@ cargo search mentisdb
 ### 10. Release binaries and Docker image
 
 The tag triggers `Build` (7 release assets) and `Docker image`
-(`ghcr.io/cloudllm-ai/mentisdb` tagged `X.Y.Z.N`, `X.Y.Z`, `latest`; it fails
+(`ghcr.io/mentisware/mentisdb` tagged `X.Y.Z.N`, `X.Y.Z`, `latest`; it fails
 if the tag does not match the Cargo.toml version). Watch both to green, then
 run the asset and image checks from `engineering-pipeline.md` Phase 6 steps 5–6
 (the image must be public and anonymously pullable for linux/amd64 and arm64).

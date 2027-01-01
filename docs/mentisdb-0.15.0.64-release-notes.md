@@ -18,7 +18,7 @@ Programs that use the `mentisdb::tui` module as a library need changes, see *Upg
 
 - A delete or merge also removes the chain's vector log, search graph and signed checkpoint. A
   checkpoint left behind locked a private chain made again under the same name
-  ([#35](https://github.com/CloudLLM-ai/mentisdb/issues/35), reported by
+  ([#35](https://github.com/MentisWare/mentisdb/issues/35), reported by
   [@faulknerpearce](https://github.com/faulknerpearce)). Files left by earlier deletes stay: to
   unlock such a chain, check it and delete its `.verified.json`.
 - A deleted or merged chain cannot come back through a request that was under way.
@@ -64,8 +64,11 @@ cargo install mentisdb --locked --force
 
 Or download a release binary.
 
+**New address:** the project is now at [MentisWare/mentisdb](https://github.com/MentisWare/mentisdb). Old GitHub
+links redirect, but the old Docker address no longer answers: use `ghcr.io/mentisware/mentisdb`.
+
 **Docker:** pulling an image does not change a running container; recreate it. With Compose, change
-`image:` to `ghcr.io/cloudllm-ai/mentisdb:0.15.0.64`, then run
+`image:` to `ghcr.io/mentisware/mentisdb:0.15.0.64`, then run
 `docker compose pull && docker compose up -d`.
 
 Check the running version afterwards: the dashboard's sign-in page shows `v0.15.0`.
@@ -78,6 +81,6 @@ LongMemEval (R@5 69.8%).
 Chains written by 0.15.0 can rank a little differently, because an agent saved without a name is now
 called by its id, and search reads the name. On a fresh LoCoMo ingest R@5 went from 67.9% to 68.3% and
 R@10 from 76.7% to 76.3%. Latency was not measured for this release.
-[Details](https://github.com/CloudLLM-ai/mentisdb/tree/0.15.0.64/results/benchmarks/2026-12-31-0.15.0.64).
+[Details](https://github.com/MentisWare/mentisdb/tree/0.15.0.64/results/benchmarks/2026-12-31-0.15.0.64).
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.15.0.64/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/MentisWare/mentisdb/blob/0.15.0.64/changelog.txt)

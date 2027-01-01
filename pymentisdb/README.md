@@ -1,6 +1,6 @@
 # pymentisdb
 
-Official Python client for [MentisDB](https://github.com/CloudLLM-ai/mentisdb) — a durable semantic memory engine for AI agents.
+Official Python client for [MentisDB](https://github.com/MentisWare/mentisdb) — a durable semantic memory engine for AI agents.
 
 ## Installation
 

@@ -4613,7 +4613,7 @@ pub(crate) const DAEMON_SETTINGS: &[SettingSpec] = &[
         "Enable background GitHub release checks."),
     SettingSpec {
         security_sensitive: true,
-        ..SettingSpec::new("MENTISDB_UPDATE_REPO", "CloudLLM-ai/mentisdb", Text, false,
+        ..SettingSpec::new("MENTISDB_UPDATE_REPO", "MentisWare/mentisdb", Text, false,
         "GitHub repository for update checks.")
     },
     SettingSpec::new("MENTISDB_STARTUP_SOUND", "true", Boolean, false,

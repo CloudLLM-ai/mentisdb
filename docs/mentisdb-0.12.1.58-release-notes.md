@@ -261,7 +261,7 @@ locally. The README's Coverage section lists the least-covered files.
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.12.1.58`.
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.12.1.58`.
 There is no data migration, and the library API only gained items.
 
 - **MCP callers get lean output by default.** Pass `compact: false` to the search tools for

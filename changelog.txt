@@ -1,4 +1,8 @@
 0.15.0.64 JAN/01/2027
+  - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to
+    `ghcr.io/mentisware/mentisdb`. The old image address no longer answers: change `image:` or your
+    `docker pull`. Old GitHub links redirect, and the update check uses the new address. The blog
+    is at https://mentisware.github.io/mentisdb/.
   - feat(dashboard): the sign-in page shows the running version, such as v0.14.0, under the PIN
     box. The server writes it into the page (`tests/dashboard_ui_tests.rs`).
   - fix(security): the terminal view shows of a private chain only its name and public thought

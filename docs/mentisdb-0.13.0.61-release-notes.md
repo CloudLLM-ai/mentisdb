@@ -76,7 +76,7 @@ scopes filter more strictly: see [Upgrading](#upgrading).
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.13.0.61`. Restart
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.13.0.61`. Restart
 the daemon afterwards.
 
 - **Dashboard PIN:** yours keeps working, even a short one. Sign in once from every browser you
@@ -118,7 +118,7 @@ Existing searches are unchanged. On the same ingested chains, 0.12.2.59 and this
 the same top-5 with bit-identical scores for all 500 LongMemEval questions, and identical LoCoMo
 results. Median append latency is the same (0.15 ms without embeddings). Multi-hop recall with
 `mentisdb_probe` is not measured. Details:
-[`results/benchmarks/2026-12-23-0.13.0.61`](https://github.com/CloudLLM-ai/mentisdb/tree/master/results/benchmarks/2026-12-23-0.13.0.61).
+[`results/benchmarks/2026-12-23-0.13.0.61`](https://github.com/MentisWare/mentisdb/tree/master/results/benchmarks/2026-12-23-0.13.0.61).
 
 | Benchmark | Metric | 0.12.2.59 | 0.13.0.61 |
 |---|---|---|---|
@@ -128,4 +128,4 @@ results. Median append latency is the same (0.15 ms without embeddings). Multi-h
 | LongMemEval | default R@5 | 69.6 | 69.6 |
 | LongMemEval | rerank R@5 | 70.4 | 70.4 |
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.13.0.61/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/MentisWare/mentisdb/blob/0.13.0.61/changelog.txt)

@@ -81,7 +81,7 @@ replay cache, and private-chain counts in listings. See
   lock (lock hold per append about 0.5 ms, from about 9.5 ms), one daemon owns a data
   directory, and chains written by March and April 2026 builds open again.
 - **Compact search results**, contributed by Austin Faulkner-Pearce
-  ([#25](https://github.com/CloudLLM-ai/mentisdb/pull/25)): about a quarter smaller
+  ([#25](https://github.com/MentisWare/mentisdb/pull/25)): about a quarter smaller
   responses with provenance and version fields kept.
 - **Better recall on both benchmarks.** LoCoMo-10P R@10 76.7% (was 73.5%) and
   LongMemEval R@5 69.8% (was 68.0%), full protocol with fresh ingest.
@@ -215,7 +215,7 @@ MENTISDB_READ_KEY_FILE=builder.key MENTISDB_READ_AGENT_ID=builder MENTISDB_READ_
 Ranked search over a chain with a 10,000-thought private segment takes about 423 µs for a
 public reader, against 334 µs for a public chain of the same visible size; chains without
 private segments pay one comparison. Wire formats and the threat model are in
-[docs/CHAIN_ACCESS.md](https://github.com/CloudLLM-ai/mentisdb/blob/master/docs/CHAIN_ACCESS.md).
+[docs/CHAIN_ACCESS.md](https://github.com/MentisWare/mentisdb/blob/master/docs/CHAIN_ACCESS.md).
 
 ## Storage and migrations
 
@@ -285,7 +285,7 @@ mentisdb migrate purge-backups          # delete preserved originals of finished
 ## Compact search results
 
 Contributed by Austin Faulkner-Pearce in
-[#25](https://github.com/CloudLLM-ai/mentisdb/pull/25). Ranked and federated search accept
+[#25](https://github.com/MentisWare/mentisdb/pull/25). Ranked and federated search accept
 `compact: true` (MCP `mentisdb_ranked_search` / `mentisdb_federated_search`, REST
 `/v1/ranked-search` / `/v1/federated-search`, CLI `mentisdb search --compact` and
 `mentisdb search federated --compact`). Each hit becomes its `chain_key`, total `score` and
@@ -354,7 +354,7 @@ same-origin`; cross-site pages are still refused.
 - `rest_router`, the public way to embed the REST API, now serves the same routes as the
   daemon; chain keys are validated at every entry point (`mentisdb::validate_chain_key`).
 - `Cargo.toml` declares `rust-version = "1.90"`, checked in CI.
-- The [whitepaper](https://github.com/CloudLLM-ai/mentisdb/blob/master/WHITEPAPER.md) was
+- The [whitepaper](https://github.com/MentisWare/mentisdb/blob/master/WHITEPAPER.md) was
   rewritten around agent-memory requirements and checked against the code.
 
 ## Security and reliability fixes from the release review
@@ -545,7 +545,7 @@ import` run with a read key. Import in batches of under 1 MiB.
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.11.0.56`.
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.11.0.56`.
 Python clients: `pip install -U 'pymentisdb[signing]'` (0.10.0).
 
 - **First start may migrate.** If a chain needs a format upgrade, the daemon starts anyway
@@ -635,4 +635,4 @@ column above.
 ## Credits
 
 - Austin Faulkner-Pearce ([@faulknerpearce](https://github.com/faulknerpearce)) for compact
-  search results ([#25](https://github.com/CloudLLM-ai/mentisdb/pull/25)).
+  search results ([#25](https://github.com/MentisWare/mentisdb/pull/25)).

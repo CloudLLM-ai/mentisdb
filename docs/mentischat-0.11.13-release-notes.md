@@ -107,6 +107,6 @@ Angel Leon (maintainer) asked for and steered every change in this release. Aust
 
 ## Links
 
-- GitHub release: https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.11.13
+- GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.11.13
 - crates.io: https://crates.io/crates/mentischat/0.11.13
 - Documentation: https://docs.mentisdb.com/mentischat

@@ -36,7 +36,7 @@
 <body>
   <header>
     <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
-      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/MentisWare/mentisdb">github</a>
     </nav>
     <h1><a href="index.html">MentisDB Blog</a></h1>
     <p>Durable memory for AI agents</p>
@@ -59,15 +59,15 @@
     <p>
       <a href="https://github.com/nycterent">@nycterent</a> contributed a Dockerfile
       and a GitHub Container Registry workflow in
-      <a href="https://github.com/CloudLLM-ai/mentisdb/pull/16">#16</a>; we finished
-      it in <a href="https://github.com/CloudLLM-ai/mentisdb/pull/24">#24</a>. Every
+      <a href="https://github.com/MentisWare/mentisdb/pull/16">#16</a>; we finished
+      it in <a href="https://github.com/MentisWare/mentisdb/pull/24">#24</a>. Every
       release now publishes a multi-arch image for <code>linux/amd64</code> and
       <code>linux/arm64</code>:
     </p>
     <pre><code>docker run -d --name mentisdb \
   -p 127.0.0.1:9471:9471 -p 127.0.0.1:9472:9472 -p 127.0.0.1:9475:9475 \
   -v mentisdb-data:/var/lib/mentisdb \
-  ghcr.io/cloudllm-ai/mentisdb:latest</code></pre>
+  ghcr.io/mentisware/mentisdb:latest</code></pre>
     <ul>
       <li>Tags: the release tag (<code>0.10.10.55</code>), the crate version (<code>0.10.10</code>) and <code>latest</code>.</li>
       <li>Debian trixie base, so local embeddings (FastEmbed over ONNX Runtime) work no matter how old the host is.</li>
@@ -79,7 +79,7 @@
       The container listens on all interfaces and a fresh daemon has no
       authentication, so publish ports on <code>127.0.0.1</code> and turn on bearer
       tokens before exposing it anywhere else. The
-      <a href="https://github.com/CloudLLM-ai/mentisdb#docker">README</a> has a
+      <a href="https://github.com/MentisWare/mentisdb#docker">README</a> has a
       Compose file and the full list of security notes.
     </p>
 
@@ -97,7 +97,7 @@
     <h3>3. Webhooks to your private network</h3>
     <p>
       0.10.9 hardened webhooks against SSRF by refusing every internal address. takver
-      pointed out in <a href="https://github.com/CloudLLM-ai/mentisdb/issues/22">#22</a>
+      pointed out in <a href="https://github.com/MentisWare/mentisdb/issues/22">#22</a>
       that this also locked out legitimate self-hosted setups, where the webhook
       consumer sits on a WireGuard or Tailscale network. The new
       <code>MENTISDB_WEBHOOK_ALLOWED_CIDRS</code> variable opens exactly the ranges
@@ -117,7 +117,7 @@
     <h3>4. Linux binaries for Ubuntu 22.04 and Debian 12</h3>
     <p>
       takver also reported in
-      <a href="https://github.com/CloudLLM-ai/mentisdb/issues/21">#21</a> that our
+      <a href="https://github.com/MentisWare/mentisdb/issues/21">#21</a> that our
       Linux binaries required glibc 2.39 and would not start on Ubuntu 22.04 LTS or
       Debian 12. The obvious fix, building on an older distro, does not work for the
       full binary: the prebuilt ONNX Runtime behind local embeddings is itself built
@@ -149,12 +149,12 @@
     </ul>
     <pre><code>cargo install mentisdb --locked --force
 # or
-docker pull ghcr.io/cloudllm-ai/mentisdb:0.10.10.55</code></pre>
+docker pull ghcr.io/mentisware/mentisdb:0.10.10.55</code></pre>
     <p>
       Full details: <a href="mentisdb-0.10.10.55-release-notes.md">release notes</a>.
       Thanks to @nycterent for the Docker work and to takver for
-      <a href="https://github.com/CloudLLM-ai/mentisdb/issues/21">#21</a> and
-      <a href="https://github.com/CloudLLM-ai/mentisdb/issues/22">#22</a>.
+      <a href="https://github.com/MentisWare/mentisdb/issues/21">#21</a> and
+      <a href="https://github.com/MentisWare/mentisdb/issues/22">#22</a>.
     </p>
   </article>
 </body>

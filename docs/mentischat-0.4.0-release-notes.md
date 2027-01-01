@@ -164,6 +164,6 @@ Measured against 0.3.0 on the same Apple silicon laptop, with the same benchmark
 
 ## Links
 
-- GitHub release: https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.4.0
+- GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.4.0
 - crates.io: https://crates.io/crates/mentischat
 - Docs: https://docs.mentisdb.com/mentischat

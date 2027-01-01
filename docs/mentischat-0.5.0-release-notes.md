@@ -68,6 +68,6 @@ Angel Leon wrote this release. Dependabot proposed the dependency updates.
 
 ## Links
 
-- GitHub release: https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.5.0
+- GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.5.0
 - crates.io: https://crates.io/crates/mentischat/0.5.0
 - Documentation: https://docs.mentisdb.com/mentischat

@@ -25,7 +25,7 @@ look for thoughts you do not recognize.
 ## New
 
 - **Tokens that can only read some of their chains**
-  ([#28](https://github.com/CloudLLM-ai/mentisdb/issues/28), asked for by
+  ([#28](https://github.com/MentisWare/mentisdb/issues/28), asked for by
   [@nicoledraw](https://github.com/nicoledraw)). Agents can follow a shared parent chain that only
   a coordinator writes to:
 
@@ -59,9 +59,9 @@ Or download a release binary.
 
 **Docker:** pulling an image does not change a running container; recreate it.
 
-- Compose: change `image:` to `ghcr.io/cloudllm-ai/mentisdb:0.14.0.63` (a file pinned to an
+- Compose: change `image:` to `ghcr.io/mentisware/mentisdb:0.14.0.63` (a file pinned to an
   older tag stays on it), then `docker compose pull && docker compose up -d`.
-- Otherwise: `docker pull ghcr.io/cloudllm-ai/mentisdb:0.14.0.63`, `docker stop` the container
+- Otherwise: `docker pull ghcr.io/mentisware/mentisdb:0.14.0.63`, `docker stop` the container
   (a graceful stop, so the daemon drains), `docker rm` it, and `docker run` the new image with
   the same volume, environment and ports.
 
@@ -89,4 +89,4 @@ No search, storage or vector code changed since
 [0.13.0.61](mentisdb-0.13.0.61-release-notes.md), so that release's LoCoMo, LongMemEval and
 latency results apply unchanged and were not re-run.
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.14.0.63/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/MentisWare/mentisdb/blob/0.14.0.63/changelog.txt)

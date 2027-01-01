@@ -27,7 +27,7 @@ fn test_plain_values_are_written_unquoted() {
     for value in [
         "x",
         "/var/lib/mentisdb",
-        "CloudLLM-ai/mentisdb",
+        "MentisWare/mentisdb",
         "0.85",
         "a=b",
         "h:1,2",

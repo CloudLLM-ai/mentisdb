@@ -245,5 +245,5 @@ from 0.9.2.x carry forward unchanged.
 
 ## Links
 
-- [GitHub Releases](https://github.com/CloudLLM-ai/mentisdb/releases)
-- [Previous release: 0.9.2.38](https://github.com/CloudLLM-ai/mentisdb/releases/tag/0.9.2.38)
+- [GitHub Releases](https://github.com/MentisWare/mentisdb/releases)
+- [Previous release: 0.9.2.38](https://github.com/MentisWare/mentisdb/releases/tag/0.9.2.38)

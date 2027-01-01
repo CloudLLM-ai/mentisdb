@@ -33,7 +33,7 @@ Six of these were found by an independent review of this release before it shipp
 
 ### Rooms and the store
 
-The operator's design went through ten rounds of independent review (Codex) before release. Most findings were about how rooms are stored, restored and upgraded, and each fix came with a regression test. Non-blocking follow-ups are tracked in [issue #69](https://github.com/CloudLLM-ai/mentischat/issues/69).
+The operator's design went through ten rounds of independent review (Codex) before release. Most findings were about how rooms are stored, restored and upgraded, and each fix came with a regression test. Non-blocking follow-ups are tracked in [issue #69](https://github.com/MentisWare/mentischat/issues/69).
 
 - **Schema version 3, with a verified backup first.** The first 0.6.0 start on a 0.5 database copies it to `mentischat.db.pre-0.6.0` and the key registry to `keys.jsonl.pre-0.6.0` (mode 0600, the same number), checks the copy (integrity check and row counts), and only then changes anything. A later upgrade after a rollback writes `.2`, `.3` and so on; a leftover copy is never reused or overwritten, and the log line names the pair it wrote (`backup=` and `registry_backup=`). The store is then marked schema version 3, which 0.5.0 refuses to open, so an old daemon cannot misread rooms that hold the operator's signed seat. A database written by a pre-release 0.6.0 build that stored unsigned operator grants is refused, untouched, with instructions.
 - **The start is staged.** Incompatible settings (a remote listener with `MENTISCHAT_UNSIGNED=1`), a bad `operator.key` and an operator name bound to another key are refused before the store is opened. Every listener is bound but serves nothing until the start is done. The start's database changes (schema upgrade, restored state, set-aside rooms, the operator's seat, the consumed clean-stop snapshot and journal, the start counter) are one SQLite transaction that commits when the daemon is ready, so a refusal before that leaves the database as it was and the unread mail in it. Only three things happen before readiness, and they only add or tighten: the verified upgrade copy, the folder's mode 0700, and a new `operator.key` when there was none. The wait before serving is library code (`mentischat::ready::serve_tcp_when_ready`); the shipped binary has no test switch for it.
@@ -152,6 +152,6 @@ Angel Leon wrote this release. FaulknerPearce reworked the terminal view's agent
 
 ## Links
 
-- GitHub release: https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.6.0
+- GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.6.0
 - crates.io: https://crates.io/crates/mentischat/0.6.0
 - Documentation: https://docs.mentisdb.com/mentischat

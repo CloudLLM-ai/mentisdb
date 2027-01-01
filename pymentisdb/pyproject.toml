@@ -39,10 +39,10 @@ langchain = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/CloudLLM-ai/mentisdb"
+Homepage = "https://github.com/MentisWare/mentisdb"
 Documentation = "https://docs.rs/mentisdb/latest/mentisdb/"
-Repository = "https://github.com/CloudLLM-ai/mentisdb"
-Issues = "https://github.com/CloudLLM-ai/mentisdb/issues"
+Repository = "https://github.com/MentisWare/mentisdb"
+Issues = "https://github.com/MentisWare/mentisdb/issues"
 
 # This directory is the package itself (pymentisdb/__init__.py), so map the
 # package name onto it. `packages.find` here found nothing: the 0.9.0 wheel on

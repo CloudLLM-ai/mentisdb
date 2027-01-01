@@ -37,11 +37,11 @@ fn release_tag_comparison_ignores_the_fourth_release_counter() {
 
 #[test]
 fn cargo_install_args_target_the_requested_repo_tag_and_binary() {
-    let args = mentisdb_impl::build_cargo_install_args("0.6.0.12", "CloudLLM-ai/mentisdb");
+    let args = mentisdb_impl::build_cargo_install_args("0.6.0.12", "MentisWare/mentisdb");
     let expected = vec![
         "install",
         "--git",
-        "https://github.com/CloudLLM-ai/mentisdb",
+        "https://github.com/MentisWare/mentisdb",
         "--tag",
         "0.6.0.12",
         "--locked",
@@ -61,7 +61,7 @@ fn update_dialog_box_contains_install_prompt_inside_the_frame() {
     let lines = mentisdb_impl::build_update_available_lines(
         "0.6.0",
         "0.6.1.14",
-        "https://github.com/CloudLLM-ai/mentisdb/releases/tag/0.6.1.14",
+        "https://github.com/MentisWare/mentisdb/releases/tag/0.6.1.14",
     );
     let dialog = mentisdb_impl::build_ascii_notice_box("mentisdb update available", &lines);
 

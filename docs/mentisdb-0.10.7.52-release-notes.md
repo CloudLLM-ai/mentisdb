@@ -25,4 +25,4 @@ Restart the daemon.
 
 ## Otherwise
 
-Same as [0.10.6.51](https://github.com/CloudLLM-ai/mentisdb/releases/tag/0.10.6.51): permanent skill delete, sidecar WAL, persist wins.
+Same as [0.10.6.51](https://github.com/MentisWare/mentisdb/releases/tag/0.10.6.51): permanent skill delete, sidecar WAL, persist wins.

@@ -38,7 +38,7 @@
 <body>
   <header>
     <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
-      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/MentisWare/mentisdb">github</a>
     </nav>
     <h1><a href="index.html">MentisDB Blog</a></h1>
     <p>Durable memory for AI agents</p>
@@ -163,7 +163,7 @@ mentisdb search "launch plan" --chain vault \
     <h3>5. Compact search results</h3>
     <p>
       Austin Faulkner-Pearce contributed a <code>compact</code> option for ranked and
-      federated search in <a href="https://github.com/CloudLLM-ai/mentisdb/pull/25">#25</a>.
+      federated search in <a href="https://github.com/MentisWare/mentisdb/pull/25">#25</a>.
       It drops what an agent rarely reads during recall (hashes, signatures, agent name and
       owner, score components) and keeps what it needs, including provenance and every
       version field. Responses were 23.7% smaller on real chains and 34.2% smaller on a
@@ -231,12 +231,12 @@ mentisdb search "launch plan" --chain vault \
     </ul>
     <pre><code>cargo install mentisdb --locked --force
 # or
-docker pull ghcr.io/cloudllm-ai/mentisdb:0.11.0.56
+docker pull ghcr.io/mentisware/mentisdb:0.11.0.56
 # Python client
 pip install -U 'pymentisdb[signing]'</code></pre>
     <p>
       Full details: <a href="mentisdb-0.11.0.56-release-notes.md">release notes</a>. The
-      <a href="https://github.com/CloudLLM-ai/mentisdb/blob/master/WHITEPAPER.md">whitepaper</a>
+      <a href="https://github.com/MentisWare/mentisdb/blob/master/WHITEPAPER.md">whitepaper</a>
       was rewritten for this release around what agent memory has to guarantee. Thanks to
       Austin Faulkner-Pearce for compact search.
     </p>

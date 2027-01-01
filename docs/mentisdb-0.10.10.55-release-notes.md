@@ -7,16 +7,16 @@
 - **Private webhook targets (`MENTISDB_WEBHOOK_ALLOWED_CIDRS`).** Self-hosted deployments
   whose webhook consumers live on a private network (WireGuard, Tailscale, a LAN subnet)
   can now opt specific ranges back in past the SSRF guard that 0.10.9 introduced
-  ([#22](https://github.com/CloudLLM-ai/mentisdb/issues/22)).
-- **Official Docker image.** Multi-arch `ghcr.io/cloudllm-ai/mentisdb` for `linux/amd64`
+  ([#22](https://github.com/MentisWare/mentisdb/issues/22)).
+- **Official Docker image.** Multi-arch `ghcr.io/mentisware/mentisdb` for `linux/amd64`
   and `linux/arm64`, published on every release. Contributed by
   [@nycterent](https://github.com/nycterent) in
-  [#16](https://github.com/CloudLLM-ai/mentisdb/pull/16), finished in
-  [#24](https://github.com/CloudLLM-ai/mentisdb/pull/24).
+  [#16](https://github.com/MentisWare/mentisdb/pull/16), finished in
+  [#24](https://github.com/MentisWare/mentisdb/pull/24).
 - **Linux binaries for older distros.** New `mentisdb-linux-x86_64-compat` and
   `mentisdb-linux-arm64-compat` assets run on glibc 2.34+ (Ubuntu 22.04 LTS, Debian 12,
   RHEL 9), without local embeddings
-  ([#21](https://github.com/CloudLLM-ai/mentisdb/issues/21)).
+  ([#21](https://github.com/MentisWare/mentisdb/issues/21)).
 - **Graceful SIGTERM.** `mentisdb --headless` drains its servers and exits `0` on SIGTERM,
   so `docker stop`, Kubernetes and systemd shut it down cleanly. The interactive TUI also
   shuts down cleanly on SIGTERM (`kill`, systemd, `docker run -t` + `docker stop`).
@@ -67,7 +67,7 @@ now `Clone` instead of `Copy`.
 docker run -d --name mentisdb \
   -p 127.0.0.1:9471:9471 -p 127.0.0.1:9472:9472 -p 127.0.0.1:9475:9475 \
   -v mentisdb-data:/var/lib/mentisdb \
-  ghcr.io/cloudllm-ai/mentisdb:latest
+  ghcr.io/mentisware/mentisdb:latest
 
 curl http://127.0.0.1:9472/health
 ```
@@ -91,7 +91,7 @@ Publish ports on `127.0.0.1` unless a TLS reverse proxy or VPN is in front, set
 `MENTISDB_BEARER_TOKEN_ACCESS=true` for anything beyond the host (create tokens with
 `docker exec mentisdb mentisdb bearertoken create --global admin`), and set
 `MENTISDB_DASHBOARD_PIN`. A Compose example is in the
-[README](https://github.com/CloudLLM-ai/mentisdb#docker).
+[README](https://github.com/MentisWare/mentisdb#docker).
 
 ## Which Linux binary?
 
@@ -118,7 +118,7 @@ and smoke-tests it inside the old userland.
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.10.10.55`.
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.10.10.55`.
 No data migration is needed and there are no breaking behaviour changes for existing
 deployments.
 
@@ -144,12 +144,12 @@ covered by those numbers, which were measured with the `fastembed-minilm` sideca
 ## Credits
 
 - [@nycterent](https://github.com/nycterent) for the Dockerfile and ghcr publishing
-  workflow ([#16](https://github.com/CloudLLM-ai/mentisdb/pull/16)), which
-  [#24](https://github.com/CloudLLM-ai/mentisdb/pull/24) carried to release.
+  workflow ([#16](https://github.com/MentisWare/mentisdb/pull/16)), which
+  [#24](https://github.com/MentisWare/mentisdb/pull/24) carried to release.
 - takver for reporting the glibc floor
-  ([#21](https://github.com/CloudLLM-ai/mentisdb/issues/21)), requesting private webhook
-  targets ([#22](https://github.com/CloudLLM-ai/mentisdb/issues/22)), and the 0.10.9.54
-  memory report ([#23](https://github.com/CloudLLM-ai/mentisdb/issues/23)).
+  ([#21](https://github.com/MentisWare/mentisdb/issues/21)), requesting private webhook
+  targets ([#22](https://github.com/MentisWare/mentisdb/issues/22)), and the 0.10.9.54
+  memory report ([#23](https://github.com/MentisWare/mentisdb/issues/23)).
 
-Fixes: [#21](https://github.com/CloudLLM-ai/mentisdb/issues/21),
-[#22](https://github.com/CloudLLM-ai/mentisdb/issues/22).
+Fixes: [#21](https://github.com/MentisWare/mentisdb/issues/21),
+[#22](https://github.com/MentisWare/mentisdb/issues/22).

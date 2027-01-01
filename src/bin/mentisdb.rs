@@ -21,7 +21,7 @@
 //! - `MENTISDB_TLS_CERT` (default `~/.cloudllm/mentisdb/tls/cert.pem`)
 //! - `MENTISDB_TLS_KEY` (default `~/.cloudllm/mentisdb/tls/key.pem`)
 //! - `MENTISDB_UPDATE_CHECK` (default `true`; set `0`/`false`/`no`/`off` to disable background GitHub release checks)
-//! - `MENTISDB_UPDATE_REPO` (default `CloudLLM-ai/mentisdb`)
+//! - `MENTISDB_UPDATE_REPO` (default `MentisWare/mentisdb`)
 //! - `MENTISDB_STARTUP_SOUND` (default `true`; set `0`/`false`/`no`/`off` to silence)
 //! - `MENTISDB_THOUGHT_SOUNDS` (default `false`; set `1`/`true`/`yes`/`on` to enable per-thought and per-read sounds)
 //! - `MENTISDB_DEDUP_THRESHOLD` (optional; unset = auto-dedup off; recommended `0.85` for long-lived chains)
@@ -143,7 +143,7 @@ const YELLOW: &str = "\x1b[33m";
 const RESET: &str = "\x1b[0m";
 #[cfg(feature = "startup-sound")]
 pub(crate) const THOUGHT_SOUND_GAP_MS: u64 = 90;
-pub(crate) const DEFAULT_UPDATE_REPO: &str = "CloudLLM-ai/mentisdb";
+pub(crate) const DEFAULT_UPDATE_REPO: &str = "MentisWare/mentisdb";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 const UPDATE_BINARY_NAME: &str = "mentisdb";
 const UPDATE_CRATE_NAME: &str = "mentisdb";

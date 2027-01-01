@@ -100,6 +100,6 @@ Angel Leon wrote this release.
 
 ## Links
 
-- GitHub release: https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.6.1
+- GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.6.1
 - crates.io: https://crates.io/crates/mentischat/0.6.1
 - Documentation: https://docs.mentisdb.com/mentischat

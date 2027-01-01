@@ -133,7 +133,7 @@ the changelog drives the live mentisdb.com version badge.
 4. The tag triggers two workflows; watch both to green:
    - `Build`: attaches 7 release assets.
    - `Docker image` (`.github/workflows/docker-publish.yml`): builds amd64 and
-     arm64 natively, then publishes `ghcr.io/cloudllm-ai/mentisdb` as `X.Y.Z.N`,
+     arm64 natively, then publishes `ghcr.io/mentisware/mentisdb` as `X.Y.Z.N`,
      `X.Y.Z` and `latest`. It refuses tags whose first three components differ
      from `Cargo.toml`, so bump Cargo before tagging.
 5. Verify binary assets (distinct, nonzero):
@@ -144,18 +144,18 @@ the changelog drives the live mentisdb.com version badge.
    (no local embeddings), `mentisdb-windows-x86_64.exe`.
 6. Verify the Docker image (no Docker daemon needed):
    ```bash
-   gh api /orgs/CloudLLM-ai/packages/container/mentisdb --jq .visibility   # must be "public"
-   gh api /orgs/CloudLLM-ai/packages/container/mentisdb/versions \
+   gh api /orgs/MentisWare/packages/container/mentisdb --jq .visibility   # must be "public"
+   gh api /orgs/MentisWare/packages/container/mentisdb/versions \
      --jq '.[0].metadata.container.tags'          # X.Y.Z.N, X.Y.Z, latest
-   tok=$(curl -s "https://ghcr.io/token?scope=repository:cloudllm-ai/mentisdb:pull" | jq -r .token)
+   tok=$(curl -s "https://ghcr.io/token?scope=repository:mentisware/mentisdb:pull" | jq -r .token)
    curl -s -H "Authorization: Bearer $tok" \
      -H "Accept: application/vnd.oci.image.index.v1+json" \
-     https://ghcr.io/v2/cloudllm-ai/mentisdb/manifests/X.Y.Z.N | jq '[.manifests[].platform]'
+     https://ghcr.io/v2/mentisware/mentisdb/manifests/X.Y.Z.N | jq '[.manifests[].platform]'
    ```
    The anonymous pull must return linux/amd64 and linux/arm64. A 403 means the
    package is private: the owner must set it public in the package settings
    (GitHub has no API for package visibility). With a working Docker daemon also
-   smoke-test: `docker run --rm ghcr.io/cloudllm-ai/mentisdb:X.Y.Z.N --help`.
+   smoke-test: `docker run --rm ghcr.io/mentisware/mentisdb:X.Y.Z.N --help`.
 7. `cargo search mentisdb --limit 1` shows `X.Y.Z`.
 8. Push the held docs-site pin and mentisdb.com commits. Verify live pages by
    content that changed in this release (e.g. the docs `/developer` crate pin),

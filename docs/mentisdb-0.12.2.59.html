@@ -38,7 +38,7 @@
 <body>
   <header>
     <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
-      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/MentisWare/mentisdb">github</a>
     </nav>
     <h1><a href="index.html">MentisDB Blog</a></h1>
     <p>Durable memory for AI agents</p>
@@ -66,7 +66,7 @@
       <code>SSE stream disconnected: TimeoutError</code> lines in a session, a reconnect
       every minute, and a reconnect that met a brief network stall could leave MentisDB
       disconnected until restart
-      (<a href="https://github.com/CloudLLM-ai/cloudllm/issues/57">cloudllm#57</a>).
+      (<a href="https://github.com/MentisWare/cloudllm/issues/57">cloudllm#57</a>).
     </p>
     <p>
       The fix lives in <code>cloudllm_mcp</code> 0.4.1, the MCP library MentisDB is built
@@ -92,7 +92,7 @@
       session a memory came from. REST and MCP appends accepted it and silently dropped
       it. It is now stored and returned, and it is an exact-match filter on search,
       ranked, federated and context-bundle search, over REST and MCP. Thanks to cgcardona
-      for the fix (<a href="https://github.com/CloudLLM-ai/mentisdb/pull/27">#27</a>).
+      for the fix (<a href="https://github.com/MentisWare/mentisdb/pull/27">#27</a>).
       The CLI has the same:
     </p>
     <pre><code>mentisdb thought append ... --source-episode standup-2026-11-12
@@ -120,7 +120,7 @@ mentisdb search "deploy plan" --source-episode standup-2026-11-12</code></pre>
       <code>&gt;</code> and dropped the lists, so those skills arrived with nothing to
       search on. Block scalars and block lists are now read, and a multi-line description
       survives export and re-import. Thanks to Austin Faulkner-Pearce for the change
-      (<a href="https://github.com/CloudLLM-ai/mentisdb/pull/26">#26</a>).
+      (<a href="https://github.com/MentisWare/mentisdb/pull/26">#26</a>).
     </p>
 
     <h3>Upgrading</h3>
@@ -132,7 +132,7 @@ mentisdb search "deploy plan" --source-episode standup-2026-11-12</code></pre>
     </p>
     <pre><code>cargo install mentisdb --locked --force
 # or
-docker pull ghcr.io/cloudllm-ai/mentisdb:0.12.2.59</code></pre>
+docker pull ghcr.io/mentisware/mentisdb:0.12.2.59</code></pre>
   </article>
 </body>
 </html>

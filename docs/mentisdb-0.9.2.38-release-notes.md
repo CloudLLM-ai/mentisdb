@@ -106,7 +106,7 @@ The retrieval pipeline that produces these numbers is described end-to-end in
 
 ## WHITEPAPER Refresh
 
-[`WHITEPAPER.md`](https://github.com/CloudLLM-ai/mentisdb/blob/master/WHITEPAPER.md) was
+[`WHITEPAPER.md`](https://github.com/MentisWare/mentisdb/blob/master/WHITEPAPER.md) was
 rewritten in academic register with formal definitions (Thought, Chain, BM25, RRF,
 Jaccard dedup, temporal validity), a tamper-evidence proof sketch, and a References
 section. A LaTeX port (`WHITEPAPER.tex`) uses `amsmath`/`amsthm`/`booktabs`, and
@@ -141,5 +141,5 @@ carry forward unchanged.
 
 - [Inside MentisDB Ranked Search — One Call, One Pipeline](https://mentisdb.com/blog/mentisdb-ranked-search-pipeline.html)
 - [Stdio MCP Mode with Smart Daemon Detection](https://mentisdb.com/blog/mentisdb-stdio-mcp-mode.html)
-- [WHITEPAPER.md](https://github.com/CloudLLM-ai/mentisdb/blob/master/WHITEPAPER.md)
-- [GitHub Releases](https://github.com/CloudLLM-ai/mentisdb/releases)
+- [WHITEPAPER.md](https://github.com/MentisWare/mentisdb/blob/master/WHITEPAPER.md)
+- [GitHub Releases](https://github.com/MentisWare/mentisdb/releases)

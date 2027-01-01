@@ -94,7 +94,7 @@ file was already dropping your settings.
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.13.0.61`.
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.13.0.61`.
 There is no data migration.
 
 - **Restart the daemon.** If it exits with code 2, see [What to check](#security).
@@ -117,7 +117,7 @@ There is no data migration.
 Retrieval is unchanged. On the same ingested chains, 0.12.2.59 and this release return
 identical top-k lists with bit-identical scores for all 500 LongMemEval questions, default and
 rerank, and identical LoCoMo results; append latency is unchanged. Details:
-[`results/benchmarks/2026-11-13-0.12.3.60`](https://github.com/CloudLLM-ai/mentisdb/tree/master/results/benchmarks/2026-11-13-0.12.3.60).
+[`results/benchmarks/2026-11-13-0.12.3.60`](https://github.com/MentisWare/mentisdb/tree/master/results/benchmarks/2026-11-13-0.12.3.60).
 
 | Benchmark | Metric | 0.12.2.59 | 0.12.3.60 |
 |---|---|---|---|
@@ -127,4 +127,4 @@ rerank, and identical LoCoMo results; append latency is unchanged. Details:
 | LongMemEval | default R@5 | 69.8 | 69.8 |
 | LongMemEval | rerank R@5 | 70.2 | 70.2 |
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.13.0.61/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/MentisWare/mentisdb/blob/0.13.0.61/changelog.txt)

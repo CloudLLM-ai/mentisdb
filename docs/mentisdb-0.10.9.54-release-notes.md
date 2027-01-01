@@ -78,7 +78,7 @@ Restart the daemon. Behaviour changes you may need to act on:
 
 ## Fixes
 
-### Memory blow-up / OOM after upgrading with many chains ([#23](https://github.com/CloudLLM-ai/mentisdb/issues/23))
+### Memory blow-up / OOM after upgrading with many chains ([#23](https://github.com/MentisWare/mentisdb/issues/23))
 
 Reported by [takver](https://github.com/takver), with a clear reproduction. Each chain
 loaded its own FastEmbed ONNX session (~100 MB each, never released), and opening a chain
@@ -162,4 +162,4 @@ Ingest times are noisy: the host was under varying load during these runs. A bis
 an interim build found two default-path regressions (thesaurus weight after the stem-key
 fix, and fastembed 7 enabling CoreML); both were fixed before release.
 
-Fixes: [#23](https://github.com/CloudLLM-ai/mentisdb/issues/23).
+Fixes: [#23](https://github.com/MentisWare/mentisdb/issues/23).

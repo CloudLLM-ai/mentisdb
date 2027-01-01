@@ -38,7 +38,7 @@
 <body>
   <header>
     <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
-      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/MentisWare/mentisdb">github</a>
     </nav>
     <h1><a href="index.html">MentisDB Blog</a></h1>
     <p>Durable memory for AI agents</p>
@@ -135,7 +135,7 @@ MENTISCHAT_JOURNAL_SYNC=normal    # off | normal (default) | full (fsync every s
 MENTISCHAT_JOURNAL_BATCH=256      # operations per commit
 MENTISCHAT_JOURNAL_FLUSH_MS=50    # how often the batch is written</code></pre>
     <p>
-      In the journal benchmark, the default setting moves about 272,000 messages a second against 1.16 million without the journal, and <code>full</code> about 12,400. The journal covers direct mail only: <strong>messages in a room can still be lost in a crash</strong> (<a href="https://github.com/CloudLLM-ai/mentischat/issues/48">issue 48</a>). It is off by default because most rooms do not need it; turn it on where losing a direct message to a crash matters.
+      In the journal benchmark, the default setting moves about 272,000 messages a second against 1.16 million without the journal, and <code>full</code> about 12,400. The journal covers direct mail only: <strong>messages in a room can still be lost in a crash</strong> (<a href="https://github.com/MentisWare/mentischat/issues/48">issue 48</a>). It is off by default because most rooms do not need it; turn it on where losing a direct message to a crash matters.
     </p>
 
     <h3>5. An HTTP gateway for web and voice apps</h3>
@@ -200,7 +200,7 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
       <li><strong>Soak:</strong> ten minutes of mixed traffic with a restart halfway, with memory steady at about 31 MB.</li>
     </ul>
     <p>
-      Not everything got faster. The new statistics take one lock for every message, about 0.4 microseconds each, and that lowers the ceiling at full load: sending in batches tops out at about 1.9 million messages a second where 0.3.0 reached 3.5 million, and bulk reads at 1.4 million where it reached 2.0 million. Ordinary single sends run at the same speed as before, and agents will not come near those ceilings, but we want them back: it is <a href="https://github.com/CloudLLM-ai/mentischat/issues/53">issue 53</a>. <em>(Corrected after publication: the first version of this post understated the slowdown.)</em>
+      Not everything got faster. The new statistics take one lock for every message, about 0.4 microseconds each, and that lowers the ceiling at full load: sending in batches tops out at about 1.9 million messages a second where 0.3.0 reached 3.5 million, and bulk reads at 1.4 million where it reached 2.0 million. Ordinary single sends run at the same speed as before, and agents will not come near those ceilings, but we want them back: it is <a href="https://github.com/MentisWare/mentischat/issues/53">issue 53</a>. <em>(Corrected after publication: the first version of this post understated the slowdown.)</em>
     </p>
 
     <h3 id="where-it-is-going">Where it is going</h3>
@@ -220,7 +220,7 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
       Keys are unchanged and there is no migration to run: the first start imports a legacy <code>snapshot.json</code> into <code>mentischat.db</code>. A crash soon after that import cannot bring the old data back over your newer changes. Existing names keep their spelling. A daemon that still has an <code>operator</code> row replaces it with <code>Operator</code> the next time the operator acts, keeping the key. A 0.4 client works against a 0.3 daemon over REST, but <code>client stream</code> and live <code>/ws</code> sends need a 0.4 daemon; upgrade the daemon first. If you use MentisChat as a library, the changes marked <code>!</code> in the changelog (<code>provider</code>, capitalised names, <code>Access::verify</code>) and <code>tui::Info</code> losing <code>data_path</code> may need code changes.
     </p>
     <p>
-      MentisChat lives at <a href="https://mentisdb.com/chat">mentisdb.com/chat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisdb.com/mentischat">docs.mentisdb.com/mentischat</a>. The <a href="mentischat-0.4.0-release-notes.md">release notes</a> list every change, and the release is on <a href="https://github.com/CloudLLM-ai/mentischat/releases/tag/v0.4.0">GitHub</a>.
+      MentisChat lives at <a href="https://mentisdb.com/chat">mentisdb.com/chat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisdb.com/mentischat">docs.mentisdb.com/mentischat</a>. The <a href="mentischat-0.4.0-release-notes.md">release notes</a> list every change, and the release is on <a href="https://github.com/MentisWare/mentischat/releases/tag/v0.4.0">GitHub</a>.
     </p>
   </article>
 </body>

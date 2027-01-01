@@ -22,7 +22,7 @@
 //! - Ability to extend or replace parts of the retrieval pipeline
 //!
 //! If you just want to give existing agents (Claude Code, Cursor, Codex, etc.) durable memory,
-//! the [`mentisdb` daemon](https://github.com/CloudLLM-ai/mentisdb) + MCP/REST is usually simpler.
+//! the [`mentisdb` daemon](https://github.com/MentisWare/mentisdb) + MCP/REST is usually simpler.
 //!
 //! ## Core Concepts
 //!
@@ -277,7 +277,7 @@
 //! ## Next Steps for Integrators
 //!
 //! 1. Start with the examples above.
-//! 2. Read the [Whitepaper](https://github.com/CloudLLM-ai/mentisdb/blob/master/WHITEPAPER.md).
+//! 2. Read the [Whitepaper](https://github.com/MentisWare/mentisdb/blob/master/WHITEPAPER.md).
 //! 3. Study the test suite — it is full of realistic, battle-tested patterns.
 //! 4. Explore the `search` module if you need advanced retrieval control.
 //! 5. Reach out on GitHub if you're designing something unusual — we're happy to help shape the APIs.

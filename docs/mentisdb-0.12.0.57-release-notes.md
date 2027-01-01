@@ -230,7 +230,7 @@ python3 lme-benches/longmemeval_bench.py --rebuild-vectors --rebuild-timeout 720
 cargo install mentisdb --locked --force
 ```
 
-Or download a release binary, or `docker pull ghcr.io/cloudllm-ai/mentisdb:0.12.0.57`.
+Or download a release binary, or `docker pull ghcr.io/mentisware/mentisdb:0.12.0.57`.
 Python clients: `pip install -U 'pymentisdb[signing]'` (0.10.1). There is no data
 migration.
 

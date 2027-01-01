@@ -66,9 +66,9 @@ Or download a release binary.
 
 **Docker:** pulling an image does not change a running container; recreate it.
 
-- Compose: change `image:` to `ghcr.io/cloudllm-ai/mentisdb:0.13.1.62` (a file pinned to an
+- Compose: change `image:` to `ghcr.io/mentisware/mentisdb:0.13.1.62` (a file pinned to an
   older tag stays on it), then `docker compose pull && docker compose up -d`.
-- Otherwise: `docker pull ghcr.io/cloudllm-ai/mentisdb:0.13.1.62`, `docker stop` the container
+- Otherwise: `docker pull ghcr.io/mentisware/mentisdb:0.13.1.62`, `docker stop` the container
   (a graceful stop, so the daemon drains), `docker rm` it, and `docker run` the new image with
   the same volume, environment and ports.
 
@@ -90,4 +90,4 @@ Only the dashboard changed since [0.13.0.61](mentisdb-0.13.0.61-release-notes.md
 storage or vector code was touched, so that release's LoCoMo, LongMemEval and latency results
 apply unchanged and were not re-run.
 
-Full changelog: [`changelog.txt`](https://github.com/CloudLLM-ai/mentisdb/blob/0.13.1.62/changelog.txt)
+Full changelog: [`changelog.txt`](https://github.com/MentisWare/mentisdb/blob/0.13.1.62/changelog.txt)
