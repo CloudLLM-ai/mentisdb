@@ -86,6 +86,28 @@ Update only what changed, granular commits:
 4. `changelog.txt` (`X.Y.Z.N MON/DD/YYYY`), release notes
    `docs/mentisdb-X.Y.Z.N-release-notes.md`, blog `docs/mentisdb-X.Y.Z.N.html`,
    `docs/index.html`, `ROADMAP.md`, `WHITEPAPER.md/.tex` + `./build-whitepaper.sh`.
+   **Blog graphics: a post is shown, not only told.** The post opens with a
+   hero image and gives each numbered change at least one figure, as many as
+   make it clear. Original images only:
+   - *Our screenshots* of the release build, never of a chain in use: run the
+     release tree as a throwaway daemon on spare ports (never 9472) with its own
+     data directory, seed invented chains, agents and thoughts with example
+     content, and capture the dashboard, the 3D view or the CLI at 1440x900 in
+     the state the text describes.
+   - *Diagrams and infographics we draw* (SVG): a flow, a before/after, how a
+     feature fits the system.
+   - *Charts from this release's own numbers*: Phase 3 benchmarks, LongMemEval
+     or LoCoMo scores, latency, test and coverage counts, next to the previous
+     release when measured the same way; units and source in the caption.
+   - *AI-generated images* we made for the post (the hero, an illustration);
+     never passed off as product screenshots.
+   Never stock photos, images from other sites or products, or other companies'
+   logos. Nothing private in any image: no real names, hosts, IPs, emails, keys,
+   tokens or home-folder paths. Files in `docs/img/` as
+   `<product>-<version>-<slug>.<ext>` (PNG for UI, JPEG about 85 for 3D scenes,
+   SVG for diagrams and charts, each under about 400 KB), placed with
+   `<figure><img ... width height alt><figcaption>` as in the 0.13.0.61 post.
+   Open the post locally and look at every image before committing them with it.
 5. mentisdb.com (`../mentisdb.com`): fallback version in `src/github.rs`.
 6. Security notices describe impact and remediation, never an exploit recipe.
 
