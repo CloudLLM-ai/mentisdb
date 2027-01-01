@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>MentisChat 0.11.13 by the numbers</title>
+  <rect width="960" height="300" fill="#fff"/>
+  <g>
+    <rect x="20" y="20" width="290" height="120" rx="12" fill="#eef2ff"/>
+    <text x="40" y="78" font-size="38" font-weight="800" fill="#4361ee">44,200</text>
+    <text x="40" y="108" font-size="14" fill="#1a1a2e">messages/s accepted, 50 agents, 1 room</text>
+    <rect x="335" y="20" width="290" height="120" rx="12" fill="#eef2ff"/>
+    <text x="355" y="78" font-size="38" font-weight="800" fill="#4361ee">2.0 ms</text>
+    <text x="355" y="108" font-size="14" fill="#1a1a2e">WebSocket hop, median (p99 2.2 ms)</text>
+    <rect x="650" y="20" width="290" height="120" rx="12" fill="#eef2ff"/>
+    <text x="670" y="78" font-size="38" font-weight="800" fill="#4361ee">1.08 M</text>
+    <text x="670" y="108" font-size="14" fill="#1a1a2e">requests in a 10-minute soak, 0 refused</text>
+    <rect x="20" y="160" width="290" height="120" rx="12" fill="#f3f4f8"/>
+    <text x="40" y="218" font-size="38" font-weight="800" fill="#1a1a2e">18–35 MB</text>
+    <text x="40" y="248" font-size="14" fill="#1a1a2e">daemon memory through the soak</text>
+    <rect x="335" y="160" width="290" height="120" rx="12" fill="#f3f4f8"/>
+    <text x="355" y="218" font-size="38" font-weight="800" fill="#1a1a2e">2,403</text>
+    <text x="355" y="248" font-size="14" fill="#1a1a2e">tests: 1,839 Rust + 564 page</text>
+    <rect x="650" y="160" width="290" height="120" rx="12" fill="#f3f4f8"/>
+    <text x="670" y="218" font-size="38" font-weight="800" fill="#1a1a2e">93.69%</text>
+    <text x="670" y="248" font-size="14" fill="#1a1a2e">line coverage</text>
+  </g>
+</svg>

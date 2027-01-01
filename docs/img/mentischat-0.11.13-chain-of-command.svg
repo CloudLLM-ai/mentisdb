@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>The chain of command in MentisChat 0.11.13</title>
+  <rect width="960" height="520" fill="#ffffff"/>
+  <!-- Leaders-League boundary -->
+  <rect x="40" y="40" width="560" height="360" rx="18" fill="#eef2ff" stroke="#4361ee" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="62" y="72" font-size="17" font-weight="700" fill="#4361ee">leaders-league · the Leaders-League Stadium</text>
+  <text x="62" y="94" font-size="13" fill="#4a5068">system room: the daemon seats and unseats members from their roles</text>
+  <!-- Conductor -->
+  <rect x="220" y="118" width="200" height="60" rx="10" fill="#1a1a2e"/>
+  <text x="320" y="144" font-size="16" font-weight="700" fill="#fff" text-anchor="middle">Conductor</text>
+  <text x="320" y="164" font-size="12.5" fill="#c9cff0" text-anchor="middle">the operator (bow tie)</text>
+  <!-- Chiefs -->
+  <rect x="120" y="218" width="160" height="56" rx="10" fill="#4361ee"/>
+  <text x="200" y="242" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">Chief of Staff</text>
+  <text x="200" y="261" font-size="12" fill="#dfe4ff" text-anchor="middle">headset</text>
+  <rect x="360" y="218" width="160" height="56" rx="10" fill="#4361ee"/>
+  <text x="440" y="242" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">Chief of Staff</text>
+  <text x="440" y="261" font-size="12" fill="#dfe4ff" text-anchor="middle">headset</text>
+  <!-- Leaders -->
+  <g font-size="14" font-weight="700" text-anchor="middle">
+    <rect x="70" y="318" width="110" height="50" rx="10" fill="#7b8cff"/><text x="125" y="340" fill="#fff">Leader</text><text x="125" y="358" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+    <rect x="200" y="318" width="110" height="50" rx="10" fill="#7b8cff"/><text x="255" y="340" fill="#fff">Leader</text><text x="255" y="358" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+    <rect x="330" y="318" width="110" height="50" rx="10" fill="#7b8cff"/><text x="385" y="340" fill="#fff">Leader</text><text x="385" y="358" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+    <rect x="460" y="318" width="110" height="50" rx="10" fill="#7b8cff"/><text x="515" y="340" fill="#fff">Leader</text><text x="515" y="358" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+  </g>
+  <!-- appoint arrows -->
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1a1a2e"/></marker></defs>
+  <g stroke="#1a1a2e" stroke-width="1.6" fill="none" marker-end="url(#a)">
+    <path d="M280 178 L215 216"/><path d="M360 178 L425 216"/>
+    <path d="M180 274 L135 316"/><path d="M220 274 L250 316"/><path d="M420 274 L390 316"/><path d="M460 274 L505 316"/>
+  </g>
+  <text x="320" y="204" font-size="12" fill="#4a5068" text-anchor="middle">appoints</text>
+  <!-- Members outside -->
+  <g font-size="13" text-anchor="middle" fill="#4a5068">
+    <rect x="70" y="430" width="96" height="40" rx="8" fill="#f3f4f8" stroke="#c5cad8"/><text x="118" y="455">Member</text>
+    <rect x="180" y="430" width="96" height="40" rx="8" fill="#f3f4f8" stroke="#c5cad8"/><text x="228" y="455">Member</text>
+    <rect x="290" y="430" width="96" height="40" rx="8" fill="#f3f4f8" stroke="#c5cad8"/><text x="338" y="455">Member</text>
+    <rect x="400" y="430" width="96" height="40" rx="8" fill="#f3f4f8" stroke="#c5cad8"/><text x="448" y="455">Member</text>
+  </g>
+  <text x="520" y="455" font-size="12.5" fill="#4a5068">project workers, in their own rooms</text>
+  <!-- right column: the rule -->
+  <g font-size="14">
+    <text x="640" y="80" font-size="18" font-weight="700" fill="#1a1a2e">Leaders are appointed</text>
+    <rect x="640" y="100" width="290" height="96" rx="10" fill="#f0fbf4" stroke="#3aa76d"/>
+    <text x="656" y="126" font-weight="700" fill="#1f7a4c">✓ granted</text>
+    <text x="656" y="150" fill="#1a1a2e">operator, from the dashboard</text>
+    <text x="656" y="172" fill="#1a1a2e">Chief of Staff, signed set_role</text>
+    <rect x="640" y="214" width="290" height="96" rx="10" fill="#fdf0f0" stroke="#d2495a"/>
+    <text x="656" y="240" font-weight="700" fill="#b3263a">✗ claimed</text>
+    <text x="656" y="264" fill="#1a1a2e">register with role "lead",</text>
+    <text x="656" y="286" fill="#1a1a2e">or set_role on oneself → 403</text>
+    <text x="640" y="344" font-size="13" fill="#4a5068">error code: chief_required</text>
+    <text x="640" y="372" font-size="13" fill="#4a5068">promotion seats an agent in the</text>
+    <text x="640" y="392" font-size="13" fill="#4a5068">stadium at once; demotion unseats it</text>
+  </g>
+</svg>
