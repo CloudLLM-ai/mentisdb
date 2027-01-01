@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<title>How a 0.15.0 backup is taken while the daemon writes</title>
+<rect width="960" height="400" fill="#fff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4361ee"/></marker></defs>
+<rect x="30" y="50" width="204" height="120" rx="14" fill="#eef2ff" stroke="#4361ee" stroke-width="2"/>
+<text x="48" y="84" font-size="18" font-weight="700" fill="#4361ee" text-anchor="start">1  Flush</text>
+<text x="48" y="116" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">with --flush, the daemon</text>
+<text x="48" y="138" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">saves its latest thoughts</text>
+<line x1="236" y1="110" x2="259" y2="110" stroke="#4361ee" stroke-width="3" marker-end="url(#a)"/>
+<rect x="262" y="50" width="204" height="120" rx="14" fill="#eef2ff" stroke="#4361ee" stroke-width="2"/>
+<text x="280" y="84" font-size="18" font-weight="700" fill="#4361ee" text-anchor="start">2  Read once</text>
+<text x="280" y="116" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">each file, up to its</text>
+<text x="280" y="138" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">last complete record</text>
+<line x1="468" y1="110" x2="491" y2="110" stroke="#4361ee" stroke-width="3" marker-end="url(#a)"/>
+<rect x="494" y="50" width="204" height="120" rx="14" fill="#eef2ff" stroke="#4361ee" stroke-width="2"/>
+<text x="512" y="84" font-size="18" font-weight="700" fill="#4361ee" text-anchor="start">3  Write beside</text>
+<text x="512" y="116" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">the new archive next</text>
+<text x="512" y="138" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">to the old one</text>
+<line x1="700" y1="110" x2="723" y2="110" stroke="#4361ee" stroke-width="3" marker-end="url(#a)"/>
+<rect x="726" y="50" width="204" height="120" rx="14" fill="#eef2ff" stroke="#4361ee" stroke-width="2"/>
+<text x="744" y="84" font-size="18" font-weight="700" fill="#4361ee" text-anchor="start">4  Rename</text>
+<text x="744" y="116" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">the finished archive</text>
+<text x="744" y="138" font-size="14" font-weight="400" fill="#4a5068" text-anchor="start">takes the old one’s place</text>
+<rect x="30" y="214" width="436" height="140" rx="14" fill="#fff" stroke="#c0392b" stroke-width="2"/>
+<text x="52" y="246" font-size="17" font-weight="700" fill="#c0392b" text-anchor="start">If a step fails</text>
+<text x="52" y="274" font-size="15" font-weight="400" fill="#1a1a2e" text-anchor="start">Backup stops with an error that says why.</text>
+<text x="52" y="300" font-size="15" font-weight="400" fill="#1a1a2e" text-anchor="start">The archive it was replacing is still there.</text>
+<text x="52" y="326" font-size="15" font-weight="400" fill="#1a1a2e" text-anchor="start">No folder is skipped without a word.</text>
+<rect x="494" y="214" width="436" height="140" rx="14" fill="#fff" stroke="#1e8e5a" stroke-width="2"/>
+<text x="516" y="246" font-size="17" font-weight="700" fill="#1e8e5a" text-anchor="start">If it finishes</text>
+<text x="516" y="274" font-size="15" font-weight="400" fill="#1a1a2e" text-anchor="start">Restore accepts it, even if agents were writing.</text>
+<text x="516" y="300" font-size="15" font-weight="400" fill="#1a1a2e" text-anchor="start">Files over 4 GiB fit.</text>
+<text x="516" y="326" font-size="15" font-weight="400" fill="#1a1a2e" text-anchor="start">Old migration copies come back as copies.</text>
+</svg>

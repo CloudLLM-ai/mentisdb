@@ -41,7 +41,7 @@
 <body>
   <header>
     <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
-      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/CloudLLM-ai/mentisdb">github</a>
+      <a href="https://mentisdb.com">mentisdb.com</a> &middot; <a href="https://docs.mentisdb.com">docs</a> &middot; <a href="https://github.com/MentisWare/mentisdb">github</a>
     </nav>
     <h1><a href="index.html">MentisDB Blog</a></h1>
     <p>Durable memory for AI agents</p>
@@ -51,6 +51,10 @@
     <h2>MentisDB 0.15.0.64 &mdash; Deletes that finish, backups you can restore, a new terminal view</h2>
     <div class="meta">January 1, 2027</div>
 
+    <figure>
+      <img src="img/mentisdb-0.15.0.64-terminal-chains.png" width="1344" height="708" alt="The MentisDB terminal view: a list of five chains on the left, the latest thoughts of the chain orbital-greenhouse on the right, and boxes with the agent prompt, endpoints and data folder below">
+      <figcaption>The new terminal view, with invented chains. Pick one and read its latest thoughts.</figcaption>
+    </figure>
     <p>
       This release is mostly about trust in the dull parts: deleting a chain, backing up a data
       directory and bringing it back. The terminal view is also new.
@@ -59,10 +63,14 @@
     <h3>1. A deleted chain is gone, and only that chain</h3>
     <p>
       Deleting or merging a chain now also removes its vector log, its search graph and its signed
-      checkpoint. faulknerpearce <a href="https://github.com/CloudLLM-ai/mentisdb/issues/35">reported</a>
+      checkpoint. faulknerpearce <a href="https://github.com/MentisWare/mentisdb/issues/35">reported</a>
       that a checkpoint left behind locked a private chain made again under the same name. A chain
       can also no longer come back through a request that was under way when it was deleted.
     </p>
+    <figure>
+      <img src="img/mentisdb-0.15.0.64-delete.svg" width="960" height="430" alt="Diagram: in 0.14.0 deleting a chain left its vector log, search graph and signed checkpoint behind; in 0.15.0 all four are removed, and nothing outside its data directory" loading="lazy">
+      <figcaption>What a delete removes, before and now.</figcaption>
+    </figure>
     <p>
       A delete never touches files outside its own data directory. The registry records full
       paths, so a copied or restored directory could still name the original's file. If you have
@@ -77,6 +85,10 @@
       it was replacing, a folder that cannot be read is an error instead of a gap, and files over
       4 GiB fit.
     </p>
+    <figure>
+      <img src="img/mentisdb-0.15.0.64-backup.svg" width="960" height="400" alt="Diagram: a backup flushes, reads each file once, writes the new archive beside the old one and renames it into place; if a step fails the old archive is still there" loading="lazy">
+      <figcaption>A backup replaces the old archive only when it is complete.</figcaption>
+    </figure>
     <pre><code>mentisdb backup --flush</code></pre>
     <p>
       With <code>--flush</code> the daemon writes its latest thoughts to disk first, on whatever
@@ -92,6 +104,21 @@
       public thoughts.
     </p>
 
+    <figure>
+      <img src="img/mentisdb-0.15.0.64-terminal-agents.png" width="1344" height="708" alt="The Agents tab of the terminal view: ten agents with their chain, status and number of memories, sorted by memories" loading="lazy">
+      <figcaption>The Agents tab, sorted by memories. Press <code>s</code> to sort by another column.</figcaption>
+    </figure>
+
+    <h3>Search results are the same</h3>
+    <p>
+      On the same chains, 0.15.0 finds exactly what 0.14.0 found. Latency was not measured for this
+      release.
+    </p>
+    <figure>
+      <img src="img/mentisdb-0.15.0.64-benchmarks.svg" width="960" height="380" alt="Bar chart, same for 0.14.0 and 0.15.0: LoCoMo top 5 68.3 percent, LoCoMo top 10 76.3 percent, LongMemEval top 5 69.8 percent" loading="lazy">
+      <figcaption>Share of questions whose evidence is among the first 5 or 10 results, on the same chains.</figcaption>
+    </figure>
+
     <h3>Upgrading</h3>
     <p>
       There is no data migration. Make a backup, upgrade and restart the daemon. An empty thought
@@ -100,9 +127,15 @@
       <a href="mentisdb-0.15.0.64-release-notes.md">release notes</a> have the rest.
     </p>
     <pre><code>cargo install mentisdb --locked --force</code></pre>
+    <div class="callout">
+      <strong>New address.</strong> The project moved to
+      <a href="https://github.com/MentisWare/mentisdb">MentisWare/mentisdb</a>. Old GitHub links
+      redirect, but the old Docker address no longer answers: use
+      <code>ghcr.io/mentisware/mentisdb</code>.
+    </div>
     <p>
       With Docker, pulling an image does not change a running container: recreate it. With
-      Compose, change <code>image:</code> to <code>ghcr.io/cloudllm-ai/mentisdb:0.15.0.64</code>,
+      Compose, change <code>image:</code> to <code>ghcr.io/mentisware/mentisdb:0.15.0.64</code>,
       then run <code>docker compose pull &amp;&amp; docker compose up -d</code>.
     </p>
   </article>

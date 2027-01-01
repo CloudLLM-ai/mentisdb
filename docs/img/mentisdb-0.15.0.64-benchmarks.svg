@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<title>Share of questions whose evidence was found, 0.14.0 and 0.15.0 on the same chains</title>
+<rect width="960" height="380" fill="#fff"/>
+<text x="30" y="40" font-size="18" font-weight="700" fill="#1a1a2e" text-anchor="start">Evidence found, on the same chains</text>
+<rect x="560" y="26" width="16" height="16" rx="3" fill="#b9bccb" stroke="none" stroke-width="2"/>
+<text x="584" y="40" font-size="14" font-weight="400" fill="#1a1a2e" text-anchor="start">0.14.0</text>
+<rect x="660" y="26" width="16" height="16" rx="3" fill="#4361ee" stroke="none" stroke-width="2"/>
+<text x="684" y="40" font-size="14" font-weight="400" fill="#1a1a2e" text-anchor="start">0.15.0</text>
+<text x="30" y="108" font-size="15" font-weight="600" fill="#1a1a2e" text-anchor="start">LoCoMo, top 5</text>
+<rect x="200" y="70" width="450.78" height="26" rx="4" fill="#b9bccb" stroke="none" stroke-width="2"/>
+<text x="658.78" y="88" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">68.3%</text>
+<rect x="200" y="102" width="450.78" height="26" rx="4" fill="#4361ee" stroke="none" stroke-width="2"/>
+<text x="658.78" y="120" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">68.3%</text>
+<text x="30" y="198" font-size="15" font-weight="600" fill="#1a1a2e" text-anchor="start">LoCoMo, top 10</text>
+<rect x="200" y="160" width="503.5799999999999" height="26" rx="4" fill="#b9bccb" stroke="none" stroke-width="2"/>
+<text x="711.5799999999999" y="178" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">76.3%</text>
+<rect x="200" y="192" width="503.5799999999999" height="26" rx="4" fill="#4361ee" stroke="none" stroke-width="2"/>
+<text x="711.5799999999999" y="210" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">76.3%</text>
+<text x="30" y="288" font-size="15" font-weight="600" fill="#1a1a2e" text-anchor="start">LongMemEval, top 5</text>
+<rect x="200" y="250" width="460.67999999999995" height="26" rx="4" fill="#b9bccb" stroke="none" stroke-width="2"/>
+<text x="668.68" y="268" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">69.8%</text>
+<rect x="200" y="282" width="460.67999999999995" height="26" rx="4" fill="#4361ee" stroke="none" stroke-width="2"/>
+<text x="668.68" y="300" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">69.8%</text>
+<line x1="200" y1="62" x2="200" y2="318" stroke="#1a1a2e" stroke-width="1.5"/>
+<text x="200" y="348" font-size="13" font-weight="400" fill="#4a5068" text-anchor="middle">0%</text>
+<text x="860" y="348" font-size="13" font-weight="400" fill="#4a5068" text-anchor="middle">100%</text>
+</svg>

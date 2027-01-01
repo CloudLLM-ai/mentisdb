@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<title>What deleting a chain removes in 0.14.0 and in 0.15.0</title>
+<rect width="960" height="430" fill="#fff"/>
+<rect x="30" y="30" width="280" height="300" rx="16" fill="#f6f6f9" stroke="#b9bccb" stroke-width="2"/>
+<text x="52" y="62" font-size="17" font-weight="700" fill="#4a5068" text-anchor="start">Delete a chain in 0.14.0</text>
+<rect x="52" y="82" width="236" height="46" rx="8" fill="#fff" stroke="#c9cff0" stroke-width="2"/>
+<text x="68" y="111" font-size="15" font-weight="600" fill="#8a8fa3" text-anchor="start">Thoughts</text>
+<text x="274" y="111" font-size="13" font-weight="700" fill="#1e8e5a" text-anchor="end">removed</text>
+<rect x="52" y="140" width="236" height="46" rx="8" fill="#fff" stroke="#c0392b" stroke-width="2"/>
+<text x="68" y="169" font-size="15" font-weight="600" fill="#1a1a2e" text-anchor="start">Vector log</text>
+<text x="274" y="169" font-size="13" font-weight="700" fill="#c0392b" text-anchor="end">left behind</text>
+<rect x="52" y="198" width="236" height="46" rx="8" fill="#fff" stroke="#c0392b" stroke-width="2"/>
+<text x="68" y="227" font-size="15" font-weight="600" fill="#1a1a2e" text-anchor="start">Search graph</text>
+<text x="274" y="227" font-size="13" font-weight="700" fill="#c0392b" text-anchor="end">left behind</text>
+<rect x="52" y="256" width="236" height="46" rx="8" fill="#fff" stroke="#c0392b" stroke-width="2"/>
+<text x="68" y="285" font-size="14" font-weight="600" fill="#1a1a2e" text-anchor="start">Signed checkpoint</text>
+<text x="274" y="285" font-size="13" font-weight="700" fill="#c0392b" text-anchor="end">left behind</text>
+<rect x="330" y="30" width="280" height="300" rx="16" fill="#eef2ff" stroke="#4361ee" stroke-width="2"/>
+<text x="352" y="62" font-size="17" font-weight="700" fill="#4361ee" text-anchor="start">Delete a chain in 0.15.0</text>
+<rect x="352" y="82" width="236" height="46" rx="8" fill="#fff" stroke="#c9cff0" stroke-width="2"/>
+<text x="368" y="111" font-size="15" font-weight="600" fill="#8a8fa3" text-anchor="start">Thoughts</text>
+<text x="574" y="111" font-size="13" font-weight="700" fill="#1e8e5a" text-anchor="end">removed</text>
+<rect x="352" y="140" width="236" height="46" rx="8" fill="#fff" stroke="#c9cff0" stroke-width="2"/>
+<text x="368" y="169" font-size="15" font-weight="600" fill="#8a8fa3" text-anchor="start">Vector log</text>
+<text x="574" y="169" font-size="13" font-weight="700" fill="#1e8e5a" text-anchor="end">removed</text>
+<rect x="352" y="198" width="236" height="46" rx="8" fill="#fff" stroke="#c9cff0" stroke-width="2"/>
+<text x="368" y="227" font-size="15" font-weight="600" fill="#8a8fa3" text-anchor="start">Search graph</text>
+<text x="574" y="227" font-size="13" font-weight="700" fill="#1e8e5a" text-anchor="end">removed</text>
+<rect x="352" y="256" width="236" height="46" rx="8" fill="#fff" stroke="#c9cff0" stroke-width="2"/>
+<text x="368" y="285" font-size="15" font-weight="600" fill="#8a8fa3" text-anchor="start">Signed checkpoint</text>
+<text x="574" y="285" font-size="13" font-weight="700" fill="#1e8e5a" text-anchor="end">removed</text>
+<rect x="650" y="30" width="280" height="300" rx="16" fill="#fff" stroke="#1a1a2e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="672" y="62" font-size="17" font-weight="700" fill="#1a1a2e" text-anchor="start">Another data directory</text>
+<rect x="672" y="82" width="236" height="46" rx="8" fill="#fff" stroke="#c9cff0" stroke-width="2"/>
+<text x="688" y="111" font-size="15" font-weight="600" fill="#1a1a2e" text-anchor="start">The original chain</text>
+<text x="672" y="164" font-size="15" font-weight="400" fill="#4a5068" text-anchor="start">A copied directory can still</text>
+<text x="672" y="188" font-size="15" font-weight="400" fill="#4a5068" text-anchor="start">name the original’s files.</text>
+<text x="672" y="222" font-size="15" font-weight="700" fill="#1e8e5a" text-anchor="start">0.15.0 never removes files</text>
+<text x="672" y="246" font-size="15" font-weight="700" fill="#1e8e5a" text-anchor="start">outside its own directory.</text>
+<text x="30" y="372" font-size="15" font-weight="400" fill="#4a5068" text-anchor="start">A signed checkpoint left behind locked a private chain made again under the same name.</text>
+<text x="30" y="398" font-size="15" font-weight="400" fill="#4a5068" text-anchor="start">Files left by earlier deletes stay until you remove them: the release notes say how.</text>
+</svg>
