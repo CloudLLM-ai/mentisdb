@@ -1,3 +1,9 @@
+0.15.1.65 UNRELEASED
+  - feat: MentisDB says that MentisWare makes it, with a link to https://mentisware.com: under every
+    dashboard page, on the sign-in page, on the terminal view's banner and in `mentisdb --help`
+    (`tests/dashboard_ui_tests.rs`).
+  - feat(dashboard): a new pixel-art logo, the MentisWare mark with a small blockchain.
+
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to
     `ghcr.io/mentisware/mentisdb`. The old image address no longer answers: change `image:` or your

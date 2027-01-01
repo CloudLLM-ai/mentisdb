@@ -611,3 +611,22 @@ fn the_manage_menu_closes_when_the_focus_moves_on() {
         })
     );
 }
+
+/// The page footer, the sign-in page and the command line say who makes
+/// MentisDB and where to find them.
+#[test]
+fn mentisdb_says_mentisware_makes_it() {
+    for page in [
+        include_str!("../src/dashboard_static/index.html"),
+        include_str!("../src/dashboard_static/login.html"),
+    ] {
+        assert!(page.contains(
+            r#"<a href="https://mentisware.com" target="_blank" rel="noopener noreferrer">MentisWare</a>"#
+        ));
+    }
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_mentisdb"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&help.stdout).contains("https://mentisware.com"));
+}

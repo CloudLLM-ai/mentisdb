@@ -7,6 +7,7 @@ rust-version = "1.90"
 license = "MIT"
 description = "Semantic, hash-chained durable memory for long-running and multi-agent systems."
 repository = "https://github.com/MentisWare/mentisdb"
+homepage = "https://mentisware.com/mentisdb"
 documentation = "https://docs.rs/mentisdb/latest/mentisdb/"
 readme = "README.md"
 keywords = ["agents", "memory", "event-sourcing", "llm", "orchestration"]

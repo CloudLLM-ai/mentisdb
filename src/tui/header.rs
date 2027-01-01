@@ -29,6 +29,9 @@ const DB_PART: [&str; 6] = [
     " ╚═════╝ ╚═════╝ ",
 ];
 
+/// Who makes it, on the banner's lower border.
+const MAKER: &str = " made by MentisWare · mentisware.com ";
+
 /// Columns the block letters take.
 const BANNER_WIDTH: u16 = 66;
 
@@ -46,7 +49,10 @@ pub(super) fn draw_banner(frame: &mut Frame, state: &TuiState, area: Rect) {
         format!(" v{} ", state.version),
         Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD),
     );
-    let block = panel(false).title_top(Line::from(version).right_aligned());
+    let maker = Span::styled(MAKER, Style::new().fg(Color::DarkGray));
+    let block = panel(false)
+        .title_top(Line::from(version).right_aligned())
+        .title_bottom(Line::from(maker).right_aligned());
     let inner = block.inner(area);
     frame.render_widget(block, area);
 

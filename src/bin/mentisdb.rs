@@ -1941,6 +1941,7 @@ async fn run_with_force_update() -> Result<(), Box<dyn std::error::Error + Send 
 pub(crate) fn daemon_help_text() -> &'static str {
     "\
 mentisdb daemon
+Made by MentisWare: https://mentisware.com
 
 Usage:
   mentisdb

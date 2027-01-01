@@ -112,7 +112,7 @@ a:hover { color: var(--amber); }
 /* ── Frame of the page: a command window beside the screen ────────────── */
 nav { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: 14px; padding: 9px 16px; background: var(--well); border-bottom: 2px solid var(--edge-mid); box-shadow: 0 3px 0 var(--ink); }
 .nav-brand { display: flex; align-items: center; gap: 9px; background: none; border: 0; color: var(--text); cursor: pointer; font-family: var(--px-sm); font-size: 1.25rem; font-weight: 700; user-select: none; white-space: nowrap; }
-.nav-brand img { height: 22px; }
+.nav-brand img { height: 28px; image-rendering: pixelated; }
 .nav-brand b { color: var(--brand); }
 .nav-links { display: flex; flex-wrap: wrap; background: none; border: 0; box-shadow: none; }
 .nav-links a { position: relative; display: flex; align-items: center; min-height: var(--tap); padding: 6px 12px 6px 26px; font-family: var(--px-sm); font-size: 0.93rem; font-weight: 700; color: var(--text-2); white-space: nowrap; }
@@ -450,7 +450,7 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 .floor { position: fixed; z-index: -1; left: -40%; right: -40%; bottom: 0; height: 24vh; background: conic-gradient(#0e1c52 25%, #1c3a8a 0 50%, #0e1c52 0 75%, #1c3a8a 0) 0 0 / 96px 96px; transform-origin: 50% 100%; transform: perspective(380px) rotateX(58deg); animation: floor 4s linear infinite; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 40%); mask-image: linear-gradient(180deg, transparent 0, #000 40%); }
 @keyframes floor { to { background-position: 0 96px; } }
 .title-stack { width: 100%; max-width: 420px; display: grid; justify-items: center; gap: 22px; text-align: center; }
-.title-stack .gem { width: 44px; height: 68px; background: linear-gradient(90deg, var(--brand-hi) 50%, var(--brand-dk) 50%); clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%); animation: turn 1.6s steps(1) infinite; }
+.title-stack .title-logo { width: 147px; height: auto; image-rendering: pixelated; }
 .logo-text { font-family: var(--px); font-size: clamp(1.6rem, 9vw, 2.4rem); line-height: 1.2; text-shadow: 4px 4px 0 var(--ink); }
 .logo-text b { font-weight: 400; color: var(--brand); }
 .title-stack .window { width: 100%; padding: 24px 22px; display: grid; gap: 18px; }
@@ -467,7 +467,13 @@ dl.t-fields dd { font-size: 0.95rem; overflow-wrap: anywhere; }
 @media (max-height: 560px) {
   .title-screen { padding: 14px 18px; align-content: start; }
   .title-stack { gap: 12px; }
-  .title-stack .gem { width: 28px; height: 44px; }
+  .title-stack .title-logo { width: 98px; }
   .title-stack .window { padding: 16px 18px; gap: 12px; }
   .title-screen .retro-dock { position: static; margin: 14px auto 0; justify-self: center; }
 }
+
+/* Who makes it, under every page. */
+.maker { padding: 0 24px 28px; text-align: center; font-family: var(--px-sm); font-size: 0.8rem; letter-spacing: 0.06em; color: var(--text-3); }
+.maker a { color: var(--brand); }
+.title-stack .maker { padding: 0; margin-top: -12px; }
+body.g3d-open .maker { display: none; }
