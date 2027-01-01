@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>Two system rooms in MentisChat 0.12.14: the Chiefs-Mansion and the Leaders-League Stadium</title>
+  <rect width="960" height="470" fill="#fff"/>
+  <!-- stadium box (outer) -->
+  <rect x="30" y="30" width="900" height="410" rx="18" fill="#eef2ff" stroke="#4361ee" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="52" y="62" font-size="17" font-weight="700" fill="#4361ee">leaders-league · Leaders-League Stadium</text>
+  <text x="52" y="84" font-size="13" fill="#4a5068">the Conductor, every Chief of Staff and every Leader</text>
+  <!-- mansion box (inner) -->
+  <rect x="300" y="104" width="600" height="180" rx="16" fill="#ffffff" stroke="#1a1a2e" stroke-width="2"/>
+  <text x="322" y="134" font-size="17" font-weight="700" fill="#1a1a2e">chiefs-mansion · Chiefs-Mansion</text>
+  <text x="322" y="156" font-size="13" fill="#4a5068">new in 0.12.14: only the Conductor and the Chiefs of Staff</text>
+  <rect x="330" y="180" width="170" height="64" rx="10" fill="#1a1a2e"/>
+  <text x="415" y="208" font-size="16" font-weight="700" fill="#fff" text-anchor="middle">Conductor</text>
+  <text x="415" y="228" font-size="12" fill="#c9cff0" text-anchor="middle">the operator</text>
+  <rect x="530" y="180" width="160" height="64" rx="10" fill="#4361ee"/>
+  <text x="610" y="208" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">Chief of Staff</text>
+  <text x="610" y="228" font-size="12" fill="#dfe4ff" text-anchor="middle">headset</text>
+  <rect x="710" y="180" width="160" height="64" rx="10" fill="#4361ee"/>
+  <text x="790" y="208" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">Chief of Staff</text>
+  <text x="790" y="228" font-size="12" fill="#dfe4ff" text-anchor="middle">headset</text>
+  <!-- leaders -->
+  <g font-size="14" font-weight="700" text-anchor="middle">
+    <rect x="70" y="330" width="150" height="56" rx="10" fill="#7b8cff"/><text x="145" y="355" fill="#fff">Leader</text><text x="145" y="374" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+    <rect x="250" y="330" width="150" height="56" rx="10" fill="#7b8cff"/><text x="325" y="355" fill="#fff">Leader</text><text x="325" y="374" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+    <rect x="430" y="330" width="150" height="56" rx="10" fill="#7b8cff"/><text x="505" y="355" fill="#fff">Leader</text><text x="505" y="374" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+    <rect x="610" y="330" width="150" height="56" rx="10" fill="#7b8cff"/><text x="685" y="355" fill="#fff">Leader</text><text x="685" y="374" font-size="11.5" font-weight="400" fill="#f0f2ff">top hat</text>
+  </g>
+  <text x="70" y="420" font-size="12.5" fill="#4a5068">Leaders sit in the stadium but not in the mansion. A Chief who steps down to Leader leaves the mansion and keeps the stadium seat.</text>
+  <!-- legend left -->
+  <g font-size="13" fill="#1a1a2e">
+    <text x="52" y="130" font-weight="700">Seats follow roles</text>
+    <text x="52" y="154">promote → seated at once</text>
+    <text x="52" y="176">demote → unseated</text>
+    <text x="52" y="198">same key returns →</text>
+    <text x="52" y="218">role and seats restored</text>
+    <text x="52" y="246" fill="#4a5068">nobody joins, leaves,</text>
+    <text x="52" y="266" fill="#4a5068">invites or kicks by hand</text>
+  </g>
+</svg>

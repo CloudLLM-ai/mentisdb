@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>How a restore works in MentisChat 0.12.14</title>
+  <rect width="960" height="360" fill="#fff"/>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1a1a2e"/></marker>
+  <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d2495a"/></marker></defs>
+  <text x="30" y="40" font-size="18" font-weight="700" fill="#1a1a2e">Restore: stage, back up, restart</text>
+  <text x="30" y="64" font-size="13" fill="#4a5068">from the dashboard, the signed REST route or the operator's MCP tool; the daemon keeps serving until step 4</text>
+  <g font-size="14" text-anchor="middle">
+    <rect x="30" y="100" width="160" height="90" rx="12" fill="#eef2ff" stroke="#4361ee"/>
+    <text x="110" y="132" font-weight="700" fill="#4361ee">1 · Verify</text>
+    <text x="110" y="154" font-size="12.5" fill="#1a1a2e">checksums, manifest,</text>
+    <text x="110" y="172" font-size="12.5" fill="#1a1a2e">passphrase if encrypted</text>
+    <rect x="215" y="100" width="160" height="90" rx="12" fill="#eef2ff" stroke="#4361ee"/>
+    <text x="295" y="132" font-weight="700" fill="#4361ee">2 · Stage</text>
+    <text x="295" y="154" font-size="12.5" fill="#1a1a2e">unpack beside the</text>
+    <text x="295" y="172" font-size="12.5" fill="#1a1a2e">live data, untouched</text>
+    <rect x="400" y="100" width="160" height="90" rx="12" fill="#eef2ff" stroke="#4361ee"/>
+    <text x="480" y="132" font-weight="700" fill="#4361ee">3 · Safety copy</text>
+    <text x="480" y="154" font-size="12.5" fill="#1a1a2e">a backup of what</text>
+    <text x="480" y="172" font-size="12.5" fill="#1a1a2e">runs now</text>
+    <rect x="585" y="100" width="160" height="90" rx="12" fill="#1a1a2e"/>
+    <text x="665" y="132" font-weight="700" fill="#fff">4 · Swap</text>
+    <text x="665" y="154" font-size="12.5" fill="#dfe4ff">agents told on /ws,</text>
+    <text x="665" y="172" font-size="12.5" fill="#dfe4ff">daemon shuts down</text>
+    <rect x="770" y="100" width="160" height="90" rx="12" fill="#f0fbf4" stroke="#3aa76d"/>
+    <text x="850" y="132" font-weight="700" fill="#1f7a4c">5 · Restart</text>
+    <text x="850" y="154" font-size="12.5" fill="#1a1a2e">same process, on the</text>
+    <text x="850" y="172" font-size="12.5" fill="#1a1a2e">restored data</text>
+  </g>
+  <g stroke="#1a1a2e" stroke-width="1.8" marker-end="url(#a)">
+    <line x1="190" y1="145" x2="212" y2="145"/><line x1="375" y1="145" x2="397" y2="145"/><line x1="560" y1="145" x2="582" y2="145"/><line x1="745" y1="145" x2="767" y2="145"/>
+  </g>
+  <!-- failure paths -->
+  <path d="M110 190 L110 250" stroke="#d2495a" stroke-width="1.8" fill="none" marker-end="url(#r)"/>
+  <path d="M295 190 L295 250" stroke="#d2495a" stroke-width="1.8" fill="none" marker-end="url(#r)"/>
+  <path d="M665 190 L665 250" stroke="#d2495a" stroke-width="1.8" fill="none" marker-end="url(#r)"/>
+  <rect x="30" y="252" width="360" height="70" rx="12" fill="#fdf0f0" stroke="#d2495a"/>
+  <text x="50" y="280" font-size="14" font-weight="700" fill="#b3263a">A bad archive stops here</text>
+  <text x="50" y="302" font-size="12.5" fill="#1a1a2e">nothing changed; the server never went down</text>
+  <rect x="560" y="252" width="370" height="70" rx="12" fill="#fdf0f0" stroke="#d2495a"/>
+  <text x="580" y="280" font-size="14" font-weight="700" fill="#b3263a">A failed swap rolls back</text>
+  <text x="580" y="302" font-size="12.5" fill="#1a1a2e">every file goes back; the daemon restarts on it</text>
+</svg>

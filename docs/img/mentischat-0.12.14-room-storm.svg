@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>Room storm throughput, 0.11.13 against 0.12.14</title>
+  <rect width="960" height="420" fill="#fff"/>
+  <text x="40" y="40" font-size="18" font-weight="700" fill="#1a1a2e">Room storm: 50 signed agents flooding one room</text>
+  <text x="920" y="40" font-size="12.5" fill="#4a5068" text-anchor="end">0.12.14 latency: p50 3.23 ms · p99 3.71 ms</text>
+  <text x="40" y="64" font-size="13" fill="#4a5068">messages accepted per second, two runs each, alternated on one machine (higher is better)</text>
+  <g stroke="#e3e6ef" stroke-width="1">
+    <line x1="90" y1="340" x2="920" y2="340"/><line x1="90" y1="288" x2="920" y2="288"/><line x1="90" y1="236" x2="920" y2="236"/><line x1="90" y1="184" x2="920" y2="184"/><line x1="90" y1="132" x2="920" y2="132"/><line x1="90" y1="80" x2="920" y2="80"/>
+  </g>
+  <g font-size="12" fill="#6b7186" text-anchor="end">
+    <text x="82" y="344">0</text><text x="82" y="292">10k</text><text x="82" y="240">20k</text><text x="82" y="188">30k</text><text x="82" y="136">40k</text><text x="82" y="84">50k</text>
+  </g>
+  <!-- h = v/50000*260 ; 0.11.13: 40477 -> 210.5, 41907 -> 217.9 ; 0.12.14: 39184 -> 203.8, 41946 -> 218.1 -->
+  <rect x="180" y="129.5" width="110" height="210.5" fill="#9aa3b5"/>
+  <rect x="300" y="122.1" width="110" height="217.9" fill="#9aa3b5"/>
+  <rect x="560" y="136.2" width="110" height="203.8" fill="#4361ee"/>
+  <rect x="680" y="121.9" width="110" height="218.1" fill="#4361ee"/>
+  <g font-size="13" font-weight="700" text-anchor="middle" fill="#1a1a2e">
+    <text x="235" y="122">40,477</text><text x="355" y="115">41,907</text>
+    <text x="615" y="129">39,184*</text><text x="735" y="115">41,946</text>
+  </g>
+  <g font-size="14" text-anchor="middle" fill="#1a1a2e"><text x="295" y="366" font-weight="700">0.11.13</text><text x="675" y="366" font-weight="700">0.12.14</text></g>
+  <g font-size="12" text-anchor="middle" fill="#6b7186"><text x="235" y="384">run 1</text><text x="355" y="384">run 2</text><text x="615" y="384">run 1</text><text x="735" y="384">run 2</text></g>
+  <text x="920" y="410" font-size="11.5" fill="#6b7186" text-anchor="end">* this run overlapped another build on the machine</text>
+</svg>
