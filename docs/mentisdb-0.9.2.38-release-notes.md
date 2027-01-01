@@ -28,7 +28,7 @@ Claude Desktop users stop fighting MCP bootstrap: one entry in
 `claude_desktop_config.json` pointing at `mentisdb` is the whole setup. Multiple stdio
 clients observe each other's appends in real time because they share the daemon.
 
-Background: [Stdio MCP Mode with Smart Daemon Detection](https://mentisdb.com/blog/mentisdb-stdio-mcp-mode.html).
+Background: [Stdio MCP Mode with Smart Daemon Detection](https://mentisware.com/blog/mentisdb-stdio-mcp-mode.html).
 
 ## Cross-Surface State Coherency in `start_servers`
 
@@ -102,7 +102,7 @@ Deterministic on 0.9.2.38. Three independent full-scale runs (2026-04-14 and two
 | LongMemEval        | R@20   | **78.0%** |
 
 The retrieval pipeline that produces these numbers is described end-to-end in
-[Inside MentisDB Ranked Search — One Call, One Pipeline](https://mentisdb.com/blog/mentisdb-ranked-search-pipeline.html).
+[Inside MentisDB Ranked Search — One Call, One Pipeline](https://mentisware.com/blog/mentisdb-ranked-search-pipeline.html).
 
 ## WHITEPAPER Refresh
 
@@ -139,7 +139,7 @@ carry forward unchanged.
 
 ## Links
 
-- [Inside MentisDB Ranked Search — One Call, One Pipeline](https://mentisdb.com/blog/mentisdb-ranked-search-pipeline.html)
-- [Stdio MCP Mode with Smart Daemon Detection](https://mentisdb.com/blog/mentisdb-stdio-mcp-mode.html)
+- [Inside MentisDB Ranked Search — One Call, One Pipeline](https://mentisware.com/blog/mentisdb-ranked-search-pipeline.html)
+- [Stdio MCP Mode with Smart Daemon Detection](https://mentisware.com/blog/mentisdb-stdio-mcp-mode.html)
 - [WHITEPAPER.md](https://github.com/MentisWare/mentisdb/blob/master/WHITEPAPER.md)
 - [GitHub Releases](https://github.com/MentisWare/mentisdb/releases)

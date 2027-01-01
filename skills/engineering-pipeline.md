@@ -86,6 +86,8 @@ Update only what changed, granular commits:
 4. `changelog.txt` (`X.Y.Z.N MON/DD/YYYY`), release notes
    `docs/mentisdb-X.Y.Z.N-release-notes.md`, blog `docs/mentisdb-X.Y.Z.N.html`,
    `docs/index.html`, `ROADMAP.md`, `WHITEPAPER.md/.tex` + `./build-whitepaper.sh`.
+   **Blog look:** run `python3 docs/restyle.py` after adding a post; it gives the page the
+   shared style, the site bar and, on the index, the product logo.
    **Blog graphics: a post is shown, not only told.** The post opens with a
    hero image and gives each numbered change at least one figure, as many as
    make it clear. Original images only:

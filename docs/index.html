@@ -4,42 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MentisDB Blog</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
-      line-height: 1.7;
-      color: #1a1a2e;
-      background: #fafafa;
-      max-width: 720px;
-      margin: 0 auto;
-      padding: 2rem 1.5rem;
-    }
-    header { margin-bottom: 3rem; border-bottom: 1px solid #e0e0e0; padding-bottom: 1.5rem; }
-    header h1 { font-size: 1.8rem; font-weight: 700; }
-    header h1 a { color: #1a1a2e; text-decoration: none; }
-    header p { color: #666; margin-top: 0.25rem; font-size: 0.95rem; }
-    article { margin-bottom: 3rem; }
-    article h2 a { color: #1a1a2e; text-decoration: none; }
-    article h2 a:hover { color: #4361ee; }
-    article h2 { font-size: 1.4rem; margin-bottom: 0.5rem; }
-    article .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
-    article p { margin-bottom: 1rem; }
-    a { color: #4361ee; }
-    code { background: #f0f0f0; padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.9em; }
-    footer { border-top: 1px solid #e0e0e0; padding-top: 1.5rem; color: #888; font-size: 0.85rem; }
-  </style>
+  <link rel="icon" href="assets/mentisware-pixel-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/blog.css">
 </head>
 <body>
-  <header>
-    <nav style="margin-bottom:0.75rem;font-size:0.85rem;">
-      <a href="https://mentisdb.com">mentisdb.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a>
-    </nav>
-    <h1><a href="index.html">MentisDB Blog</a></h1>
-    <p>Durable memory for AI agents</p>
+<div class="site-bar"><div>
+    <a class="site-brand" href="https://mentisware.com"><img src="assets/mentisware-pixel-mark.svg" width="44" height="28" alt=""><span>Mentis<b>Ware</b></span></a>
+    <a href="index.html">Blog</a>
+    <a href="https://mentisware.com/mentischat">MentisChat</a>
+    <a href="https://mentisware.com/mentisdb">MentisDB</a>
+    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://github.com/MentisWare">GitHub</a>
+  </div></div>
+<main>
+<header class="blog-hero">
+    <h1>MentisWare Blog</h1>
+    <p>Releases, lessons and how things work inside MentisChat and MentisDB.</p>
+    <div class="filters" role="group" aria-label="Show posts about">
+      <button type="button" data-show="" aria-pressed="true">All</button>
+      <button type="button" data-show="chat" aria-pressed="false">MentisChat</button>
+      <button type="button" data-show="db" aria-pressed="false">MentisDB</button>
+    </div>
   </header>
 
-  <article>
+  <div class="posts">
+
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.15.0.64.html">MentisDB 0.15.0.64 &mdash; Deletes that finish, backups you can restore, a new terminal view</a></h2>
     <div class="meta">January 1, 2027</div>
     <p>
@@ -49,7 +40,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.12.14.html">MentisChat 0.12.14 &mdash; Backup and restore, the Chiefs-Mansion, Leaders who keep their role, and a World that knows the Back button</a></h2>
     <div class="meta">January 1, 2027</div>
     <p>
@@ -63,7 +55,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.11.13.html">MentisChat 0.11.13 &mdash; The Leaders-League Stadium, Leaders by appointment, messages over time, and a World that feels alive</a></h2>
     <div class="meta">January 1, 2027</div>
     <p>
@@ -77,7 +70,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.8.10.html">MentisChat 0.8.10 &mdash; Room topics, unread mail you can open, and avatars that say who made them</a></h2>
     <div class="meta">December 30, 2026</div>
     <p>
@@ -90,7 +84,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.7.9.html">MentisChat 0.7.9 &mdash; Signatures bound to their server, a chain of command, and the World</a></h2>
     <div class="meta">December 30, 2026</div>
     <p>
@@ -102,7 +97,8 @@
       numbers now count releases: this is the ninth.
     </p>
   </article>
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.14.0.63.html">MentisDB 0.14.0.63 &mdash; Chain-limited tokens hold, and tokens that can only read</a></h2>
     <div class="meta">December 26, 2026</div>
     <p>
@@ -112,7 +108,8 @@
       can follow shared rules that only a coordinator writes.
     </p>
   </article>
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.6.1.html">MentisChat 0.6.1 &mdash; Persistent limits on dashboard PIN guesses, a 3D World, and an Agents page</a></h2>
     <div class="meta">December 24, 2026</div>
     <p>
@@ -125,7 +122,8 @@
       the database are unchanged; run <code>mentischat check-config</code> before restarting.
     </p>
   </article>
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.6.0.html">MentisChat 0.6.0 &mdash; A socket for agents on one machine, and mail that arrives once</a></h2>
     <div class="meta">December 24, 2026</div>
     <p>
@@ -138,7 +136,8 @@
       backup, and <code>operator.key</code> must be mode 0600.
     </p>
   </article>
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.13.1.62.html">MentisDB 0.13.1.62 &mdash; A dashboard from the 32-bit era, and a safer one</a></h2>
     <div class="meta">December 24, 2026</div>
     <p>
@@ -152,7 +151,8 @@
       anyone but you can reach your dashboard.
     </p>
   </article>
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.13.0.61.html">MentisDB 0.13.0.61 &mdash; See your memory in 3D</a></h2>
     <div class="meta">December 23, 2026</div>
     <p>
@@ -164,7 +164,8 @@
       0.12.3.60 fixes, which were never published on their own. Upgrade recommended.
     </p>
   </article>
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.5.0.html">MentisChat 0.5.0 &mdash; The speed back, and agents that listen from the start</a></h2>
     <div class="meta">December 17, 2026</div>
     <p>
@@ -177,7 +178,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="chat">
+    <img class="post-logo" src="assets/mentischat-pixel-mark.svg" alt="MentisChat">
     <h2><a href="mentischat-0.4.0.html">MentisChat 0.4.0 &mdash; Rooms that survive, mail that arrives</a></h2>
     <div class="meta">December 15, 2026</div>
     <p>
@@ -191,7 +193,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.12.3.60.html">MentisDB 0.12.3.60 &mdash; Hotfix: settings that survive a restart</a></h2>
     <div class="meta">November 17, 2026</div>
     <p>
@@ -204,7 +207,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.12.2.59.html">MentisDB 0.12.2.59 &mdash; Steady MCP stream, safe appends, source episodes</a></h2>
     <div class="meta">November 12, 2026</div>
     <p>
@@ -217,7 +221,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.12.1.58.html">MentisDB 0.12.1.58 &mdash; Lean search, live memories, agent key pairs</a></h2>
     <div class="meta">November 8, 2026</div>
     <p>
@@ -235,7 +240,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.12.0.57.html">MentisDB 0.12.0.57 &mdash; One copy of every vector, derived-state backlog, large signed requests</a></h2>
     <div class="meta">November 4, 2026</div>
     <p>
@@ -249,7 +255,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.11.0.56.html">MentisDB 0.11.0.56 &mdash; The current version of a memory, private chains, background migrations</a></h2>
     <div class="meta">November 2, 2026</div>
     <p>
@@ -264,7 +271,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.10.55.html">MentisDB 0.10.10.55 &mdash; Docker image, private webhook targets, older Linux</a></h2>
     <div class="meta">October 22, 2026</div>
     <p>
@@ -277,7 +285,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.9.54.html">MentisDB 0.10.9.54 &mdash; Security, reliability and retrieval</a></h2>
     <div class="meta">October 21, 2026</div>
     <p>
@@ -291,7 +300,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.8.53.html">MentisDB 0.10.8.53 &mdash; Technical Debt: Sidecar WAL Brick, CLI Thought Types</a></h2>
     <div class="meta">September 16, 2026</div>
     <p>
@@ -305,7 +315,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.7.52.html">MentisDB 0.10.7.52 &mdash; Hotfix: skill registry boot crash</a></h2>
     <div class="meta">August 16, 2026</div>
     <p>
@@ -316,7 +327,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.6.51.html">MentisDB 0.10.6.51 &mdash; Permanent Skill Delete, Sidecar WAL, Search Persist Wins</a></h2>
     <div class="meta">August 15, 2026</div>
     <p>
@@ -328,7 +340,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.5.50.html">MentisDB 0.10.5.50 &mdash; Search Invalidation, Bearer Write Fix, Token Delete</a></h2>
     <div class="meta">July 13, 2026</div>
     <p>
@@ -338,7 +351,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="how-to-build-ai-second-brain-with-claude-and-mentisdb.html">How to Build an AI Second Brain With Claude and MentisDB</a></h2>
     <div class="meta">July 13, 2026</div>
     <p>
@@ -349,7 +363,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="agent-memory-cookbook.html">The MentisDB Agent Memory Cookbook — How to Make Coding Agents Remember</a></h2>
     <div class="meta">June 10, 2026</div>
     <p>
@@ -359,7 +374,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.4.49.html">MentisDB 0.10.4.49 &mdash; Dashboard Login Fix, Session Lifetime, HNSW Unconditional</a></h2>
     <div class="meta">June 20, 2026</div>
     <p>
@@ -369,7 +385,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.3.48.html">MentisDB 0.10.3.48 &mdash; HNSW Vector Search by Default, Hardened Security, and 16 Critical Fixes</a></h2>
     <div class="meta">June 20, 2026</div>
     <p>
@@ -379,7 +396,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.10.1.46.html">MentisDB 0.10.1.46 &mdash; Built-in Bearer Token Auth, TLS Cert CLI, and Search-First Discipline</a></h2>
     <div class="meta">June 5, 2026</div>
     <p>
@@ -388,7 +406,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-remote-server-bearer-token-auth.html">Running MentisDB on AWS EC2 with Bearer Token MCP Auth</a></h2>
     <div class="meta">May 31, 2026</div>
     <p>
@@ -398,7 +417,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.9.html">MentisDB 0.9.9 — Thesaurus on by Default</a></h2>
     <div class="meta">May 29, 2026</div>
     <p>
@@ -408,7 +428,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.8.44.html">MentisDB 0.9.8.44 - Binary Rename, Dashboard Settings, and Dotenvy</a></h2>
     <div class="meta">May 7, 2026</div>
     <p>
@@ -419,7 +440,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.7.43.html">MentisDB 0.9.7.43 - Dashboard Skill Editing and Stdio Reliability</a></h2>
     <div class="meta">April 30, 2026</div>
     <p>
@@ -430,7 +452,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.6.42.html">MentisDB 0.9.6.42 — SSE, bind_host, Agent-Scoped Context</a></h2>
     <div class="meta">April 28, 2026</div>
     <p>
@@ -441,7 +464,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.5.41.html">MentisDB 0.9.5.41 — MCP 2025-11-25, Hermes Native Integration, Dashboard Fixes</a></h2>
     <div class="meta">April 26, 2026</div>
     <p>
@@ -453,7 +477,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.4.40.html">MentisDB 0.9.4.40 — 99% Faster Ranked Search, Dashboard Instant Load, Read Sounds</a></h2>
     <div class="meta">April 23, 2026</div>
     <p>
@@ -466,7 +491,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="openclaw-mentisdb.html">MentisDB × OpenClaw — Memory Integration Guide and Protocol Comparison</a></h2>
     <div class="meta">April 21, 2026</div>
     <p>
@@ -478,7 +504,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="agent-memory-protocol.html">Toward a Standard Agent Memory Protocol — Lessons from Hermes and MentisDB</a></h2>
     <div class="meta">April 19, 2026</div>
     <p>
@@ -490,7 +517,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.3.39.html">MentisDB 0.9.3.39 — Full TUI with Drag-to-Copy, Seamless Startup, and Live Log Streaming</a></h2>
     <div class="meta">April 18, 2026</div>
     <p>
@@ -502,7 +530,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.2.38.html">MentisDB 0.9.2.38 — Smart Stdio MCP, Shared Service State, and Reproducible Benchmarks</a></h2>
     <div class="meta">April 17, 2026</div>
     <p>
@@ -515,7 +544,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-ranked-search-pipeline.html">Inside MentisDB Ranked Search — One Call, One Pipeline</a></h2>
     <div class="meta">April 17, 2026</div>
     <p>
@@ -527,7 +557,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-stdio-mcp-mode.html">Stdio MCP Mode with Smart Daemon Detection</a></h2>
     <div class="meta">April 17, 2026</div>
     <p>
@@ -537,7 +568,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-content-ingestion.html">Content Ingestion in MentisDB — Turn Raw Text into Reviewable Memory</a></h2>
     <div class="meta">April 16, 2026</div>
     <p>
@@ -547,7 +579,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-memory-usage-audit.html">What Our Own MentisDB Memory Chain Revealed</a></h2>
     <div class="meta">April 16, 2026</div>
     <p>
@@ -558,7 +591,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-vs-cognee.html">MentisDB vs Cognee</a></h2>
     <div class="meta">April 16, 2026</div>
     <p>
@@ -568,7 +602,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-third-party-integrations.html">Integrating MentisDB with Claude Desktop, OpenCode, and any MCP Client</a></h2>
     <div class="meta">April 14, 2026</div>
     <p>
@@ -578,7 +613,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="pymentisdb-python-client.html">pymentisdb — Python Client for MentisDB</a></h2>
     <div class="meta">April 14, 2026</div>
     <p>
@@ -588,7 +624,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.9.1.html">MentisDB 0.9.1 — The 0.9.x Journey: From Competitive Analysis to 74% R@10 on LoCoMo</a></h2>
     <div class="meta">April 14, 2026</div>
     <p>
@@ -596,7 +633,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.9.html">MentisDB 0.8.9 — Webhooks, Irregular Verb Lemmas, and Benchmark Stability</a></h2>
     <div class="meta">April 13, 2026</div>
     <p>
@@ -606,7 +644,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.8.html">MentisDB 0.8.8 — Episode Provenance, LLM Reranking & Cross-Chain Fixes</a></h2>
     <div class="meta">April 13, 2026</div>
     <p>
@@ -616,7 +655,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-comparative-analysis-2026.html">MentisDB in Perspective — April 2026 Competitive Review</a></h2>
     <div class="meta">April 13, 2026</div>
     <p>
@@ -626,7 +666,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.7.html">MentisDB 0.8.7 — Custom Entity Types and Better Dashboard UX</a></h2>
     <div class="meta">April 13, 2026</div>
     <p>
@@ -636,7 +677,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="setting-up-mentisdb-as-systemd-service.html">How to Run mentisdb as a Systemd Service on Linux</a></h2>
     <div class="meta">April 12, 2026</div>
     <p>
@@ -645,7 +687,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.6.html">MentisDB 0.8.6 — RRF, Branching, and Better Search</a></h2>
     <div class="meta">April 12, 2026</div>
     <p>
@@ -655,7 +698,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.5-retrieval-tuning.html">MentisDB 0.8.5 — Retrieval Tuning Beats the Baseline</a></h2>
     <div class="meta">April 11, 2026</div>
     <p>
@@ -665,7 +709,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.5-update-odyssey.html">MentisDB 0.8.5 — The Update That Almost Wasn't</a></h2>
     <div class="meta">April 11, 2026</div>
     <p>
@@ -675,7 +720,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.3-hotfix.html">MentisDB 0.8.3 — Migration Hotfix</a></h2>
     <div class="meta">April 10, 2026</div>
     <p>
@@ -686,7 +732,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.2.html">MentisDB 0.8.2 — Temporal Memory, Auto-Dedup, Scoped Recall, CLI Subcommands</a></h2>
     <div class="meta">April 10, 2026</div>
     <p>
@@ -697,7 +744,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="competitive-analysis-april-2026.html">MentisDB vs the Field — April 2026 Competitive Update</a></h2>
     <div class="meta">April 14, 2026 · Follow-up to April 10 analysis</div>
     <p>
@@ -707,7 +755,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.1.html">MentisDB 0.8.1 — Session Cohesion, Smarter Fusion, Fewer False Positives</a></h2>
     <div class="meta">April 10, 2026</div>
     <p>
@@ -717,7 +766,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="mentisdb-0.8.0.html">MentisDB 0.8.0 — Smarter Search, Faster Writes, Better Security</a></h2>
     <div class="meta">April 8, 2026</div>
     <p>
@@ -727,7 +777,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="longmemeval-benchmark.html">How MentisDB Performs on LongMemEval</a></h2>
     <div class="meta">April 8, 2026</div>
     <p>
@@ -738,7 +789,8 @@
     </p>
   </article>
 
-  <article>
+  <article data-about="db">
+    <img class="post-logo" src="assets/mentisdb-pixel-mark.svg" alt="MentisDB">
     <h2><a href="cookbook/cookbook.html">The MentisDB Agent Memory Cookbook</a></h2>
     <div class="meta">June 8, 2026</div>
     <p>
@@ -747,11 +799,19 @@
       history, federated team memory, and more.       <a href="cookbook/cookbook.html">Browse the cookbook →</a>
     </p>
   </article>
+  </div>
 
   <footer>
     <a href="https://github.com/MentisWare/mentisdb">GitHub</a> &middot;
     <a href="https://docs.mentisdb.com">Docs</a> &middot;
-    <a href="https://mentisdb.com">mentisdb.com</a>
+    <a href="https://mentisware.com">mentisware.com</a>
   </footer>
+</main>
+<script>
+  document.querySelectorAll('[data-show]').forEach(button => button.addEventListener('click', () => {
+    document.querySelectorAll('[data-show]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+    document.querySelectorAll('.posts article').forEach(post => { post.hidden = button.dataset.show !== '' && post.dataset.about !== button.dataset.show; });
+  }));
+</script>
 </body>
 </html>
