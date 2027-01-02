@@ -201,6 +201,9 @@ async fn a_merge_that_fails_part_way_keeps_the_source_and_can_be_repeated() {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", NAME])
         .env(DIR, dir.path())
+        // Under coverage the limit would cut the child's profile short, which
+        // fails the whole report: it writes that one to its temp dir.
+        .env("LLVM_PROFILE_FILE", dir.path().join("child.profraw"))
         .output()
         .unwrap();
     assert!(

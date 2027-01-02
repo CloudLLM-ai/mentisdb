@@ -165,6 +165,9 @@ fn test_a_new_chain_takes_appends_after_a_write_that_failed_part_way() {
             "test_a_new_chain_takes_appends_after_a_write_that_failed_part_way",
         ])
         .env(DIR, dir.path())
+        // Under coverage the limit would cut the child's profile short, which
+        // fails the whole report: it writes that one to its temp dir.
+        .env("LLVM_PROFILE_FILE", dir.path().join("child.profraw"))
         .output()
         .unwrap();
     assert!(
