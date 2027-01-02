@@ -4497,8 +4497,8 @@ impl MentisDbService {
 
     /// Return the chain for `chain_key`, creating it when it does not exist.
     ///
-    /// Only append, bootstrap, import, agent/entity-type upserts and merge
-    /// targets call this; everything else uses [`Self::get_chain`].
+    /// Only append, bootstrap, import and agent/entity-type upserts call this;
+    /// everything else uses [`Self::get_chain`].
     async fn get_or_create_chain(
         &self,
         chain_key: Option<&str>,
@@ -7512,11 +7512,11 @@ impl MentisDbService {
         }
         // The source is deleted once its thoughts are copied.
         ensure_token_may_write(source_key)?;
+        ensure_token_may_write(target_key)?;
 
-        // The target chain must already be registered.  `get_chain` will return
-        // an error for an unknown key, which we surface as a 404.
+        // The target chain must already exist: a mistyped name creates nothing.
         let target_arc = self
-            .get_or_create_chain(Some(target_key), None)
+            .get_chain(Some(target_key), None)
             .await
             .map_err(|_| not_found_error(format!("target chain '{target_key}' does not exist")))?;
 
