@@ -1134,15 +1134,13 @@ fn update_registry(
         .unwrap_or((true, 0));
     let agents = crate::load_agent_registry(
         &paths.chain_dir,
-        &paths.chain_key,
-        StorageAdapterKind::Binary,
+        &crate::chain_names::stem_of(&paths.chain_key),
     )
     .map(|registry| registry.agents.len())
     .unwrap_or(0);
     let entity_types = crate::load_entity_type_registry(
         &paths.chain_dir,
-        &paths.chain_key,
-        StorageAdapterKind::Binary,
+        &crate::chain_names::stem_of(&paths.chain_key),
     )
     .map(|registry| registry.entity_types.len())
     .unwrap_or(0);

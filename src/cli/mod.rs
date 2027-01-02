@@ -16,7 +16,8 @@ mod wizard;
 
 use crate::auth::{BearerTokenScope, BearerTokenStore};
 use crate::backup::{
-    create_backup, list_backup_contents, restore_backup, BackupOptions, RestoreOptions,
+    create_backup, list_backup_contents, restore_backup_with_report, BackupOptions, RestoreOptions,
+    RestoreOutcome,
 };
 use crate::operator::DataDirLock;
 use crate::paths::default_mentisdb_dir;
@@ -544,7 +545,7 @@ fn run_restore(
             );
             let answer =
                 boxed_yn_prompt(out, &question, false, input).map_err(|e| e.to_string())?;
-            if answer.is_empty() || answer.to_ascii_lowercase().starts_with('n') {
+            if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
                 let _ = writeln!(out, "Restore cancelled — no files were modified.");
                 return Ok(());
             }
@@ -553,12 +554,27 @@ fn run_restore(
     }
 
     let _lock = DataDirLock::claim(&target_dir).map_err(|e| e.to_string())?;
-    restore_backup(
+    let report = restore_backup_with_report(
         archive_path,
         target_dir.clone(),
         RestoreOptions { overwrite },
     )
     .map_err(|e| format!("restore_backup: {e}"))?;
+
+    writeln!(out, "Chains:").map_err(|e| e.to_string())?;
+    for chain in &report.chains {
+        writeln!(out, "  {}: {}", chain.chain_key, chain.outcome).map_err(|e| e.to_string())?;
+    }
+    let failed = report
+        .chains
+        .iter()
+        .filter(|chain| matches!(chain.outcome, RestoreOutcome::NotRestored(_)))
+        .count();
+    if failed > 0 {
+        return Err(format!(
+            "restore incomplete: {failed} chain(s) were not restored, listed above"
+        ));
+    }
 
     writeln!(out, "Restore complete.").map_err(|e| e.to_string())?;
     writeln!(out, "{}", crate::backup::OPERATOR_KEY_BACKUP_REMINDER).map_err(|e| e.to_string())?;

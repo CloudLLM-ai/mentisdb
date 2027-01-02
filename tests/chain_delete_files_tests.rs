@@ -7,8 +7,8 @@ use mentisdb::operator::{apply, OperatorIdentity, OperatorOp};
 use mentisdb::search::LocalTextEmbeddingProvider;
 use mentisdb::signing::{thought_payload_v2, to_hex, StoredSignature};
 use mentisdb::{
-    chain_storage_filename, deregister_chain, MentisDb, StorageAdapterKind, ThoughtInput,
-    ThoughtType,
+    chain_storage_filename, deregister_chain, load_registered_chains, MentisDb, StorageAdapterKind,
+    ThoughtInput, ThoughtType,
 };
 use std::path::Path;
 
@@ -203,7 +203,8 @@ fn a_delete_removes_only_the_chains_own_file() {
     }
 }
 
-/// A chain is registered under the name its file has: `a/b` as `a_b`.
+/// An earlier version registered a chain under the name its file has: `a/b` as
+/// `a_b`. It is deleted under either name.
 #[test]
 fn a_delete_removes_the_file_of_a_key_with_special_characters() {
     let dir = tempfile::tempdir().unwrap();
@@ -214,9 +215,84 @@ fn a_delete_removes_the_file_of_a_key_with_special_characters() {
     let file = dir.path().join(chain_storage_filename("a/b", KIND));
     assert!(file.exists());
 
-    let chains = mentisdb::load_registered_chains(dir.path()).unwrap().chains;
-    assert_eq!(chains.keys().collect::<Vec<_>>(), ["a_b"]);
+    let chains = load_registered_chains(dir.path()).unwrap().chains;
+    assert_eq!(chains.keys().collect::<Vec<_>>(), ["a/b"]);
+    let bytes = std::fs::read(&file).unwrap();
+    deregister_chain(dir.path(), "a/b").unwrap();
+    assert!(!file.exists());
+
+    // As an earlier version left it: no name file, listed as `a_b`.
+    std::fs::write(&file, bytes).unwrap();
+    let mut registry = chains.into_values().next().unwrap();
+    registry.chain_key = "a_b".into();
+    std::fs::write(
+        dir.path().join("mentisdb-registry.json"),
+        serde_json::json!({"version": 1, "chains": {"a_b": registry}}).to_string(),
+    )
+    .unwrap();
     deregister_chain(dir.path(), "a_b").unwrap();
 
     assert!(!file.exists());
+}
+
+/// Deleting a chain and saving to another both rewrite the registry; neither may undo the other.
+#[test]
+fn deleting_chains_while_others_are_saved_loses_no_registry_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = |key: &str| {
+        let mut chain = open(dir.path(), key);
+        chain.append("alice", ThoughtType::Insight, "one").unwrap();
+    };
+    let old: Vec<String> = (0..60).map(|n| format!("old-{n}")).collect();
+    old.iter().for_each(|key| save(key));
+    let new: Vec<String> = (0..60).map(|n| format!("new-{n}")).collect();
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for key in &old {
+                deregister_chain(dir.path(), key).unwrap();
+            }
+        });
+        for keys in new.chunks(20) {
+            scope.spawn(move || keys.iter().for_each(|key| save(key)));
+        }
+    });
+
+    let mut listed: Vec<String> = load_registered_chains(dir.path())
+        .unwrap()
+        .chains
+        .into_keys()
+        .collect();
+    let mut expected = new.clone();
+    listed.sort();
+    expected.sort();
+    assert_eq!(listed, expected);
+}
+
+/// `team notes` and `team_notes` were listed under one entry, which named the
+/// file of the one written last.
+#[test]
+fn a_delete_removes_its_own_file_when_the_entry_names_another() {
+    let dir = tempfile::tempdir().unwrap();
+    for key in ["team_notes", "team notes"] {
+        let mut chain = open(dir.path(), key);
+        chain.append("alice", ThoughtType::Insight, key).unwrap();
+        chain.flush().unwrap();
+    }
+    let own = dir.path().join(chain_storage_filename("team_notes", KIND));
+    let theirs = dir.path().join(chain_storage_filename("team notes", KIND));
+    let mut chains = load_registered_chains(dir.path()).unwrap().chains;
+    let mut entry = chains.remove("team_notes").unwrap();
+    entry.storage_location = theirs.display().to_string();
+    let registry = serde_json::json!({"version": 1, "chains": {"team_notes": entry}});
+    std::fs::write(
+        dir.path().join("mentisdb-registry.json"),
+        registry.to_string(),
+    )
+    .unwrap();
+
+    deregister_chain(dir.path(), "team_notes").unwrap();
+
+    assert!(!own.exists());
+    assert!(theirs.exists());
 }

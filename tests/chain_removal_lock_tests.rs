@@ -25,9 +25,8 @@ async fn a_chain_merged_away_is_not_opened_again_meanwhile() {
     let source = service.existing_chain_handle("source").await.unwrap();
     let target = service.existing_chain_handle("target").await.unwrap();
 
-    // A reader holds the source, so the merge stops between evicting its
-    // handle and deleting its files.
-    let reading = source.read().await;
+    // A reader holds the target, so the merge stops before it copies.
+    let reading = target.read().await;
     let merge = tokio::spawn({
         let protocol = MentisDbMcpProtocol::new(Arc::clone(&service));
         async move {
@@ -38,21 +37,21 @@ async fn a_chain_merged_away_is_not_opened_again_meanwhile() {
                 .map_err(|error| error.to_string())
         }
     });
-    while target.read().await.thoughts().len() < 2 {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    // Long enough for the merge to get from its last append to the wait.
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let open = tokio::spawn({
-        let service = Arc::clone(&service);
-        async move { service.existing_chain_handle("source").await.is_ok() }
-    });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!open.is_finished(), "the chain was opened during the merge");
+    assert!(
+        !merge.is_finished(),
+        "the merge did not wait for the target"
+    );
+    // Meanwhile the source has the one live handle, and no second one is made.
+    let again = service.existing_chain_handle("source").await.unwrap();
+    assert!(Arc::ptr_eq(&again, &source));
     drop(reading);
 
     merge.await.unwrap().unwrap();
-    assert!(!open.await.unwrap(), "a deleted chain was opened");
+    assert!(
+        service.existing_chain_handle("source").await.is_err(),
+        "a deleted chain was opened"
+    );
     let registry = load_registered_chains(dir.path()).unwrap();
     assert!(!registry.chains.contains_key("source"));
 }

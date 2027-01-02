@@ -168,7 +168,7 @@
 use crate::audience::Audience;
 use crate::auth::{bearer_token_access_from_env, BearerTokenScope, BearerTokenStore};
 pub use crate::dashboard::ListenerTls;
-use crate::dashboard::{lock_chain_open, remove_chain, ChainSettings, OpenLocks};
+use crate::dashboard::{lock_chain_open, merge_chain, ChainSettings, Merged, OpenLocks};
 use crate::lineage::SuccessorNote;
 use crate::migration::{MigrationBlock, MigrationManager};
 use crate::server_conn::{CappedAcceptor, CappedListener, PeerConnections};
@@ -2141,7 +2141,7 @@ pub(crate) async fn start_dashboard_server(
 fn rest_router_with_service(service: Arc<MentisDbService>) -> Router {
     let large = axum::extract::DefaultBodyLimit::max(service.max_body_bytes());
     Router::new()
-        .route("/health", get(health_handler))
+        .route("/health", health_route(service.clone()))
         .route("/mentisdb_skill_md", get(rest_skill_markdown_handler))
         .route("/v1/skills", get(rest_list_skills_handler))
         .route("/v1/skills/manifest", get(rest_skill_manifest_handler))
@@ -2325,7 +2325,7 @@ async fn retry_after_for_migrations(
 pub fn mcp_router(config: MentisDbServiceConfig) -> Router {
     let service = Arc::new(MentisDbService::new(config));
     Router::new()
-        .route("/health", get(health_handler))
+        .route("/health", health_route(service.clone()))
         .route("/tools/list", post(mcp_list_tools_handler))
         .route("/tools/execute", post(mcp_execute_handler))
         .with_state(service.clone())
@@ -3911,7 +3911,7 @@ fn standard_mcp_only_router(
     let hosts = mcp_allowed_hosts(addr, tls);
     let admission = service.clone();
     Router::new()
-        .route("/health", get(health_handler))
+        .route("/health", health_route(service.clone()))
         .merge(streamable_http_router_with_sse(
             &HttpServerConfig {
                 addr,
@@ -4469,6 +4469,32 @@ impl MentisDbService {
         Ok(thought)
     }
 
+    /// The live handle for `chain_key`, if there is one. The dashboard may hold
+    /// another chain's under this name, which no other caller is given.
+    fn held_chain(
+        &self,
+        chain_key: &str,
+    ) -> Result<Option<Arc<RwLock<MentisDb>>>, Box<dyn Error + Send + Sync>> {
+        let Some(held) = self.chains.get(chain_key).map(|held| Arc::clone(&held)) else {
+            return Ok(None);
+        };
+        crate::chain_names::refuse_listed_name(&self.config.chain_dir, chain_key)?;
+        Ok(Some(self.repair_if_idle(chain_key, held)))
+    }
+
+    /// Open chains whose last write failed. One that is being written right
+    /// now is not counted.
+    fn chains_with_write_failure(&self) -> usize {
+        self.chains
+            .iter()
+            .filter(|chain| {
+                chain
+                    .try_read()
+                    .is_ok_and(|chain| chain.write_failure().is_some())
+            })
+            .count()
+    }
+
     /// Return an already-existing chain, opening it from disk if needed.
     ///
     /// Read paths and metadata mutations use this so that an arbitrary
@@ -4484,8 +4510,8 @@ impl MentisDbService {
         let chain_key = self.resolve_chain_key(chain_key);
         validate_chain_key_shape(&chain_key)?;
         self.migration_gate(&chain_key)?;
-        if let Some(existing) = self.chains.get(&chain_key) {
-            return Ok(self.repair_if_idle(&chain_key, existing.clone()));
+        if let Some(held) = self.held_chain(&chain_key)? {
+            return Ok(held);
         }
         if chain_key != self.config.default_chain_key && !self.chain_exists_on_disk(&chain_key) {
             return Err(not_found_error(format!("chain '{chain_key}' not found")));
@@ -4497,8 +4523,8 @@ impl MentisDbService {
 
     /// Return the chain for `chain_key`, creating it when it does not exist.
     ///
-    /// Only append, bootstrap, import, agent/entity-type upserts and merge
-    /// targets call this; everything else uses [`Self::get_chain`].
+    /// Only append, bootstrap, import and agent/entity-type upserts call this;
+    /// everything else uses [`Self::get_chain`].
     async fn get_or_create_chain(
         &self,
         chain_key: Option<&str>,
@@ -4508,8 +4534,8 @@ impl MentisDbService {
         validate_chain_key_shape(&chain_key)?;
         ensure_token_may_write(&chain_key)?;
         self.migration_gate(&chain_key)?;
-        if let Some(existing) = self.chains.get(&chain_key) {
-            return Ok(self.repair_if_idle(&chain_key, existing.clone()));
+        if let Some(held) = self.held_chain(&chain_key)? {
+            return Ok(held);
         }
         self.open_chain_single_flight(chain_key, storage_adapter, true)
             .await
@@ -4596,8 +4622,10 @@ impl MentisDbService {
         may_create: bool,
     ) -> Result<Arc<RwLock<MentisDb>>, Box<dyn Error + Send + Sync>> {
         let _open = lock_chain_open(&self.open_locks, &chain_key).await;
-        if let Some(existing) = self.chains.get(&chain_key) {
-            return Ok(existing.clone());
+        let existing = self.chains.get(&chain_key).map(|held| Arc::clone(&held));
+        if let Some(existing) = existing {
+            crate::chain_names::refuse_listed_name(&self.config.chain_dir, &chain_key)?;
+            return Ok(existing);
         }
         // It may have been deleted while this caller waited; opening it now
         // would bring it back empty.
@@ -7383,11 +7411,6 @@ impl MentisDbService {
         Ok(RebuildVectorsResponse { chain_key, status })
     }
 
-    /// Merge all thoughts from the source chain into the target chain, then
-    /// permanently delete the source chain.
-    ///
-    /// Agent identities are remapped autonomously: each source agent is matched
-    /// to the closest existing target agent by Jaccard character-set similarity
     async fn branch_chain(
         &self,
         request: BranchChainRequest,
@@ -7494,12 +7517,17 @@ impl MentisDbService {
         });
     }
 
-    /// on the agent ID strings.  No new agents are created on the target chain.
-    /// Cross-chain `refs` indices are dropped because they are chain-local and
-    /// would be meaningless after the merge.
+    /// Merge all thoughts from the source chain into the target chain, then
+    /// permanently delete the source chain.
     ///
-    /// On the first `append_thought` failure the method returns an error and
-    /// the source chain is left intact, preventing data loss from a partial merge.
+    /// Agent identities are remapped autonomously: each source agent is matched
+    /// to the closest existing target agent by Jaccard character-set similarity
+    /// on the agent ID strings. No new agents are created on the target chain.
+    /// The moved thoughts keep their ids, and refs and relations among them
+    /// follow them.
+    ///
+    /// Both chains stay locked until the source is gone. If a copy fails the
+    /// source is left intact, and the target keeps what was copied.
     async fn merge_chains(
         &self,
         request: MergeChainsRequest,
@@ -7507,145 +7535,25 @@ impl MentisDbService {
         let source_key = &normalize_chain_key(&request.source_chain_key)?;
         let target_key = &normalize_chain_key(&request.target_chain_key)?;
 
-        if source_key == target_key {
-            return Err(invalid_input_error("source and target chain must differ"));
-        }
         // The source is deleted once its thoughts are copied.
         ensure_token_may_write(source_key)?;
+        ensure_token_may_write(target_key)?;
 
-        // The target chain must already be registered.  `get_chain` will return
-        // an error for an unknown key, which we surface as a 404.
-        let target_arc = self
-            .get_or_create_chain(Some(target_key), None)
+        // The target chain must already exist: a mistyped name creates nothing.
+        self.get_chain(Some(target_key), None)
             .await
             .map_err(|_| not_found_error(format!("target chain '{target_key}' does not exist")))?;
+        self.get_chain(Some(source_key), None).await?;
 
-        let source_arc = self.get_chain(Some(source_key), None).await?;
-
-        // Merged thoughts are re-appended unsigned, which a signed or allowlist
-        // target refuses thought by thought; refuse up front instead.
-        if target_arc.read().await.access_policy().mode != crate::access::AccessMode::Open {
-            return Err(Box::new(
-                crate::access::AccessError::SignatureRequired.into_io(),
-            ));
-        }
-
-        if let Some(reason) = source_arc.read().await.merge_blocker() {
-            return Err(invalid_input_error(format!(
-                "cannot merge '{source_key}': {reason}"
-            )));
-        }
-
-        // Collect agent thought counts on the target chain for tie-breaking.
-        let target_agent_thought_counts: std::collections::HashMap<String, u64> = {
-            let tgt = target_arc.read().await;
-            let mut counts = std::collections::HashMap::new();
-            for t in tgt.thoughts() {
-                *counts.entry(t.agent_id.clone()).or_insert(0) += 1;
-            }
-            counts
-        };
-
-        // Collect the set of agent IDs present on the target chain.
-        let target_agent_ids: Vec<String> = {
-            let tgt = target_arc.read().await;
-            tgt.agent_registry().agents.keys().cloned().collect()
-        };
-
-        // Build source_agent_id → thought count map and source agent list.
-        let source_agent_ids: Vec<String> = {
-            let src = source_arc.read().await;
-            let mut counts: std::collections::HashMap<String, u64> =
-                std::collections::HashMap::new();
-            for t in src.thoughts() {
-                *counts.entry(t.agent_id.clone()).or_insert(0) += 1;
-            }
-            counts.into_keys().collect()
-        };
-
-        // Build the agent remapping: source_agent_id → target_agent_id.
-        let agent_remap: std::collections::HashMap<String, String> = source_agent_ids
-            .iter()
-            .map(|src_id| {
-                // Exact match wins immediately.
-                if target_agent_ids.contains(src_id) {
-                    return (src_id.clone(), src_id.clone());
-                }
-
-                let src_chars: std::collections::HashSet<char> = src_id.chars().collect();
-
-                let best = target_agent_ids
-                    .iter()
-                    .max_by(|a, b| {
-                        let score_a = merge_chains_jaccard(&src_chars, a);
-                        let score_b = merge_chains_jaccard(&src_chars, b);
-                        let cmp = score_a
-                            .partial_cmp(&score_b)
-                            .unwrap_or(std::cmp::Ordering::Equal);
-                        if cmp == std::cmp::Ordering::Equal {
-                            let count_a = target_agent_thought_counts.get(*a).copied().unwrap_or(0);
-                            let count_b = target_agent_thought_counts.get(*b).copied().unwrap_or(0);
-                            count_a.cmp(&count_b)
-                        } else {
-                            cmp
-                        }
-                    })
-                    .cloned()
-                    .unwrap_or_else(|| src_id.clone());
-
-                (src_id.clone(), best)
-            })
-            .collect();
-
-        let agents_remapped = agent_remap.iter().filter(|(src, tgt)| src != tgt).count();
-
-        // Collect (remapped_agent_id, ThoughtInput) pairs from the source chain.
-        let remapped_thoughts: Vec<(String, ThoughtInput)> = {
-            let src = source_arc.read().await;
-            src.thoughts()
-                .iter()
-                // Governance records are bound to the source chain's key and
-                // head; `append_thought` refuses the reserved type, which would
-                // abort the merge half-way.
-                .filter(|t| t.thought_type != ThoughtType::AccessPolicy)
-                .map(|t| {
-                    let mapped_id = agent_remap
-                        .get(&t.agent_id)
-                        .cloned()
-                        .unwrap_or_else(|| t.agent_id.clone());
-                    let mut input = ThoughtInput::new(t.thought_type, t.content.clone());
-                    input.role = t.role;
-                    input.importance = t.importance;
-                    input.confidence = t.confidence;
-                    input.tags = t.tags.clone();
-                    input.concepts = t.concepts.clone();
-                    // refs are positional/UUID references into the source chain;
-                    // they cannot be meaningfully carried over.
-                    (mapped_id, input)
-                })
-                .collect()
-        };
-
-        // Append all thoughts to the target chain.
-        let mut thoughts_copied = 0usize;
-        {
-            let mut tgt = target_arc.write().await;
-            for (agent_id, input) in remapped_thoughts {
-                tgt.append_copied_thought(&agent_id, input).map_err(|e| {
-                    Box::new(io::Error::other(format!(
-                        "append thought to target chain: {e}"
-                    ))) as Box<dyn Error + Send + Sync>
-                })?;
-                thoughts_copied += 1;
-            }
-        }
-
-        // All thoughts successfully appended: the source goes.
-        remove_chain(
+        let Merged {
+            thoughts_copied,
+            agents_remapped,
+        } = merge_chain(
             &self.chains,
             &self.open_locks,
             &self.config.chain_dir,
             source_key,
+            target_key,
         )
         .await?;
 
@@ -9511,11 +9419,22 @@ async fn start_tls_router(
     Ok(ServerHandle::new(local_addr, shutdown_tx))
 }
 
-async fn health_handler() -> Json<Value> {
-    Json(json!({
-        "status": "ok",
-        "service": "mentisdb"
-    }))
+/// `/health`: answers without a token, so it counts the chains that could not
+/// be written and names none.
+fn health_route<S: Clone + Send + Sync + 'static>(
+    service: Arc<MentisDbService>,
+) -> axum::routing::MethodRouter<S> {
+    get(move || {
+        let failed = service.chains_with_write_failure();
+        async move {
+            let mut health = json!({"status": "ok", "service": "mentisdb"});
+            if failed > 0 {
+                health["status"] = json!("degraded");
+                health["chains_with_write_failure"] = json!(failed);
+            }
+            Json(health)
+        }
+    })
 }
 
 async fn mcp_list_tools_handler(
@@ -11221,7 +11140,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
             "Merge all thoughts from a source chain into a target chain, then permanently delete the source chain. \
              Agent identities are remapped autonomously: each source agent is matched to the closest existing target \
              agent by character-set similarity (Jaccard). No new agents are created on the target chain. \
-             Cross-chain thought refs are dropped (they are chain-local indices). \
+             Refs and relations among the moved thoughts follow them. \
              Returns the number of thoughts copied, agents remapped, and whether the source was deleted.",
         )
         .with_parameter(
@@ -12540,23 +12459,6 @@ fn canonical_tool_name(tool_name: &str) -> &str {
     }
 }
 
-/// Compute Jaccard similarity on the character sets of `src_chars` (pre-built)
-/// and `target`.
-///
-/// Returns a value in `[0.0, 1.0]` where `1.0` means identical character sets
-/// and `0.0` means fully disjoint.  Used by [`MentisDbService::merge_chains`]
-/// to pick the closest-matching target agent for each source agent.
-fn merge_chains_jaccard(src_chars: &std::collections::HashSet<char>, target: &str) -> f64 {
-    let tgt_chars: std::collections::HashSet<char> = target.chars().collect();
-    let intersection = src_chars.intersection(&tgt_chars).count();
-    let union = src_chars.union(&tgt_chars).count();
-    if union == 0 {
-        1.0
-    } else {
-        intersection as f64 / union as f64
-    }
-}
-
 #[cfg(test)]
 mod federated_limit_tests {
     use super::{federated_chain_limit, REDIRECT_FETCH_MIN};
@@ -12696,6 +12598,48 @@ mod compact_search_tests {
 mod cross_lineage_lock_order_tests {
     use super::*;
     use std::time::Duration;
+
+    /// The dashboard reads a chain an earlier version listed under the name its
+    /// file carries, and holds it under that name; no other caller may get it.
+    #[tokio::test]
+    async fn test_a_held_chain_of_another_name_is_not_given_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(crate::chain_storage_filename(
+            "team notes",
+            StorageAdapterKind::Binary,
+        ));
+        let mut chain = MentisDb::open_with_key(dir.path(), "team notes").unwrap();
+        chain
+            .append("red", crate::ThoughtType::Insight, "theirs")
+            .unwrap();
+        drop(chain);
+        let mut registry = crate::load_registered_chains(dir.path()).unwrap();
+        let entry = registry.chains.remove("team notes").unwrap();
+        registry.chains.insert("team_notes".into(), entry);
+        crate::save_registered_chains(dir.path(), &registry).unwrap();
+        let held =
+            MentisDb::open_with_storage(Box::new(crate::BinaryStorageAdapter::new(file))).unwrap();
+        let service = MentisDbService::new(MentisDbServiceConfig::new(
+            dir.path().to_path_buf(),
+            "default",
+            StorageAdapterKind::Binary,
+        ));
+        service
+            .chains
+            .insert("team_notes".into(), Arc::new(RwLock::new(held)));
+
+        for result in [
+            service.get_chain(Some("team_notes"), None).await,
+            service.get_or_create_chain(Some("team_notes"), None).await,
+            // An opener that waited while the dashboard took the name.
+            service
+                .open_chain_single_flight("team_notes".into(), None, true)
+                .await,
+        ] {
+            let error = result.err().expect("another chain's handle").to_string();
+            assert!(error.contains("open it by that key"), "{error}");
+        }
+    }
 
     /// `cross_lineage` must never hold one chain's read guard while it awaits
     /// another's.

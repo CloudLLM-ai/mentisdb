@@ -1002,6 +1002,11 @@ mentisdb
 
 ## Server Surfaces
 
+`GET /health` answers 200 with `"status": "ok"`. It answers `"status": "degraded"`
+while the last write to a chain failed, for example on a full disk, and gives
+their number as `chains_with_write_failure`, without naming them. Free the space
+and save again; if the chain still refuses, restart the daemon.
+
 MCP endpoints:
 
 - `GET /health`
@@ -1115,6 +1120,20 @@ A `chain_key` must be non-empty, at most 256 bytes, and free of control characte
 anything else is rejected with **400**. The source, target and branch keys of
 `POST /v1/chains/merge` and `POST /v1/chains/branch` (and the matching MCP tools) are
 trimmed of surrounding whitespace and then validated by the same rule.
+
+A key may hold any other character. Its files keep the letters, digits, `-` and
+`_` of it and turn the rest into `_`; for a key this changes, MentisDB writes the
+key beside the chain (`{stem}.name.json`) and keeps that chain's side files under
+the chain's own stem. Signatures and access records name the chain as its files
+do: `team notes` signs as `team_notes`.
+
+Versions up to 0.15.0 listed such a chain under the changed name, and filed its
+agents with those of the chain of that very name. It stays listed that way until
+you open it once by its own key; until then the listed name is refused for reads
+and writes, unless a chain of that name exists too. Its agents file is then
+copied from the shared one, so it may list the other chain's agents as well, and
+where a chain accepts the signature of any registered key, those can sign in
+both.
 
 REST and MCP errors map to HTTP statuses as follows:
 
@@ -2218,8 +2237,13 @@ such as skills and webhooks are preserved unless they are absent locally.
 
 `--overwrite` no longer means "replace the whole instance." It only allows
 same-path chain files to be replaced when the chain cannot be safely merged and
-the operator explicitly requested overwrite. The local registry is still merged
-and preserved.
+the operator explicitly requested overwrite. A chain that cannot be read from
+the archive replaces nothing, and the files of a chain that is replaced are kept
+in `restore-replaced/` inside the data directory until you delete them. The local
+registry is still merged and preserved.
+
+A damaged chain is never written and does not stop a restore. The command says
+what became of every chain, and exits with an error if one was not restored.
 
 ### Archive format
 
@@ -2287,6 +2311,11 @@ The daemon currently exposes 46 MCP tools:
   Report the background storage-format migration state of every chain that is, was, or failed to be migrated (phase, percent, attempts, error).
 - `mentisdb_merge_chains`
   Merge all thoughts from a source chain into a target chain, then permanently delete the source.
+  The moved thoughts keep their ids and get the time of the merge, and references and relations
+  among them follow them. A relation in another chain that names the source chain, such as a
+  branch's link to its parent, can no longer be followed. A save that is waiting for the source when
+  the merge ends answers "not found". If the merge fails part way, the source is kept as it was and
+  the target keeps what was copied; running it again adds only the rest.
 - `mentisdb_branch_from`
   Create a new chain that diverges from a thought on an existing chain. The branch receives a genesis thought with a BranchesFrom relation pointing back to the fork point. Searches on the branch chain transparently include ancestor chain results.
 - `mentisdb_list_agents`
