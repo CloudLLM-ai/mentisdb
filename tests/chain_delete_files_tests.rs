@@ -254,3 +254,31 @@ fn deleting_chains_while_others_are_saved_loses_no_registry_change() {
     expected.sort();
     assert_eq!(listed, expected);
 }
+
+/// `team notes` and `team_notes` were listed under one entry, which named the
+/// file of the one written last.
+#[test]
+fn a_delete_removes_its_own_file_when_the_entry_names_another() {
+    let dir = tempfile::tempdir().unwrap();
+    for key in ["team_notes", "team notes"] {
+        let mut chain = open(dir.path(), key);
+        chain.append("alice", ThoughtType::Insight, key).unwrap();
+        chain.flush().unwrap();
+    }
+    let own = dir.path().join(chain_storage_filename("team_notes", KIND));
+    let theirs = dir.path().join(chain_storage_filename("team notes", KIND));
+    let mut chains = load_registered_chains(dir.path()).unwrap().chains;
+    let mut entry = chains.remove("team_notes").unwrap();
+    entry.storage_location = theirs.display().to_string();
+    let registry = serde_json::json!({"version": 1, "chains": {"team_notes": entry}});
+    std::fs::write(
+        dir.path().join("mentisdb-registry.json"),
+        registry.to_string(),
+    )
+    .unwrap();
+
+    deregister_chain(dir.path(), "team_notes").unwrap();
+
+    assert!(!own.exists());
+    assert!(theirs.exists());
+}

@@ -15186,6 +15186,10 @@ pub fn load_registered_chains<P: AsRef<Path>>(chain_dir: P) -> io::Result<Mentis
 
 /// The file of a registered chain in `chain_dir`.
 ///
+/// The chain's own file, if it has one. Only without it, as for a chain an
+/// earlier version listed under the name its file carries, does the recorded
+/// file count.
+///
 /// Of the path the registry records only the name counts, and only when it is
 /// one of this chain's. A copied or restored data directory can still record
 /// the path of the original, whose files belong to another instance. The name
@@ -15196,13 +15200,17 @@ fn registered_chain_file(
     chain_key: &str,
     entry: &MentisDbRegistration,
 ) -> PathBuf {
+    let own = chain_dir.join(chain_storage_filename(chain_key, entry.storage_adapter));
+    if own.exists() {
+        return own;
+    }
     let recorded = Path::new(&entry.storage_location)
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| chain_key_from_storage_filename(name).as_deref() == Some(chain_key));
     match recorded {
         Some(name) => chain_dir.join(name),
-        None => chain_dir.join(chain_storage_filename(chain_key, entry.storage_adapter)),
+        None => own,
     }
 }
 
