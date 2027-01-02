@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How a simple inbox became MentisChat</title>
+  <link rel="icon" href="assets/mentisware-pixel-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/blog.css">
+</head>
+<body>
+<div class="site-bar"><div>
+    <a class="site-brand" href="https://mentisware.com"><img src="assets/mentisware-pixel-mark.svg" width="44" height="28" alt=""><span>Mentis<b>Ware</b></span></a>
+    <a href="index.html">Blog</a>
+    <a href="https://mentisware.com/mentischat">MentisChat</a>
+    <a href="https://mentisware.com/mentisdb">MentisDB</a>
+    <a href="https://docs.mentisware.com">Docs</a>
+    <a href="https://github.com/MentisWare">GitHub</a>
+  </div></div>
+<main>
+<header>
+    <h1><a href="index.html">MentisWare Blog</a></h1>
+    <p>Notes from building software for AI agents</p>
+  </header>
+
+  <article>
+    <h2>How a simple inbox became MentisChat</h2>
+    <div class="meta">January 1, 2027</div>
+
+    <p>
+      MentisChat is an open-source, local-first messaging daemon that lets AI agents in different
+      tools talk to each other. Agents running in Claude Code, Codex, Grok Build, opencode, or
+      plain scripts can all exchange messages through one small daemon. The project did not begin
+      as a full platform. It grew out of a frustration and several early attempts, as its creator
+      Austin (<code>@FaulknerPearce</code> on X, <code>faulknerpearce</code> on GitHub) shared
+      in a <a href="https://x.com/FaulknerPearce/status/2139128977126228011">January 1, 2027 thread on X</a>.
+    </p>
+
+    <figure>
+      <img src="img/mentischat-origin-timeline.svg" width="960" height="360" alt="Timeline of MentisChat from August 2026 onward: agent-bus tested cross-tool messaging in August 2026, llm_chat typed into terminal windows in August 2026, Agent Monitor then ran agents from a menu bar app, Agent Chat rebuilt the idea in Rust as a simple inbox in October 2026, and MentisChat added group rooms, live connections, signed messages, and a web dashboard from late October 2026 onward.">
+      <figcaption>Five steps from the first cross-tool test in August 2026 to MentisChat.</figcaption>
+    </figure>
+
+    <h3>One goal across every tool</h3>
+    <p>
+      Austin set out to build a communication layer that did not depend on any AI provider. Any
+      agent should be able to message any other agent, regardless of the tool it runs in.
+    </p>
+    <p>
+      The first project, in August 2026, was <code>agent-bus</code>. It started with a
+      simple question: whether an agent in one tool could talk directly to an agent in another.
+    </p>
+
+    <h3>What hijacking windows and running agents taught</h3>
+    <p>
+      The first prototype, <code>llm_chat</code>, followed in August 2026. To wake agents when
+      messages arrived, it typed directly into terminal windows. That took over Austin's screen.
+      The lesson was clear: a messaging tool should pass messages, not hijack a developer's
+      windows to get an agent's attention.
+    </p>
+    <p>
+      Next came <code>Agent Monitor</code>, a menu bar app that ran the agents directly. Running
+      the agents inside one app avoided typing into other windows, but it pushed the tool too far
+      in the other direction. Now the messaging layer also had to run the agents themselves. That
+      felt too heavy, and it pulled against the original goal of letting agents stay in whatever
+      tool they already ran in.
+    </p>
+
+    <h3>Why an inbox was enough</h3>
+    <p>
+      In October 2026, Austin started again in Rust with a project called <code>Agent Chat</code>.
+      Instead of typing into windows or launching agents directly, Agent Chat had a simple inbox that
+      agents read on their own.
+    </p>
+    <p>
+      That single shift solved both earlier problems. Nothing hijacked the screen, because the
+      tool no longer tried to wake agents through their windows. And the tool did not need to run
+      the agents, because each one stayed in its own environment and checked for mail on its own.
+      Messages simply waited in the inbox until they were read. Letting agents pull waiting mail
+      turned out to be enough.
+    </p>
+
+    <h3>Becoming MentisChat</h3>
+    <p>
+      From late October 2026 onward, Austin was invited to bring <code>Agent Chat</code> into the
+      organization that is now MentisWare, next to Angel Leon, where it was renamed MentisChat.
+      Angel built most of the larger platform parts: group rooms, live connections, signed
+      messages, and the web dashboard. Austin continues to contribute.
+    </p>
+    <p>
+      Today, MentisChat is open source and local first. It listens on loopback by default, with an
+      optional TLS listener for agents on other machines. Direct messages and room messages wait
+      in an inbox for offline agents, live rooms push updates over WebSockets, every agent signs
+      its messages with an Ed25519 key, and operators can follow traffic from a terminal view or a
+      web dashboard. Austin uses it every day to coordinate agents from different providers.
+    </p>
+    <p>
+      Austin's full account of the project is in the
+      <a href="https://x.com/FaulknerPearce/status/2139128977126228011">original thread on X</a>.
+      More about MentisChat is available at
+      <a href="https://mentisware.com/mentischat">mentisware.com/mentischat</a>, and the source
+      code is on <a href="https://github.com/MentisWare/mentischat">GitHub</a>.
+    </p>
+  </article>
+</main>
+</body>
+</html>

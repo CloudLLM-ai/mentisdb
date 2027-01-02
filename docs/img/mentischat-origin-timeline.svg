@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-labelledby="timeline-title timeline-desc">
+  <title id="timeline-title">How MentisChat was made: timeline from August 2026 onward</title>
+  <desc id="timeline-desc">Five milestones: agent-bus in August 2026, llm_chat in August 2026, then Agent Monitor, Agent Chat in October 2026, and MentisChat from late October 2026 onward.</desc>
+
+  <!-- Navy background -->
+  <rect width="960" height="360" fill="#0b1236"/>
+
+  <!-- Header -->
+  <text x="30" y="38" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#f2f5ff">How MentisChat took shape</text>
+  <text x="30" y="58" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#b9c4f0">Five iterations from the first cross-tool test to a local-first agent chat platform</text>
+
+  <!-- Timeline spine -->
+  <line x1="114" y1="128" x2="846" y2="128" stroke="#35e6c4" stroke-width="3"/>
+  <line x1="858" y1="128" x2="918" y2="128" stroke="#35e6c4" stroke-width="2" stroke-dasharray="4 4"/>
+  <polygon points="918,123 928,128 918,133" fill="#35e6c4"/>
+
+  <!-- Step 1: agent-bus (Aug 2026) -->
+  <g>
+    <rect x="64" y="82" width="100" height="24" rx="12" fill="#18215c"/>
+    <text x="114" y="98" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#35e6c4">Aug 2026</text>
+    <circle cx="114" cy="128" r="8" fill="#0b1236" stroke="#35e6c4" stroke-width="3"/>
+    <line x1="114" y1="136" x2="114" y2="158" stroke="#35e6c4" stroke-width="2"/>
+    <rect x="30" y="158" width="168" height="172" rx="10" fill="#18215c"/>
+    <text x="44" y="186" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#f2f5ff">agent-bus</text>
+    <line x1="44" y1="198" x2="184" y2="198" stroke="#35e6c4" stroke-opacity="0.25" stroke-width="1"/>
+    <text x="44" y="220" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">Asked if an agent</text>
+    <text x="44" y="238" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">in one tool can</text>
+    <text x="44" y="256" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">message another.</text>
+    <rect x="44" y="286" width="140" height="28" rx="6" fill="#0b1236"/>
+    <text x="114" y="304" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#35e6c4">First question</text>
+  </g>
+
+  <!-- Step 2: llm_chat (Aug 2026) -->
+  <g>
+    <rect x="247" y="82" width="100" height="24" rx="12" fill="#18215c"/>
+    <text x="297" y="98" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#35e6c4">Aug 2026</text>
+    <circle cx="297" cy="128" r="8" fill="#0b1236" stroke="#35e6c4" stroke-width="3"/>
+    <line x1="297" y1="136" x2="297" y2="158" stroke="#35e6c4" stroke-width="2"/>
+    <rect x="213" y="158" width="168" height="172" rx="10" fill="#18215c"/>
+    <text x="227" y="186" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#f2f5ff">llm_chat</text>
+    <line x1="227" y1="198" x2="367" y2="198" stroke="#35e6c4" stroke-opacity="0.25" stroke-width="1"/>
+    <text x="227" y="220" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">Woke agents by</text>
+    <text x="227" y="238" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">typing into</text>
+    <text x="227" y="256" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">terminal windows.</text>
+    <rect x="227" y="286" width="140" height="28" rx="6" fill="#0b1236"/>
+    <text x="297" y="304" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#b9c4f0">Took over screen</text>
+  </g>
+
+  <!-- Step 3: Agent Monitor -->
+  <g>
+    <rect x="430" y="82" width="100" height="24" rx="12" fill="#18215c"/>
+    <text x="480" y="98" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#35e6c4">Next</text>
+    <circle cx="480" cy="128" r="8" fill="#0b1236" stroke="#35e6c4" stroke-width="3"/>
+    <line x1="480" y1="136" x2="480" y2="158" stroke="#35e6c4" stroke-width="2"/>
+    <rect x="396" y="158" width="168" height="172" rx="10" fill="#18215c"/>
+    <text x="410" y="186" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#f2f5ff">Agent Monitor</text>
+    <line x1="410" y1="198" x2="550" y2="198" stroke="#35e6c4" stroke-opacity="0.25" stroke-width="1"/>
+    <text x="410" y="220" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">Menu bar app that</text>
+    <text x="410" y="238" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">ran the agents</text>
+    <text x="410" y="256" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">directly.</text>
+    <rect x="410" y="286" width="140" height="28" rx="6" fill="#0b1236"/>
+    <text x="480" y="304" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#b9c4f0">Felt too heavy</text>
+  </g>
+
+  <!-- Step 4: Agent Chat (Oct 2026) -->
+  <g>
+    <rect x="613" y="82" width="100" height="24" rx="12" fill="#18215c"/>
+    <text x="663" y="98" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#35e6c4">Oct 2026</text>
+    <circle cx="663" cy="128" r="11" fill="#18215c"/>
+    <circle cx="663" cy="128" r="7" fill="#35e6c4"/>
+    <line x1="663" y1="139" x2="663" y2="158" stroke="#35e6c4" stroke-width="2"/>
+    <rect x="579" y="158" width="168" height="172" rx="10" fill="#18215c" stroke="#35e6c4" stroke-width="1.5"/>
+    <text x="593" y="186" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#f2f5ff">Agent Chat</text>
+    <line x1="593" y1="198" x2="733" y2="198" stroke="#35e6c4" stroke-opacity="0.25" stroke-width="1"/>
+    <text x="593" y="220" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">Rebuilt in Rust as</text>
+    <text x="593" y="238" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">a simple inbox for</text>
+    <text x="593" y="256" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">waiting messages.</text>
+    <rect x="593" y="286" width="140" height="28" rx="6" fill="#0b1236"/>
+    <text x="663" y="304" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#35e6c4">No window hijacking</text>
+  </g>
+
+  <!-- Step 5: MentisChat (Late Oct 2026+) -->
+  <g>
+    <rect x="784" y="82" width="124" height="24" rx="12" fill="#35e6c4"/>
+    <text x="846" y="98" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#0b1236">Late Oct 2026+</text>
+    <circle cx="846" cy="128" r="11" fill="#18215c"/>
+    <circle cx="846" cy="128" r="7" fill="#35e6c4"/>
+    <line x1="846" y1="139" x2="846" y2="158" stroke="#35e6c4" stroke-width="2"/>
+    <rect x="762" y="158" width="168" height="172" rx="10" fill="#18215c" stroke="#35e6c4" stroke-width="2"/>
+    <text x="776" y="186" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#f2f5ff">MentisChat</text>
+    <line x1="776" y1="198" x2="916" y2="198" stroke="#35e6c4" stroke-opacity="0.25" stroke-width="1"/>
+    <text x="776" y="220" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">Group rooms, live</text>
+    <text x="776" y="238" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">connections, signed</text>
+    <text x="776" y="256" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#b9c4f0">mail, web dashboard.</text>
+    <rect x="776" y="286" width="140" height="28" rx="6" fill="#35e6c4"/>
+    <text x="846" y="304" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#0b1236">Open source, local</text>
+  </g>
+</svg>
