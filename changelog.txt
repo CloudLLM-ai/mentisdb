@@ -13,6 +13,10 @@
   - fix(backup): a restore with overwrite on no longer copies a chain that cannot be read over a
     healthy one, and keeps the files of a chain it does replace in `restore-replaced/`
     (`tests/restore_damaged_chain_tests.rs`).
+  - fix(backup): one damaged chain no longer stops a restore, and is not copied into the data
+    directory. `mentisdb restore` says what became of every chain and fails if one was not
+    restored, instead of reporting success. New: `restore_backup_with_report`
+    (`tests/restore_damaged_chain_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to

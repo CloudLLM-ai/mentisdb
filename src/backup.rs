@@ -724,6 +724,78 @@ fn write_archive(
     Ok(manifest)
 }
 
+/// What a restore did with one chain of the archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RestoreOutcome {
+    /// The chain was copied in, or extended with the archive's later thoughts.
+    Restored,
+    /// The directory already had the chain, as new as the archive's copy or newer.
+    AlreadyThere,
+    /// A different chain has the name, so this one was added under another one.
+    AddedAs(String),
+    /// The chain could not be restored, for example because the archive's copy
+    /// cannot be read.
+    NotRestored(String),
+}
+
+impl std::fmt::Display for RestoreOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Restored => f.write_str("restored"),
+            Self::AlreadyThere => f.write_str("already there"),
+            Self::AddedAs(chain_key) => write!(f, "added as {chain_key}"),
+            Self::NotRestored(reason) => write!(f, "not restored: {reason}"),
+        }
+    }
+}
+
+/// One chain of a [`RestoreReport`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainRestore {
+    /// The chain's name in the archive.
+    pub chain_key: String,
+    /// What the restore did with it.
+    pub outcome: RestoreOutcome,
+}
+
+/// What a restore did with every chain of the archive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RestoreReport {
+    /// One entry per chain.
+    pub chains: Vec<ChainRestore>,
+}
+
+impl RestoreReport {
+    /// Fails if a chain was not restored.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidData`, naming every chain that was not restored and why.
+    pub fn into_result(self) -> io::Result<()> {
+        let failed: Vec<String> = self
+            .chains
+            .iter()
+            .filter_map(|chain| match &chain.outcome {
+                RestoreOutcome::NotRestored(reason) => {
+                    Some(format!("'{}' ({reason})", chain.chain_key))
+                }
+                _ => None,
+            })
+            .collect();
+        if failed.is_empty() {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "restore incomplete, every other chain is in place. Not restored: {}",
+                failed.join(", ")
+            ),
+        ))
+    }
+}
+
 /// Restore a backup archive into a target `MENTISDB_DIR`.
 ///
 /// This function extracts all files from an `.mentis` archive into the target
@@ -736,13 +808,17 @@ fn write_archive(
 /// missing or corrupted, restore aborts with an error and the target directory
 /// is not modified.
 ///
+/// A chain that matches its digest but cannot be opened does not stop the
+/// others: they are all restored, and the error then names each one that was
+/// not. [`restore_backup_with_report`] also says what became of the others.
+///
 /// # File collisions
 ///
 /// By default (`options.overwrite == false`), if a file already exists in the
 /// target directory it is skipped. Set `options.overwrite = true` to overwrite
 /// all files with their backed-up versions. In a directory that holds chains,
-/// a chain that cannot be read from the archive replaces nothing, and the
-/// files of a chain that is replaced are kept in `restore-replaced/`.
+/// the files of a chain that is replaced are kept in `restore-replaced/`. A
+/// chain that cannot be read from the archive is never written.
 ///
 /// # Example
 ///
@@ -766,6 +842,22 @@ pub fn restore_backup(
     target_dir: PathBuf,
     options: RestoreOptions,
 ) -> io::Result<()> {
+    restore_backup_with_report(archive_path, target_dir, options)?.into_result()
+}
+
+/// [`restore_backup`], returning what became of each chain.
+///
+/// A chain that could not be restored is an entry of the report, not an error:
+/// call [`RestoreReport::into_result`] to treat it as one.
+///
+/// # Errors
+///
+/// When the archive is rejected or the target cannot be written as a whole.
+pub fn restore_backup_with_report(
+    archive_path: PathBuf,
+    target_dir: PathBuf,
+    options: RestoreOptions,
+) -> io::Result<RestoreReport> {
     let file = File::open(&archive_path)?;
     let mut archive = ZipArchive::new(BufReader::new(file))?;
 
@@ -838,12 +930,10 @@ pub fn restore_backup(
         crate::private_fs::create_dir_all(&target_dir)?;
 
         if target_is_effectively_empty(&target_dir)? {
-            restore_full_instance(&staging, &target_dir, &manifest, options.overwrite)?;
+            restore_full_instance(&staging, &target_dir, &manifest, options.overwrite)
         } else {
-            restore_into_existing_instance(&staging, &target_dir, &manifest, options.overwrite)?;
+            restore_into_existing_instance(&staging, &target_dir, &manifest, options.overwrite)
         }
-
-        Ok(())
     })();
     let _ = fs::remove_dir_all(&staging);
     restore_result
@@ -1014,8 +1104,29 @@ fn restore_full_instance(
     target_dir: &Path,
     manifest: &BackupManifest,
     overwrite: bool,
-) -> io::Result<()> {
+) -> io::Result<RestoreReport> {
+    // A chain that cannot be read is left out, with everything that belongs to it.
+    let mut chains = Vec::new();
+    let mut left_out = Vec::new();
     for entry in &manifest.files {
+        let Some((chain_key, stem)) = chain_of(&entry.relative_path) else {
+            continue;
+        };
+        if let Err(error) = open_staged_chain(&staging_dir.join(&entry.relative_path)) {
+            left_out.push(format!("{stem}."));
+            chains.push(ChainRestore {
+                chain_key,
+                outcome: RestoreOutcome::NotRestored(unreadable(&error)),
+            });
+        }
+    }
+
+    for entry in &manifest.files {
+        let belongs_to_left_out = top_level_name(&entry.relative_path)
+            .is_some_and(|name| left_out.iter().any(|stem| name.starts_with(stem)));
+        if belongs_to_left_out {
+            continue;
+        }
         let should_overwrite = overwrite || entry.relative_path == "mentisdb-registry.json";
         copy_staged_file(
             staging_dir,
@@ -1024,7 +1135,42 @@ fn restore_full_instance(
             should_overwrite,
         )?;
     }
-    normalize_restored_chain_registrations(target_dir, load_staged_registry(staging_dir)?.as_ref())
+    forget_chains(target_dir, &chains)?;
+    chains.extend(normalize_restored_chain_registrations(
+        target_dir,
+        load_staged_registry(staging_dir)?.as_ref(),
+    )?);
+    Ok(RestoreReport { chains })
+}
+
+/// The name and file stem of the chain whose data file `relative_path` is.
+fn chain_of(relative_path: &str) -> Option<(String, &str)> {
+    if !is_chain_data_file(relative_path) {
+        return None;
+    }
+    let file_name = top_level_name(relative_path)?;
+    let chain_key = chain_key_from_storage_filename(file_name)?;
+    Some((chain_key, file_name.strip_suffix(".tcbin")?))
+}
+
+/// Drop the registry entries of chains that were left out of a restore.
+fn forget_chains(target_dir: &Path, chains: &[ChainRestore]) -> io::Result<()> {
+    if chains.is_empty() {
+        return Ok(());
+    }
+    let mut registry = load_registered_chains(target_dir)?;
+    let before = registry.chains.len();
+    for chain in chains {
+        registry.chains.remove(&chain.chain_key);
+    }
+    if registry.chains.len() == before {
+        return Ok(());
+    }
+    save_registered_chains(target_dir, &registry)
+}
+
+fn unreadable(error: &io::Error) -> String {
+    format!("the archive's copy cannot be read: {error}")
 }
 
 fn restore_into_existing_instance(
@@ -1032,36 +1178,33 @@ fn restore_into_existing_instance(
     target_dir: &Path,
     manifest: &BackupManifest,
     overwrite: bool,
-) -> io::Result<()> {
+) -> io::Result<RestoreReport> {
     let backup_registry = load_staged_registry(staging_dir)?;
     copy_non_chain_files_into_existing_instance(staging_dir, target_dir, manifest)?;
 
+    let mut report = RestoreReport::default();
     for entry in manifest
         .files
         .iter()
         .filter(|entry| is_chain_data_file(&entry.relative_path))
     {
-        let Some(file_name) = Path::new(&entry.relative_path)
-            .file_name()
-            .and_then(|value| value.to_str())
-        else {
-            continue;
-        };
-        let Some(chain_key) = chain_key_from_storage_filename(file_name) else {
+        let Some((chain_key, _)) = chain_of(&entry.relative_path) else {
             copy_staged_file(staging_dir, target_dir, &entry.relative_path, overwrite)?;
             continue;
         };
-        import_chain_from_staging(
+        let outcome = import_chain_from_staging(
             staging_dir,
             target_dir,
             &chain_key,
             &entry.relative_path,
             backup_registry.as_ref(),
             overwrite,
-        )?;
+        )
+        .unwrap_or_else(|error| RestoreOutcome::NotRestored(error.to_string()));
+        report.chains.push(ChainRestore { chain_key, outcome });
     }
 
-    Ok(())
+    Ok(report)
 }
 
 fn target_is_effectively_empty(target_dir: &Path) -> io::Result<bool> {
@@ -1176,41 +1319,46 @@ fn import_chain_from_staging(
     relative_path: &str,
     backup_registry: Option<&MentisDbRegistry>,
     overwrite: bool,
-) -> io::Result<()> {
+) -> io::Result<RestoreOutcome> {
     let staged_chain_path = staging_dir.join(relative_path);
     let dest_path = target_dir.join(chain_storage_filename(
         chain_key,
         StorageAdapterKind::Binary,
     ));
-    let backup_chain = open_staged_chain(&staged_chain_path).ok();
+    // A chain that cannot be read is neither copied in nor put over another.
+    let backup_chain = match open_staged_chain(&staged_chain_path) {
+        Ok(chain) => chain,
+        Err(error) => return Ok(RestoreOutcome::NotRestored(unreadable(&error))),
+    };
 
     if !dest_path.exists() {
         copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, false)?;
         normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry)?;
-        return Ok(());
+        return Ok(RestoreOutcome::Restored);
     }
 
-    // A chain that cannot be read never replaces one that is there.
-    let Some(backup_chain) = backup_chain else {
-        return Ok(());
+    let add_renamed = || -> io::Result<RestoreOutcome> {
+        let renamed_key = next_import_chain_key(target_dir, chain_key)?;
+        copy_chain_bundle(staging_dir, target_dir, relative_path, &renamed_key, false)?;
+        normalize_imported_chain(target_dir, &renamed_key, chain_key, backup_registry)?;
+        Ok(RestoreOutcome::AddedAs(renamed_key))
     };
 
     let local_chain = MentisDb::open_with_key(target_dir, chain_key).ok();
     let Some(local_chain) = local_chain else {
-        if overwrite {
-            keep_replaced_chain(target_dir, chain_key)?;
-            copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, true)?;
-            normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry)?;
-        } else {
-            let renamed_key = next_import_chain_key(target_dir, chain_key)?;
-            copy_chain_bundle(staging_dir, target_dir, relative_path, &renamed_key, false)?;
-            normalize_imported_chain(target_dir, &renamed_key, chain_key, backup_registry)?;
+        if !overwrite {
+            return add_renamed();
         }
-        return Ok(());
+        keep_replaced_chain(target_dir, chain_key)?;
+        copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, true)?;
+        normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry)?;
+        return Ok(RestoreOutcome::Restored);
     };
 
     match classify_chain_relationship(local_chain.thoughts(), backup_chain.thoughts()) {
-        ChainRelationship::Identical | ChainRelationship::LocalExtendsBackup => Ok(()),
+        ChainRelationship::Identical | ChainRelationship::LocalExtendsBackup => {
+            Ok(RestoreOutcome::AlreadyThere)
+        }
         // The suffix is spliced in as raw records, bypassing the write policy
         // `append_thought` enforces. On a governed chain a backup may extend it
         // only if every record of the suffix is one the policy of its moment
@@ -1231,27 +1379,25 @@ fn import_chain_from_staging(
                     .verify_governed_suffix(suffix_start, registry)
                     .is_ok()
             });
-            if acceptable {
-                return append_verified_suffix(
-                    target_dir,
-                    chain_key,
-                    &backup_chain.thoughts()[suffix_start..],
-                );
+            if !acceptable {
+                return add_renamed();
             }
-            let renamed_key = next_import_chain_key(target_dir, chain_key)?;
-            copy_chain_bundle(staging_dir, target_dir, relative_path, &renamed_key, false)?;
-            normalize_imported_chain(target_dir, &renamed_key, chain_key, backup_registry)
+            append_verified_suffix(
+                target_dir,
+                chain_key,
+                &backup_chain.thoughts()[suffix_start..],
+            )?;
+            Ok(RestoreOutcome::Restored)
         }
-        ChainRelationship::BackupExtendsLocal { suffix_start } => append_verified_suffix(
-            target_dir,
-            chain_key,
-            &backup_chain.thoughts()[suffix_start..],
-        ),
-        ChainRelationship::Divergent => {
-            let renamed_key = next_import_chain_key(target_dir, chain_key)?;
-            copy_chain_bundle(staging_dir, target_dir, relative_path, &renamed_key, false)?;
-            normalize_imported_chain(target_dir, &renamed_key, chain_key, backup_registry)
+        ChainRelationship::BackupExtendsLocal { suffix_start } => {
+            append_verified_suffix(
+                target_dir,
+                chain_key,
+                &backup_chain.thoughts()[suffix_start..],
+            )?;
+            Ok(RestoreOutcome::Restored)
         }
+        ChainRelationship::Divergent => add_renamed(),
     }
 }
 
@@ -1275,8 +1421,29 @@ fn keep_replaced_chain(target_dir: &Path, chain_key: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Read a chain of the archive from a copy: opening an older chain upgrades it
+/// where it lies, and the restore must copy what the archive holds, so that the
+/// original is preserved beside the restored chain.
 fn open_staged_chain(path: &Path) -> io::Result<MentisDb> {
-    MentisDb::open_with_storage(Box::new(BinaryStorageAdapter::new(path.to_path_buf())))
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "chain path has no file name",
+        ));
+    };
+    let stem = name.strip_suffix(".tcbin").unwrap_or(name);
+    let copy_dir = dir.join(format!(".read-{}", uuid::Uuid::new_v4()));
+    crate::private_fs::create_dir_all(&copy_dir)?;
+    let sidecars = ["agents", "entity-types"].map(|kind| format!("{stem}.{kind}.json"));
+    for file in std::iter::once(name).chain(sidecars.iter().map(String::as_str)) {
+        if dir.join(file).is_file() {
+            fs::copy(dir.join(file), copy_dir.join(file))?;
+        }
+    }
+    let chain =
+        MentisDb::open_with_storage(Box::new(BinaryStorageAdapter::new(copy_dir.join(name))));
+    let _ = fs::remove_dir_all(&copy_dir);
+    chain
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1449,7 +1616,7 @@ fn reject_symlinks_in_destination(target_dir: &Path, dest: &Path) -> io::Result<
 fn normalize_restored_chain_registrations(
     target_dir: &Path,
     backup_registry: Option<&MentisDbRegistry>,
-) -> io::Result<()> {
+) -> io::Result<Vec<ChainRestore>> {
     let mut chain_files = Vec::new();
     for entry in fs::read_dir(target_dir)? {
         let entry = entry?;
@@ -1469,12 +1636,18 @@ fn normalize_restored_chain_registrations(
     }
     chain_files.sort();
     chain_files.dedup();
-    for chain_key in chain_files {
-        if normalize_imported_chain(target_dir, &chain_key, &chain_key, backup_registry).is_err() {
-            continue;
-        }
-    }
-    Ok(())
+    Ok(chain_files
+        .into_iter()
+        .map(|chain_key| {
+            let outcome =
+                match normalize_imported_chain(target_dir, &chain_key, &chain_key, backup_registry)
+                {
+                    Ok(()) => RestoreOutcome::Restored,
+                    Err(error) => RestoreOutcome::NotRestored(error.to_string()),
+                };
+            ChainRestore { chain_key, outcome }
+        })
+        .collect())
 }
 
 fn normalize_imported_chain(

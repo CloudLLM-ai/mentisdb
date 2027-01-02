@@ -2223,6 +2223,9 @@ the archive replaces nothing, and the files of a chain that is replaced are kept
 in `restore-replaced/` inside the data directory until you delete them. The local
 registry is still merged and preserved.
 
+A damaged chain is never written and does not stop a restore. The command says
+what became of every chain, and exits with an error if one was not restored.
+
 ### Archive format
 
 A backup is a `.mentis` ZIP archive containing:
