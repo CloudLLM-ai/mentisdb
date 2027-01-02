@@ -6,11 +6,11 @@
     <a href="../index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
-<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.3 Claude Desktop</h2><p>Claude Desktop works best with MentisDB in stdio mode. Stdio avoids a separate Node bridge and lets the MentisDB process proxy to a running daemon or launch one as needed.</p><h3>Configuration</h3><pre data-cookbook-test="off"><code>{
+<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisware.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.3 Claude Desktop</h2><p>Claude Desktop works best with MentisDB in stdio mode. Stdio avoids a separate Node bridge and lets the MentisDB process proxy to a running daemon or launch one as needed.</p><h3>Configuration</h3><pre data-cookbook-test="off"><code>{
   "mcpServers": {
     "mentisdb": {
       "command": "mentisdb",

@@ -154,4 +154,4 @@ Angel Leon wrote this release. FaulknerPearce reworked the terminal view's agent
 
 - GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.6.0
 - crates.io: https://crates.io/crates/mentischat/0.6.0
-- Documentation: https://docs.mentisdb.com/mentischat
+- Documentation: https://docs.mentisware.com/mentischat

@@ -6,11 +6,11 @@
     <a href="../index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
-<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 5 — Custom Agent Recipes · <a href="cookbook.html">Back to TOC</a></nav><h2>5.4 TypeScript: MCP Client Integration</h2><p>TypeScript agents can call MentisDB through MCP tools or REST. MCP is best when your agent runtime already has a tool loop; REST is best for service code.</p><pre data-cookbook-test="off"><code>const result = await mcp.callTool("mentisdb_ranked_search", {
+<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisware.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 5 — Custom Agent Recipes · <a href="cookbook.html">Back to TOC</a></nav><h2>5.4 TypeScript: MCP Client Integration</h2><p>TypeScript agents can call MentisDB through MCP tools or REST. MCP is best when your agent runtime already has a tool loop; REST is best for service code.</p><pre data-cookbook-test="off"><code>const result = await mcp.callTool("mentisdb_ranked_search", {
   chain_key: "typescript-agent",
   text: "what did we decide about auth tokens?",
   limit: 5,

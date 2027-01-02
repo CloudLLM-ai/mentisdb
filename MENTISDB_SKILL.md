@@ -214,4 +214,4 @@ Coordinators and multi-step agents coordinate through the chain, not markdown fi
 
 ## 📖 COOKBOOK
 
-Full patterns and copy-paste recipes: docs.mentisdb.com/cookbook (itself a worked example of every pattern in this skill).
+Full patterns and copy-paste recipes: docs.mentisware.com/cookbook (itself a worked example of every pattern in this skill).

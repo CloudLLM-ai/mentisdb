@@ -6,10 +6,10 @@
     <a href="../index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
-<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.4 Codex (OpenAI CLI)</h2><p>Codex can connect to a local or remote MentisDB MCP endpoint. Use the wizard when possible; otherwise register the HTTP MCP server explicitly.</p><h3>Setup</h3><pre data-cookbook-test="off"><code>mentisdb
+<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisware.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.4 Codex (OpenAI CLI)</h2><p>Codex can connect to a local or remote MentisDB MCP endpoint. Use the wizard when possible; otherwise register the HTTP MCP server explicitly.</p><h3>Setup</h3><pre data-cookbook-test="off"><code>mentisdb
 codex mcp add mentisdb --url http://127.0.0.1:9471</code></pre><h3>Remote setup</h3><pre data-cookbook-test="off"><code>codex mcp add mentisdb --url https://your.mentisdb.host:9473</code></pre><p>For remote use, configure bearer-token access and TLS on the server before connecting the CLI.</p><h3>Operating model</h3><p>Prime Codex once with the MentisDB instruction sentence. It should bootstrap, load the skill, inspect recent context, and use ranked search before appending new memories.</p><nav class="crumbs"><a href="cookbook-4-3-claude-desktop.html">&larr; 4.3 Claude Desktop</a> · <a href="cookbook-4-5-hermes.html">4.5 Hermes &rarr;</a></nav></article><footer>The MentisDB Agent Memory Cookbook · <a href="cookbook.html">Table of Contents</a></footer></main>
 </body></html>

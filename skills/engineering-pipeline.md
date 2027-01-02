@@ -81,7 +81,7 @@ shutdown/flush paths, test quality). Fix Critical/High before docs.
 Update only what changed, granular commits:
 1. `README.md` (install incl. binaries table + Docker section, env vars, API).
 2. `MENTISDB_SKILL.md` only for agent-critical changes (keep < 200 lines).
-3. docs.mentisdb.com (`../docs.mentisdb.com`, Leptos): user/developer/agent docs,
+3. docs.mentisware.com (`../docs.mentisware.com`, Leptos): user/developer/agent docs,
    crate pin; `cargo check --features ssr` and hydrate wasm32 must pass.
 4. `changelog.txt` (`X.Y.Z.N MON/DD/YYYY`), release notes
    `docs/mentisdb-X.Y.Z.N-release-notes.md`, blog `docs/mentisdb-X.Y.Z.N.html`,

@@ -80,4 +80,4 @@ Angel Leon (maintainer) asked for and steered every change in this release: back
 
 - GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.12.14
 - crates.io: https://crates.io/crates/mentischat/0.12.14
-- Documentation: https://docs.mentisdb.com/mentischat
+- Documentation: https://docs.mentisware.com/mentischat

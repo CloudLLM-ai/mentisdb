@@ -6,11 +6,11 @@
     <a href="../index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
-<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 5 — Custom Agent Recipes · <a href="cookbook.html">Back to TOC</a></nav><h2>5.3 Python: Custom Agent with pymentisdb</h2><p>A direct Python client is the right fit when you are not using LangChain or when you want exact control over thought types and metadata.</p><pre data-cookbook-test="off"><code>from pymentisdb import MentisDbClient
+<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisware.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 5 — Custom Agent Recipes · <a href="cookbook.html">Back to TOC</a></nav><h2>5.3 Python: Custom Agent with pymentisdb</h2><p>A direct Python client is the right fit when you are not using LangChain or when you want exact control over thought types and metadata.</p><pre data-cookbook-test="off"><code>from pymentisdb import MentisDbClient
 
 client = MentisDbClient("http://127.0.0.1:9472", chain_key="research-agent")
 

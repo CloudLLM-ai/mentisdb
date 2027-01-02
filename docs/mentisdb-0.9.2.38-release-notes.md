@@ -120,7 +120,7 @@ are filled in.
 - `invalid_input_error()` / `not_found_error()` helpers in the server replace four `Box::new(io::Error::new(...))` callsites (net -8 lines, identical behavior).
 - Strengthened server-side signature-verification coverage for skill uploads: explicit checks for missing signature fields, unknown signing-key ids, and tampered signatures.
 - README and Rust docs coverage gaps filled for `source_episode`, `entity_type`, `BranchesFrom`, `mentisdb_federated_search`, `mentisdb_extract_memories`, `mentisdb_list_entity_types`, `mentisdb_upsert_entity_type` (MCP catalog count 37 → 42).
-- `docs.mentisdb.com`: added Advanced Retrieval, Entity Types & Provenance, Webhook Callbacks, LLM-Extracted Memories, and pymentisdb Python Client sections to `user_docs.rs`; added LLM-based reranking and Operations & Admin sections to `developer_docs.rs`.
+- `docs.mentisware.com`: added Advanced Retrieval, Entity Types & Provenance, Webhook Callbacks, LLM-Extracted Memories, and pymentisdb Python Client sections to `user_docs.rs`; added LLM-based reranking and Operations & Admin sections to `developer_docs.rs`.
 - Daemon endpoint catalog and REST rustdocs now include the live router surface (`/v1/federated-search`, `/v1/import-markdown`, entity types, chain merge, webhooks, extract-memories, admin flush).
 - `mentisdb --help` documents `MENTISDB_DASHBOARD_PIN`.
 

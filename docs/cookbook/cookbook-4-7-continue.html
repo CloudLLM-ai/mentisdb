@@ -6,11 +6,11 @@
     <a href="../index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
-<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.7 Continue.dev</h2><p>Continue.dev is a good fit for MentisDB because it is local-first and configuration-driven. Use MentisDB as the shared memory beside the IDE context provider.</p><h3>Generic MCP pattern</h3><pre data-cookbook-test="off"><code>name: mentisdb
+<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisware.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.7 Continue.dev</h2><p>Continue.dev is a good fit for MentisDB because it is local-first and configuration-driven. Use MentisDB as the shared memory beside the IDE context provider.</p><h3>Generic MCP pattern</h3><pre data-cookbook-test="off"><code>name: mentisdb
 transport:
   type: http
   url: http://127.0.0.1:9471</code></pre><h3>Use cases</h3><ul><li>Remember repository-specific review standards.</li><li>Recall prior failed fixes before editing.</li><li>Share lessons between VS Code and CLI agents.</li><li>Store reusable project constraints outside the prompt.</li></ul><p>If a Continue.dev version does not expose MCP directly, connect through a small local adapter or use the REST API for append/search calls.</p><nav class="crumbs"><a href="cookbook-4-6-cursor.html">&larr; 4.6 Cursor</a> · <a href="cookbook-4-8-cline-aider.html">4.8 Cline &amp; Aider &rarr;</a></nav></article><footer>The MentisDB Agent Memory Cookbook · <a href="cookbook.html">Table of Contents</a></footer></main>

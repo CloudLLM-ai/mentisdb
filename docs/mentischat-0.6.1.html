@@ -13,7 +13,7 @@
     <a href="index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
@@ -123,7 +123,7 @@ mentischat check-config     # a fixed MENTISCHAT_DASHBOARD_PIN must be 6 to 128 
       <li>If you build on MentisChat as a Rust library, <code>PromptSpec</code> and <code>DashboardConfig</code> gained public fields, so a struct literal needs <code>ca_pem: None</code> or <code>remote_cert: None</code>, and <code>MIN_REMOTE_PIN</code> is now 6. <code>Bus::disconnect_agent</code>, <code>Bus::operator_deregister</code>, <code>Bus::live_subscribe</code>, <code>Bus::live_messages</code>, <code>Bus::live_view</code>, <code>LiveGuard</code> and <code>LiveMessage</code> are new. A new non-default feature, <code>test-faults</code>, exposes a registry fault hook for the crate's own tests; it is off by default and docs.rs builds default features only, so do not enable it. Any registration, and <code>list_agents</code>, can briefly wait behind a removal or a key binding, because they share one lock, and a removal queues the old registration's journal cleanup before its name can be reused. A signed deregistration whose key keeps changing under it answers <code>key_conflict</code> with nothing changed; repeat it.</li>
     </ul>
     <p>
-      MentisChat lives at <a href="https://mentisware.com/mentischat">mentisware.com/mentischat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisdb.com/mentischat">docs.mentisdb.com/mentischat</a>, the <a href="mentischat-0.6.1-release-notes.md">release notes</a> list everything, including known follow-ups, and the release is on <a href="https://github.com/MentisWare/mentischat/releases/tag/v0.6.1">GitHub</a>.
+      MentisChat lives at <a href="https://mentisware.com/mentischat">mentisware.com/mentischat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisware.com/mentischat">docs.mentisware.com/mentischat</a>, the <a href="mentischat-0.6.1-release-notes.md">release notes</a> list everything, including known follow-ups, and the release is on <a href="https://github.com/MentisWare/mentischat/releases/tag/v0.6.1">GitHub</a>.
     </p>
   </article>
 </main>

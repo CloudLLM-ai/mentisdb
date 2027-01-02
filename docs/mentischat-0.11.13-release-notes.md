@@ -109,4 +109,4 @@ Angel Leon (maintainer) asked for and steered every change in this release. Aust
 
 - GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.11.13
 - crates.io: https://crates.io/crates/mentischat/0.11.13
-- Documentation: https://docs.mentisdb.com/mentischat
+- Documentation: https://docs.mentisware.com/mentischat

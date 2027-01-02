@@ -171,6 +171,6 @@ client = MentisDbClient(base_url="http://my.mentisdb.com:9472")
 
 ## Full Documentation
 
-- [MentisDB documentation](https://docs.mentisdb.com)
-- [REST API reference](https://docs.mentisdb.com/developer)
+- [MentisDB documentation](https://docs.mentisware.com)
+- [REST API reference](https://docs.mentisware.com/developer)
 - [Python client guide](https://mentisware.github.io/mentisdb/pymentisdb-python-client.html)

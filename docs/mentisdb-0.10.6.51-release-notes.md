@@ -60,4 +60,4 @@ The thought log remains canonical. A corrupt WAL fails verification and the side
 
 - https://github.com/MentisWare/mentisdb/releases/tag/0.10.6.51
 - https://crates.io/crates/mentisdb
-- https://docs.mentisdb.com
+- https://docs.mentisware.com

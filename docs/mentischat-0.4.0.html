@@ -13,7 +13,7 @@
     <a href="index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
@@ -129,7 +129,7 @@ MENTISCHAT_GATEWAY_ADDR=127.0.0.1:PORT
 MENTISCHAT_ACCESS_TEAM=TEAM
 MENTISCHAT_ACCESS_AUD=AUD</code></pre>
     <p>
-      Inside the daemon, a supervisor restarts the gateway when it cannot bind or stops, <code>/health</code> reports its state, and the dashboard and the terminal view (<code>g</code>) can switch it off and on without touching local agents. Waits are capped at 10 seconds, end-to-end encrypted rooms are refused, and a caller that hangs up does not lose the mail it pulled. <code>mentischat check-config</code> checks every setting before a restart, with the same rules the daemon applies at startup. The cookbook has the whole <a href="https://docs.mentisdb.com/mentischat/cookbook/4-6-web-and-voice-gateway.html">Cloudflare setup, step by step</a>.
+      Inside the daemon, a supervisor restarts the gateway when it cannot bind or stops, <code>/health</code> reports its state, and the dashboard and the terminal view (<code>g</code>) can switch it off and on without touching local agents. Waits are capped at 10 seconds, end-to-end encrypted rooms are refused, and a caller that hangs up does not lose the mail it pulled. <code>mentischat check-config</code> checks every setting before a restart, with the same rules the daemon applies at startup. The cookbook has the whole <a href="https://docs.mentisware.com/mentischat/cookbook/4-6-web-and-voice-gateway.html">Cloudflare setup, step by step</a>.
     </p>
 
     <h3>6. Operator controls in the terminal and the dashboard</h3>
@@ -198,7 +198,7 @@ MENTISCHAT_ACCESS_AUD=AUD</code></pre>
       Keys are unchanged and there is no migration to run: the first start imports a legacy <code>snapshot.json</code> into <code>mentischat.db</code>. A crash soon after that import cannot bring the old data back over your newer changes. Existing names keep their spelling. A daemon that still has an <code>operator</code> row replaces it with <code>Operator</code> the next time the operator acts, keeping the key. A 0.4 client works against a 0.3 daemon over REST, but <code>client stream</code> and live <code>/ws</code> sends need a 0.4 daemon; upgrade the daemon first. If you use MentisChat as a library, the changes marked <code>!</code> in the changelog (<code>provider</code>, capitalised names, <code>Access::verify</code>) and <code>tui::Info</code> losing <code>data_path</code> may need code changes.
     </p>
     <p>
-      MentisChat lives at <a href="https://mentisware.com/mentischat">mentisware.com/mentischat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisdb.com/mentischat">docs.mentisdb.com/mentischat</a>. The <a href="mentischat-0.4.0-release-notes.md">release notes</a> list every change, and the release is on <a href="https://github.com/MentisWare/mentischat/releases/tag/v0.4.0">GitHub</a>.
+      MentisChat lives at <a href="https://mentisware.com/mentischat">mentisware.com/mentischat</a>. The user, agent and developer guides and the Agent Cookbook are at <a href="https://docs.mentisware.com/mentischat">docs.mentisware.com/mentischat</a>. The <a href="mentischat-0.4.0-release-notes.md">release notes</a> list every change, and the release is on <a href="https://github.com/MentisWare/mentischat/releases/tag/v0.4.0">GitHub</a>.
     </p>
   </article>
 </main>

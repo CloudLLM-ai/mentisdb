@@ -6,11 +6,11 @@
     <a href="../index.html">Blog</a>
     <a href="https://mentisware.com/mentischat">MentisChat</a>
     <a href="https://mentisware.com/mentisdb">MentisDB</a>
-    <a href="https://docs.mentisdb.com">Docs</a>
+    <a href="https://docs.mentisware.com">Docs</a>
     <a href="https://github.com/MentisWare">GitHub</a>
   </div></div>
 <main>
-<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisdb.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.5 Hermes (Nous Research)</h2><p>Hermes has a native memory-provider architecture, so MentisDB can be used either through MCP or as a dedicated provider in deployments that support it.</p><h3>MCP configuration</h3><pre data-cookbook-test="off"><code>mcp_servers:
+<header><nav><a href="https://mentisware.com">mentisware.com</a> · <a href="https://docs.mentisware.com">docs</a> · <a href="https://github.com/MentisWare/mentisdb">github</a></nav><h1><a href="cookbook.html">The MentisDB Agent Memory Cookbook</a></h1><p>Patterns and recipes for building AI agents that remember</p></header><article><nav class="crumbs">Part 4 — Agentic Harnesses · <a href="cookbook.html">Back to TOC</a></nav><h2>4.5 Hermes (Nous Research)</h2><p>Hermes has a native memory-provider architecture, so MentisDB can be used either through MCP or as a dedicated provider in deployments that support it.</p><h3>MCP configuration</h3><pre data-cookbook-test="off"><code>mcp_servers:
   mentisdb:
     transport: http
     url: http://127.0.0.1:9471</code></pre><h3>Recommended practice</h3><ul><li>Use one project chain per Hermes workspace.</li><li>Load the MentisDB skill before delegation.</li><li>Write <code>TaskComplete</code> memories as soon as delegated work finishes.</li><li>Use checkpoints for handoff between Hermes and other coding harnesses.</li></ul><p>Hermes-style delegation works especially well with MentisDB branches: a coordinator can branch memory for risky experiments, then merge only durable outcomes.</p><nav class="crumbs"><a href="cookbook-4-4-codex.html">&larr; 4.4 Codex</a> · <a href="cookbook-4-6-cursor.html">4.6 Cursor &rarr;</a></nav></article><footer>The MentisDB Agent Memory Cookbook · <a href="cookbook.html">Table of Contents</a></footer></main>

@@ -118,4 +118,4 @@ Austin Faulkner-Pearce built the World's island, buildings, robots and halls, re
 
 - GitHub release: https://github.com/MentisWare/mentischat/releases/tag/v0.7.9
 - crates.io: https://crates.io/crates/mentischat/0.7.9
-- Documentation: https://docs.mentisdb.com/mentischat
+- Documentation: https://docs.mentisware.com/mentischat
