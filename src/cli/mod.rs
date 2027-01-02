@@ -544,7 +544,7 @@ fn run_restore(
             );
             let answer =
                 boxed_yn_prompt(out, &question, false, input).map_err(|e| e.to_string())?;
-            if answer.is_empty() || answer.to_ascii_lowercase().starts_with('n') {
+            if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
                 let _ = writeln!(out, "Restore cancelled — no files were modified.");
                 return Ok(());
             }

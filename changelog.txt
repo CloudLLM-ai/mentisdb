@@ -8,6 +8,8 @@
   - fix: `mentisdb_merge_chains` refuses a target chain that does not exist. A mistyped name
     created the chain, moved the source into it and deleted the source
     (`tests/merge_chains_tests.rs`).
+  - fix(cli): `mentisdb restore` overwrites only after `y` or `yes`. Any answer that did not start
+    with `n`, such as `cancel`, ran the restore with overwrite on (`tests/cli_dispatch_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to

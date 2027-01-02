@@ -530,25 +530,27 @@ fn backup_and_restore_dispatch_cover_missing_paths_roundtrip_and_conflict_prompt
     assert_eq!(restored.thoughts()[0].content, "backup roundtrip fact");
     drop(restored);
 
-    // Restoring again into the non-empty directory prompts and cancels on 'n'.
+    // Restoring again into the non-empty directory prompts, and goes on only for a yes.
     let address = dst_dir.join("mentisdb.rest-url");
     std::fs::write(&address, "http://127.0.0.1:1").unwrap();
-    let (code, out, err) = run_cli(
-        [
-            "mentisdb",
-            "restore",
-            archive.to_str().unwrap(),
-            "--dir",
-            dst_dir.to_str().unwrap(),
-        ],
-        "n\n",
-    );
-    assert!(is_exit(code, 0), "{err}");
-    assert!(
-        out.contains("Restore cancelled — no files were modified."),
-        "{out}"
-    );
-    assert!(address.exists(), "nothing was modified");
+    for answer in ["n\n", "cancel\n", "q\n", "yeah nah\n", "\n", ""] {
+        let (code, out, err) = run_cli(
+            [
+                "mentisdb",
+                "restore",
+                archive.to_str().unwrap(),
+                "--dir",
+                dst_dir.to_str().unwrap(),
+            ],
+            answer,
+        );
+        assert!(is_exit(code, 0), "{err}");
+        assert!(
+            out.contains("Restore cancelled — no files were modified."),
+            "{answer:?}: {out}"
+        );
+        assert!(address.exists(), "{answer:?} modified files");
+    }
 
     // While another process uses the directory, restore says so before it asks
     // anything.
