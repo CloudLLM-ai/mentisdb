@@ -6340,6 +6340,8 @@ pub struct MentisDb {
     storage: Box<dyn StorageAdapter>,
     auto_flush: bool,
     persistence: Option<ChainPersistenceMetadata>,
+    /// The chain was deleted or merged away while this handle was still held.
+    removed: bool,
     managed_vector_sidecars: HashMap<crate::search::EmbeddingMetadata, ManagedSidecarEntry>,
     pending_agent_registry_sync: bool,
     pending_agent_registry_updates: usize,
@@ -6537,6 +6539,7 @@ impl MentisDb {
             storage,
             auto_flush: true,
             persistence,
+            removed: false,
             managed_vector_sidecars: HashMap::new(),
             pending_agent_registry_sync: false,
             pending_agent_registry_updates: 0,
@@ -7121,6 +7124,12 @@ impl MentisDb {
         mut input: ThoughtInput,
         governance: bool,
     ) -> io::Result<&Thought> {
+        if self.removed {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "chain was deleted or merged away",
+            ));
+        }
         // Cheap early reject, before signature verification, dedup
         // tokenization, hashing and serialization, all of which run under the
         // chain write lock. The storage adapter keeps the exact check as the
@@ -14130,8 +14139,11 @@ impl MentisDb {
     ///
     /// This is used when a chain is being deleted while live handles still
     /// exist in memory. Without detaching persistence metadata first, the
-    /// final live handle could re-register the chain during [`Drop`].
+    /// final live handle could re-register the chain during [`Drop`]. The
+    /// handle takes no more thoughts: an append answers `NotFound`, since what
+    /// it wrote would be lost with the chain.
     pub fn detach_persistence(&mut self) {
+        self.removed = true;
         self.persistence = None;
         self.pending_agent_registry_sync = false;
         self.pending_agent_registry_updates = 0;

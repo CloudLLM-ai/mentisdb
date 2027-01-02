@@ -21,6 +21,10 @@
     restart. The next append starts a new writer when nothing of the failed one reached the file.
     `/health` answers `degraded` with the number of chains that could not be written
     (`tests/core_append_failure_tests.rs`, `tests/health_write_failure_tests.rs`).
+  - fix: a save that reaches a chain while it is merged away or deleted is no longer answered and
+    then lost: both chains of a merge stay locked until the source is gone, and the removed chain
+    takes no more thoughts. A merge that fails part way keeps the source
+    (`tests/merge_chains_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to

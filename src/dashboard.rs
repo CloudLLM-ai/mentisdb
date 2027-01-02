@@ -208,6 +208,159 @@ pub async fn remove_chain(
     deregister_chain(chain_dir, chain_key)
 }
 
+/// What a merge moved.
+pub(crate) struct Merged {
+    pub(crate) thoughts_copied: usize,
+    pub(crate) agents_remapped: usize,
+}
+
+/// Move the thoughts of chain `source_key` into `target_key` and delete the
+/// source, as the MCP, REST and dashboard merges do. Both chains must be open.
+///
+/// Both stay locked until the source is gone: a save to it waits and then finds
+/// it removed, so none is answered and then deleted with it. If a copy fails
+/// the source stays, and the target keeps the copies made until then.
+///
+/// # Errors
+///
+/// `InvalidInput` for one chain given twice or a source that must not be
+/// merged, `NotFound` for a chain that is gone, the access error of a target
+/// that takes signed thoughts only, and any error of writing or deleting.
+pub(crate) async fn merge_chain(
+    chains: &DashMap<String, Arc<RwLock<MentisDb>>>,
+    locks: &OpenLocks,
+    chain_dir: &std::path::Path,
+    source_key: &str,
+    target_key: &str,
+) -> std::io::Result<Merged> {
+    use std::io::{Error, ErrorKind};
+    let same = || {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "source and target chain must differ",
+        )
+    };
+    if source_key == target_key {
+        return Err(same());
+    }
+    // In key order, so that two opposite merges cannot block each other.
+    let source_first = source_key < target_key;
+    let (first, second) = if source_first {
+        (source_key, target_key)
+    } else {
+        (target_key, source_key)
+    };
+    let _first = lock_chain_open(locks, first).await;
+    let _second = lock_chain_open(locks, second).await;
+    let live = |key: &str| {
+        chains
+            .get(key)
+            .map(|chain| Arc::clone(chain.value()))
+            .ok_or_else(|| Error::new(ErrorKind::NotFound, format!("chain '{key}' not found")))
+    };
+    let (source, target) = (live(source_key)?, live(target_key)?);
+    if Arc::ptr_eq(&source, &target) {
+        return Err(same());
+    }
+    let (mut src, mut tgt) = if source_first {
+        let src = source.write().await;
+        (src, target.write().await)
+    } else {
+        let tgt = target.write().await;
+        (source.write().await, tgt)
+    };
+    if src.storage_location() == tgt.storage_location() {
+        return Err(same());
+    }
+    // Merged thoughts are re-appended unsigned, which a signed or allowlist
+    // target refuses thought by thought; refuse up front instead.
+    if tgt.access_policy().mode != crate::access::AccessMode::Open {
+        return Err(crate::access::AccessError::SignatureRequired.into_io());
+    }
+    // Merging re-appends thoughts unsigned and deletes the source: it would
+    // publish private segments and discard signatures, so it is refused.
+    if let Some(reason) = src.merge_blocker() {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!("cannot merge '{source_key}': {reason}"),
+        ));
+    }
+
+    let agents = agent_remap(&src, &tgt);
+    let mut thoughts_copied = 0;
+    // Governance records are bound to their chain's key and head, and
+    // `append_thought` refuses the reserved type.
+    for thought in src
+        .thoughts()
+        .iter()
+        .filter(|thought| thought.thought_type != ThoughtType::AccessPolicy)
+    {
+        let agent = agents.get(&thought.agent_id).unwrap_or(&thought.agent_id);
+        let mut input = ThoughtInput::new(thought.thought_type, thought.content.clone());
+        input.role = thought.role;
+        input.importance = thought.importance;
+        input.confidence = thought.confidence;
+        input.tags = thought.tags.clone();
+        input.concepts = thought.concepts.clone();
+        tgt.append_copied_thought(agent, input)
+            .map_err(|error| kept(source_key, error))?;
+        thoughts_copied += 1;
+    }
+    tgt.flush().map_err(|error| kept(source_key, error))?;
+
+    // Everything is in the target: the source goes.
+    chains.remove(source_key);
+    src.detach_persistence();
+    deregister_chain(chain_dir, source_key)?;
+    Ok(Merged {
+        thoughts_copied,
+        agents_remapped: agents.iter().filter(|(from, to)| from != to).count(),
+    })
+}
+
+/// The error of a merge that stopped before its source was deleted.
+fn kept(source_key: &str, error: std::io::Error) -> std::io::Error {
+    std::io::Error::new(
+        error.kind(),
+        format!("merge failed, '{source_key}' is kept as it was: {error}"),
+    )
+}
+
+/// The target agent that takes over each source agent: the same id if the
+/// target has it, else the one whose id shares the most characters, then the
+/// one with more thoughts. A target without agents takes the ids as they are.
+fn agent_remap(source: &MentisDb, target: &MentisDb) -> HashMap<String, String> {
+    let mut counts: HashMap<&str, u64> = HashMap::new();
+    for thought in target.thoughts() {
+        *counts.entry(&thought.agent_id).or_insert(0) += 1;
+    }
+    let candidates: Vec<&String> = target.agent_registry().agents.keys().collect();
+    let mut remap = HashMap::new();
+    for thought in source.thoughts() {
+        let from = &thought.agent_id;
+        if remap.contains_key(from) {
+            continue;
+        }
+        let to = if candidates.contains(&from) {
+            from.clone()
+        } else {
+            let chars: std::collections::HashSet<char> = from.chars().collect();
+            let count = |id: &str| counts.get(id).copied().unwrap_or(0);
+            candidates
+                .iter()
+                .max_by(|a, b| {
+                    jaccard_char_similarity(&chars, a)
+                        .partial_cmp(&jaccard_char_similarity(&chars, b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| count(a).cmp(&count(b)))
+                })
+                .map_or_else(|| from.clone(), |best| (*best).clone())
+        };
+        remap.insert(from.clone(), to);
+    }
+    remap
+}
+
 // ── Exposure warnings ─────────────────────────────────────────────────────────
 
 /// Set by `start_servers` when an MCP or REST listener (plain or HTTPS) is
@@ -3821,166 +3974,28 @@ async fn api_merge_chains(
     let source_key = &body.source_chain_key;
     let target_key = &body.target_chain_key;
 
-    if source_key == target_key {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "source and target chain must differ" })),
-        ));
-    }
-
-    // The target chain must already exist — we never create it here.
-    let target_arc = get_or_open_chain(&state, target_key).await.map_err(|_| {
+    // The target chain must already exist: it is never created here.
+    get_or_open_chain(&state, target_key).await.map_err(|_| {
         (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": format!("target chain '{target_key}' does not exist") })),
         )
     })?;
+    get_or_open_chain(&state, source_key).await?;
 
-    // Merged thoughts are re-appended unsigned, which a signed or allowlist
-    // target refuses thought by thought; refuse up front instead.
-    if target_arc.read().await.access_policy().mode != crate::access::AccessMode::Open {
-        return Err(write_error(
-            crate::access::AccessError::SignatureRequired.into_io(),
-        ));
-    }
-
-    // Open the source chain (read-only traversal to collect agents).
-    let source_arc = get_or_open_chain(&state, source_key).await?;
-    // Merging re-appends thoughts unsigned and deletes the source: it would
-    // publish private segments and discard signatures, so it is refused.
-    if let Some(reason) = source_arc.read().await.merge_blocker() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": format!("cannot merge '{source_key}': {reason}") })),
-        ));
-    }
-
-    // Collect the distinct source agent IDs from the source chain.
-    let source_agent_ids: Vec<String> = {
-        let src = source_arc.read().await;
-        let mut ids: HashMap<String, ()> = HashMap::new();
-        for t in src.thoughts() {
-            ids.entry(t.agent_id.clone()).or_insert(());
-        }
-        ids.into_keys().collect()
-    };
-
-    // Build agent_id → thought_count map for the target chain.
-    let target_agent_thought_counts: HashMap<String, u64> = {
-        let tgt = target_arc.read().await;
-        let mut counts: HashMap<String, u64> = HashMap::new();
-        for t in tgt.thoughts() {
-            *counts.entry(t.agent_id.clone()).or_insert(0) += 1;
-        }
-        counts
-    };
-
-    // Get the set of agent IDs present on the target chain.
-    let target_agent_ids: Vec<String> = {
-        let tgt = target_arc.read().await;
-        tgt.agent_registry().agents.keys().cloned().collect()
-    };
-
-    // Build the source→target agent remapping.
-    //
-    // Scoring: Jaccard similarity on the character sets of the two agent IDs.
-    // Tie-break: prefer the target agent with more thoughts on the target chain.
-    // Guarantee: there is always a winner (at least one target agent exists
-    // since the target chain must be non-empty to have been registered).
-    let agent_remap: HashMap<String, String> = {
-        let mut remap = HashMap::new();
-
-        for src_id in &source_agent_ids {
-            // Exact match wins immediately.
-            if target_agent_ids.contains(src_id) {
-                remap.insert(src_id.clone(), src_id.clone());
-                continue;
-            }
-
-            // Jaccard similarity on character sets.
-            let src_chars: std::collections::HashSet<char> = src_id.chars().collect();
-
-            let best = target_agent_ids.iter().max_by(|a, b| {
-                let score_a = jaccard_char_similarity(&src_chars, a);
-                let score_b = jaccard_char_similarity(&src_chars, b);
-                let cmp = score_a
-                    .partial_cmp(&score_b)
-                    .unwrap_or(std::cmp::Ordering::Equal);
-                if cmp == std::cmp::Ordering::Equal {
-                    // Tie-break: higher thought count wins.
-                    let count_a = target_agent_thought_counts.get(*a).copied().unwrap_or(0);
-                    let count_b = target_agent_thought_counts.get(*b).copied().unwrap_or(0);
-                    count_a.cmp(&count_b)
-                } else {
-                    cmp
-                }
-            });
-
-            if let Some(tgt_id) = best {
-                remap.insert(src_id.clone(), tgt_id.clone());
-            }
-            // If the target chain has no agents at all, we fall back: the
-            // thought is written under the original source agent_id.  This
-            // keeps the contract that we never return an error for unmapped
-            // agents.
-        }
-
-        remap
-    };
-
-    let agents_remapped = agent_remap.iter().filter(|(src, tgt)| src != tgt).count();
-
-    // Reconstruct a parallel list of (remapped_agent_id, ThoughtInput) pairs
-    // from the original source thoughts, preserving order.
-    let remapped_thoughts: Vec<(String, ThoughtInput)> = {
-        let src = source_arc.read().await;
-        src.thoughts()
-            .iter()
-            // Governance records are bound to the source chain's key and head;
-            // `append_thought` refuses the reserved type, which would abort the
-            // merge half-way.
-            .filter(|t| t.thought_type != ThoughtType::AccessPolicy)
-            .map(|t| {
-                let mapped_id = agent_remap
-                    .get(&t.agent_id)
-                    .cloned()
-                    .unwrap_or_else(|| t.agent_id.clone());
-                let mut input = ThoughtInput::new(t.thought_type, t.content.clone());
-                input.role = t.role;
-                input.importance = t.importance;
-                input.confidence = t.confidence;
-                input.tags = t.tags.clone();
-                input.concepts = t.concepts.clone();
-                (mapped_id, input)
-            })
-            .collect()
-    };
-
-    // Append all thoughts to the target chain.
-    // On the first error we abort without deleting the source chain.
-    let mut thoughts_copied = 0usize;
-    {
-        let mut tgt = target_arc.write().await;
-        for (agent_id, input) in remapped_thoughts {
-            tgt.append_copied_thought(&agent_id, input)
-                .map_err(write_error)?;
-            thoughts_copied += 1;
-        }
-    }
-
-    // All thoughts successfully appended — now delete the source chain.
-    remove_chain(
+    let merged = merge_chain(
         &state.chains,
         &state.open_locks,
         &state.mentisdb_dir,
         source_key,
+        target_key,
     )
     .await
-    .map_err(internal_error)?;
+    .map_err(write_error)?;
 
     Ok(Json(MergeChainsResponse {
-        thoughts_copied,
-        agents_remapped,
+        thoughts_copied: merged.thoughts_copied,
+        agents_remapped: merged.agents_remapped,
         source_deleted: true,
     }))
 }
