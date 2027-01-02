@@ -2218,8 +2218,10 @@ such as skills and webhooks are preserved unless they are absent locally.
 
 `--overwrite` no longer means "replace the whole instance." It only allows
 same-path chain files to be replaced when the chain cannot be safely merged and
-the operator explicitly requested overwrite. The local registry is still merged
-and preserved.
+the operator explicitly requested overwrite. A chain that cannot be read from
+the archive replaces nothing, and the files of a chain that is replaced are kept
+in `restore-replaced/` inside the data directory until you delete them. The local
+registry is still merged and preserved.
 
 ### Archive format
 

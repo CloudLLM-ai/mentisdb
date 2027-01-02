@@ -10,6 +10,9 @@
     (`tests/merge_chains_tests.rs`).
   - fix(cli): `mentisdb restore` overwrites only after `y` or `yes`. Any answer that did not start
     with `n`, such as `cancel`, ran the restore with overwrite on (`tests/cli_dispatch_tests.rs`).
+  - fix(backup): a restore with overwrite on no longer copies a chain that cannot be read over a
+    healthy one, and keeps the files of a chain it does replace in `restore-replaced/`
+    (`tests/restore_damaged_chain_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to

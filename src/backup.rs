@@ -740,7 +740,9 @@ fn write_archive(
 ///
 /// By default (`options.overwrite == false`), if a file already exists in the
 /// target directory it is skipped. Set `options.overwrite = true` to overwrite
-/// all files with their backed-up versions.
+/// all files with their backed-up versions. In a directory that holds chains,
+/// a chain that cannot be read from the archive replaces nothing, and the
+/// files of a chain that is replaced are kept in `restore-replaced/`.
 ///
 /// # Example
 ///
@@ -1188,17 +1190,15 @@ fn import_chain_from_staging(
         return Ok(());
     }
 
+    // A chain that cannot be read never replaces one that is there.
     let Some(backup_chain) = backup_chain else {
-        if overwrite {
-            copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, true)?;
-            let _ = normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry);
-        }
         return Ok(());
     };
 
     let local_chain = MentisDb::open_with_key(target_dir, chain_key).ok();
     let Some(local_chain) = local_chain else {
         if overwrite {
+            keep_replaced_chain(target_dir, chain_key)?;
             copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, true)?;
             normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry)?;
         } else {
@@ -1253,6 +1253,26 @@ fn import_chain_from_staging(
             normalize_imported_chain(target_dir, &renamed_key, chain_key, backup_registry)
         }
     }
+}
+
+/// Copy the files of a chain that overwrite is about to replace into
+/// `restore-replaced/<time>/`, where they stay until removed by hand.
+fn keep_replaced_chain(target_dir: &Path, chain_key: &str) -> io::Result<()> {
+    let file = chain_storage_filename(chain_key, StorageAdapterKind::Binary);
+    let stem = file.strip_suffix(".tcbin").unwrap_or(&file);
+    let folder = target_dir
+        .join("restore-replaced")
+        .join(chrono::Utc::now().format("%Y%m%dT%H%M%S%.6fZ").to_string());
+    reject_symlinks_in_destination(target_dir, &folder)?;
+    crate::private_fs::create_dir_all(&folder)?;
+    let sidecars = ["agents", "entity-types"].map(|kind| format!("{stem}.{kind}.json"));
+    for name in std::iter::once(&file).chain(&sidecars) {
+        let path = target_dir.join(name);
+        if path.is_file() {
+            fs::copy(path, folder.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 fn open_staged_chain(path: &Path) -> io::Result<MentisDb> {
