@@ -7396,11 +7396,6 @@ impl MentisDbService {
         Ok(RebuildVectorsResponse { chain_key, status })
     }
 
-    /// Merge all thoughts from the source chain into the target chain, then
-    /// permanently delete the source chain.
-    ///
-    /// Agent identities are remapped autonomously: each source agent is matched
-    /// to the closest existing target agent by Jaccard character-set similarity
     async fn branch_chain(
         &self,
         request: BranchChainRequest,
@@ -7507,12 +7502,17 @@ impl MentisDbService {
         });
     }
 
-    /// on the agent ID strings.  No new agents are created on the target chain.
-    /// Cross-chain `refs` indices are dropped because they are chain-local and
-    /// would be meaningless after the merge.
+    /// Merge all thoughts from the source chain into the target chain, then
+    /// permanently delete the source chain.
     ///
-    /// On the first `append_thought` failure the method returns an error and
-    /// the source chain is left intact, preventing data loss from a partial merge.
+    /// Agent identities are remapped autonomously: each source agent is matched
+    /// to the closest existing target agent by Jaccard character-set similarity
+    /// on the agent ID strings. No new agents are created on the target chain.
+    /// The moved thoughts keep their ids, and refs and relations among them
+    /// follow them.
+    ///
+    /// Both chains stay locked until the source is gone. If a copy fails the
+    /// source is left intact, and the target keeps what was copied.
     async fn merge_chains(
         &self,
         request: MergeChainsRequest,
@@ -11125,7 +11125,7 @@ fn mcp_tool_metadata() -> Vec<ToolMetadata> {
             "Merge all thoughts from a source chain into a target chain, then permanently delete the source chain. \
              Agent identities are remapped autonomously: each source agent is matched to the closest existing target \
              agent by character-set similarity (Jaccard). No new agents are created on the target chain. \
-             Cross-chain thought refs are dropped (they are chain-local indices). \
+             Refs and relations among the moved thoughts follow them. \
              Returns the number of thoughts copied, agents remapped, and whether the source was deleted.",
         )
         .with_parameter(

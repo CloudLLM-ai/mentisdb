@@ -255,6 +255,43 @@ async fn copy_to_chain_copies_once_and_refuses_bad_requests() {
 }
 
 #[tokio::test]
+async fn a_copy_of_an_agent_keeps_what_its_thoughts_say_about_each_other() {
+    let fx = two_agent_chains();
+    let old = {
+        let mut chain = reopen(fx.path(), "source");
+        let old = chain
+            .append("scribe", ThoughtType::Insight, "old")
+            .unwrap()
+            .id;
+        let mut newer = ThoughtInput::new(ThoughtType::Correction, "newer");
+        newer.relations = vec![ThoughtRelation::new(ThoughtRelationKind::Supersedes, old)];
+        newer.source_episode = Some("episode-1".into());
+        chain.append_thought("scribe", newer).unwrap();
+        old
+    };
+
+    let (status, out) = fx
+        .call_as(
+            "POST",
+            "/dashboard/api/agents/source/scribe/copy-to/copied",
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+
+    let chain = reopen(fx.path(), "copied");
+    let [first, second] = chain.thoughts() else {
+        panic!("two thoughts, not {}", chain.thoughts().len());
+    };
+    // The source stays, so a copy is a thought of its own.
+    assert_ne!(first.id, old);
+    assert_eq!(second.relations.len(), 1);
+    assert_eq!(second.relations[0].target_id, first.id);
+    assert_eq!(second.source_episode.as_deref(), Some("episode-1"));
+}
+
+#[tokio::test]
 async fn merge_moves_thoughts_and_deletes_only_on_success() {
     let fx = two_agent_chains();
     let merge = |src: &str, dst: &str| json!({"source_chain_key": src, "target_chain_key": dst});

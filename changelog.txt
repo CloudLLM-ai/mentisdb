@@ -25,6 +25,11 @@
     then lost: both chains of a merge stay locked until the source is gone, and the removed chain
     takes no more thoughts. A merge that fails part way keeps the source
     (`tests/merge_chains_tests.rs`).
+  - fix: a merge, and a copy of an agent to another chain, keep the references and relations among
+    the moved thoughts, so a superseded thought does not become current again, and keep each
+    thought's entity type, source episode and session. Merged thoughts keep their ids, and a merge
+    run again after a failure adds no thought twice. New: `MentisDb::append_copies`
+    (`tests/merge_chains_tests.rs`, `tests/dashboard_cov_chains_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to

@@ -2297,6 +2297,11 @@ The daemon currently exposes 46 MCP tools:
   Report the background storage-format migration state of every chain that is, was, or failed to be migrated (phase, percent, attempts, error).
 - `mentisdb_merge_chains`
   Merge all thoughts from a source chain into a target chain, then permanently delete the source.
+  The moved thoughts keep their ids and get the time of the merge, and references and relations
+  among them follow them. A relation in another chain that names the source chain, such as a
+  branch's link to its parent, can no longer be followed. A save that is waiting for the source when
+  the merge ends answers "not found". If the merge fails part way, the source is kept as it was and
+  the target keeps what was copied; running it again adds only the rest.
 - `mentisdb_branch_from`
   Create a new chain that diverges from a thought on an existing chain. The branch receives a genesis thought with a BranchesFrom relation pointing back to the fork point. Searches on the branch chain transparently include ancestor chain results.
 - `mentisdb_list_agents`

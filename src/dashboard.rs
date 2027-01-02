@@ -219,7 +219,8 @@ pub(crate) struct Merged {
 ///
 /// Both stay locked until the source is gone: a save to it waits and then finds
 /// it removed, so none is answered and then deleted with it. If a copy fails
-/// the source stays, and the target keeps the copies made until then.
+/// the source stays; the target keeps the copies made until then, and another
+/// merge adds only the rest.
 ///
 /// # Errors
 ///
@@ -287,26 +288,24 @@ pub(crate) async fn merge_chain(
     }
 
     let agents = agent_remap(&src, &tgt);
-    let mut thoughts_copied = 0;
-    // Governance records are bound to their chain's key and head, and
-    // `append_thought` refuses the reserved type.
-    for thought in src
-        .thoughts()
-        .iter()
-        .filter(|thought| thought.thought_type != ThoughtType::AccessPolicy)
-    {
-        let agent = agents.get(&thought.agent_id).unwrap_or(&thought.agent_id);
-        let mut input = ThoughtInput::new(thought.thought_type, thought.content.clone());
-        input.role = thought.role;
-        input.importance = thought.importance;
-        input.confidence = thought.confidence;
-        input.tags = thought.tags.clone();
-        input.concepts = thought.concepts.clone();
-        tgt.append_copied_thought(agent, input)
-            .map_err(|error| kept(source_key, error))?;
-        thoughts_copied += 1;
-    }
-    tgt.flush().map_err(|error| kept(source_key, error))?;
+    let thoughts_copied = tgt
+        .append_copies(
+            src.thoughts()
+                .iter()
+                // Governance records are bound to their chain's key and head,
+                // and `append_thought` refuses the reserved type.
+                .filter(|thought| thought.thought_type != ThoughtType::AccessPolicy),
+            source_key,
+            true,
+            |agent| agents.get(agent).cloned().unwrap_or_else(|| agent.into()),
+        )
+        .and_then(|copied| tgt.flush().map(|()| copied))
+        .map_err(|error| {
+            Error::new(
+                error.kind(),
+                format!("merge failed, '{source_key}' is kept as it was: {error}"),
+            )
+        })?;
 
     // Everything is in the target: the source goes.
     chains.remove(source_key);
@@ -316,14 +315,6 @@ pub(crate) async fn merge_chain(
         thoughts_copied,
         agents_remapped: agents.iter().filter(|(from, to)| from != to).count(),
     })
-}
-
-/// The error of a merge that stopped before its source was deleted.
-fn kept(source_key: &str, error: std::io::Error) -> std::io::Error {
-    std::io::Error::new(
-        error.kind(),
-        format!("merge failed, '{source_key}' is kept as it was: {error}"),
-    )
 }
 
 /// The target agent that takes over each source agent: the same id if the
@@ -3815,58 +3806,23 @@ async fn api_copy_agent_to_chain(
         ));
     }
 
-    // Collect thoughts belonging to this agent (oldest first).
-    let (agent_thoughts, agent_name, agent_owner, agent_description): (
-        Vec<ThoughtInput>,
-        String,
-        Option<String>,
-        Option<String>,
-    ) = {
-        // Retrieve agent metadata for name/owner propagation.
-        let (agent_name, agent_owner, agent_description): (String, Option<String>, Option<String>) =
-            src_chain
-                .get_agent(&agent_id)
-                .map(|a| {
-                    (
-                        a.display_name.clone(),
-                        a.owner.clone(),
-                        a.description.clone(),
-                    )
-                })
-                .unwrap_or_else(|| (String::new(), None, None));
-
-        let inputs = src_chain
-            .thoughts()
-            .iter()
-            .filter(|t| t.agent_id == agent_id && t.thought_type != ThoughtType::AccessPolicy)
-            .enumerate()
-            .map(|(i, t)| {
-                let mut input = ThoughtInput::new(t.thought_type, t.content.clone());
-                input.role = t.role;
-                input.importance = t.importance;
-                input.confidence = t.confidence;
-                input.tags = t.tags.clone();
-                input.concepts = t.concepts.clone();
-                // Propagate agent metadata on the first thought so the target
-                // chain's agent registry entry is populated with the correct
-                // display name and owner.
-                if i == 0 {
-                    if !agent_name.is_empty() {
-                        input.agent_name = Some(agent_name.clone());
-                    }
-                    if let Some(ref owner) = agent_owner {
-                        if !owner.is_empty() {
-                            input.agent_owner = Some(owner.clone());
-                        }
-                    }
-                }
-                // refs and relations are positional/UUID references into the
-                // source chain; they cannot be meaningfully carried over.
-                input
-            })
-            .collect::<Vec<_>>();
-        (inputs, agent_name, agent_owner, agent_description)
-    };
+    // This agent's thoughts, oldest first, and its registry entry.
+    let agent_thoughts: Vec<Thought> = src_chain
+        .thoughts()
+        .iter()
+        .filter(|t| t.agent_id == agent_id && t.thought_type != ThoughtType::AccessPolicy)
+        .cloned()
+        .collect();
+    let (agent_name, agent_owner, agent_description) = src_chain
+        .get_agent(&agent_id)
+        .map(|a| {
+            (
+                a.display_name.clone(),
+                a.owner.clone(),
+                a.description.clone(),
+            )
+        })
+        .unwrap_or_default();
     drop(src_chain);
 
     if agent_thoughts.is_empty() {
@@ -3918,13 +3874,9 @@ async fn api_copy_agent_to_chain(
             .map_err(|e| internal_error(format!("upsert target agent metadata: {e}")))?;
     }
 
-    let mut copied = 0usize;
-    for input in agent_thoughts {
-        dst_chain
-            .append_copied_thought(&agent_id, input)
-            .map_err(write_error)?;
-        copied += 1;
-    }
+    let copied = dst_chain
+        .append_copies(&agent_thoughts, &chain_key, false, |agent| agent.into())
+        .map_err(write_error)?;
 
     Ok(Json(json!({ "copied": copied })))
 }

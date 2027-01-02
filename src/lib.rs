@@ -7004,7 +7004,88 @@ impl MentisDb {
         agent_id: &str,
         input: ThoughtInput,
     ) -> io::Result<&Thought> {
-        self.append_thought_inner(agent_id, input, false)
+        self.append_thought_inner(agent_id, input, false, None)
+    }
+
+    /// Append copies of `thoughts`, which all come from the chain `source`, in
+    /// order, and return how many were added.
+    ///
+    /// Refs and relations among them lead to the copies. A relation to a
+    /// thought of `source` that is not copied is dropped; one into a third
+    /// chain is kept. With `keep_ids` (a merge, after which the source is gone)
+    /// a copy has the id of its original, and one that is already here is not
+    /// added again.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`MentisDb::append_copied_thought`]. The copies made before the
+    /// failed one stay.
+    pub fn append_copies<'a>(
+        &mut self,
+        thoughts: impl IntoIterator<Item = &'a Thought>,
+        source: &str,
+        keep_ids: bool,
+        agent_for: impl Fn(&str) -> String,
+    ) -> io::Result<usize> {
+        let here = self.chain_key().to_string();
+        // Where each original is now: by id and by position.
+        let mut ids: HashMap<Uuid, Uuid> = HashMap::new();
+        let mut positions: HashMap<u64, u64> = HashMap::new();
+        let mut added = 0;
+        for original in thoughts {
+            let agent_id = agent_for(&original.agent_id);
+            let same_id = self.id_to_index.get(&original.id).copied();
+            if keep_ids {
+                // The same id and content: it was copied before, under whichever
+                // agent the merge chose then.
+                let copied = same_id
+                    .map(|at| &self.thoughts[at])
+                    .filter(|thought| thought.content == original.content);
+                if let Some(copy) = copied {
+                    ids.insert(original.id, copy.id);
+                    positions.insert(original.index, copy.index);
+                    continue;
+                }
+            }
+            let id = if keep_ids && same_id.is_none() {
+                original.id
+            } else {
+                Uuid::new_v4()
+            };
+            let mut input = ThoughtInput::new(original.thought_type, original.content.clone());
+            input.session_id = original.session_id;
+            input.role = original.role;
+            input.importance = original.importance;
+            input.confidence = original.confidence;
+            input.tags = original.tags.clone();
+            input.concepts = original.concepts.clone();
+            input.entity_type = original.entity_type.clone();
+            input.source_episode = original.source_episode.clone();
+            input.refs = original
+                .refs
+                .iter()
+                .filter_map(|position| positions.get(position).copied())
+                .collect();
+            input.relations = original
+                .relations
+                .iter()
+                .filter_map(|relation| {
+                    let mut relation = relation.clone();
+                    match relation.chain_key.as_deref() {
+                        Some(chain) if chain == here => {}
+                        Some(chain) if chain != source => return Some(relation),
+                        _ => relation.target_id = *ids.get(&relation.target_id)?,
+                    }
+                    relation.chain_key = None;
+                    Some(relation)
+                })
+                .collect();
+            let copy = self.append_thought_inner(&agent_id, input, false, Some(id))?;
+            ids.insert(original.id, copy.id);
+            positions.insert(original.index, copy.index);
+            added += 1;
+        }
+        Ok(added)
     }
 
     /// Check the access rules for appending `input` as `agent_id` at the current head.
@@ -7123,6 +7204,9 @@ impl MentisDb {
         agent_id: &str,
         mut input: ThoughtInput,
         governance: bool,
+        // The id of a copy of a stored thought, which keeps its relations as
+        // they are given; `None` for a new thought.
+        copy_id: Option<Uuid>,
     ) -> io::Result<&Thought> {
         if self.removed {
             return Err(io::Error::new(
@@ -7158,7 +7242,7 @@ impl MentisDb {
 
         let mut relations = input.relations.clone();
         let now = Utc::now();
-        if !signed {
+        if !signed && copy_id.is_none() {
             for &reference_index in &input.refs {
                 if let Some(target) = self.thoughts.get(reference_index as usize) {
                     relations.push(ThoughtRelation {
@@ -7256,7 +7340,7 @@ impl MentisDb {
         input.importance = input.importance.clamp(0.0, 1.0);
         let thought = Thought {
             schema_version: MENTISDB_CURRENT_VERSION,
-            id: Uuid::new_v4(),
+            id: copy_id.unwrap_or_else(Uuid::new_v4),
             index,
             timestamp,
             session_id: input.session_id,
@@ -9347,7 +9431,7 @@ impl MentisDb {
         // before the record exists, failing the change if that cannot be done.
         self.persist_chain_registration_as(true)?;
         let hash = self
-            .append_thought_inner(agent_id, input, true)?
+            .append_thought_inner(agent_id, input, true, None)?
             .hash
             .clone();
         let index = self.thoughts.last().map_or(0, |t| t.index);
