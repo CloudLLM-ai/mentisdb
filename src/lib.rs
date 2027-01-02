@@ -436,6 +436,11 @@ pub use standing::{
 /// - You need encryption-at-rest that the default adapter does not provide.
 /// - You are building a hosted MentisDB service with multi-tenant storage.
 pub trait StorageAdapter: Send + Sync {
+    /// The error of the last write, if no write has succeeded since.
+    fn write_failure(&self) -> Option<String> {
+        None
+    }
+
     /// Load all persisted thoughts in append order.
     fn load_thoughts(&self) -> io::Result<Vec<Thought>>;
 
@@ -792,6 +797,9 @@ fn thought_too_large_error(bytes: u64) -> io::Error {
 struct BackgroundWriteError {
     kind: io::ErrorKind,
     message: String,
+    /// A new writer may carry on: the file holds nothing of the failed batch
+    /// and every record of it had a caller waiting, who was told it failed.
+    carry_on: bool,
 }
 
 impl BackgroundWriteError {
@@ -799,6 +807,7 @@ impl BackgroundWriteError {
         Self {
             kind: error.kind(),
             message: error.to_string(),
+            carry_on: false,
         }
     }
 
@@ -841,6 +850,12 @@ impl WriterState {
         file_path: &Path,
         error_state: &Arc<Mutex<Option<BackgroundWriteError>>>,
     ) -> io::Result<&BackgroundWriter> {
+        if failed_cleanly(error_state) {
+            if let Some(worker) = self.background_writer.take() {
+                // It has already reported the failure it stops on.
+                let _ = worker.shutdown(error_state);
+            }
+        }
         if self.background_writer.is_none() {
             clear_background_error(error_state);
             self.background_writer = Some(BackgroundWriter::spawn(
@@ -910,11 +925,11 @@ fn flush_background_buffer(
     if write_buffer.is_empty() {
         return Ok(());
     }
-    if file.is_none() {
-        *file = Some(open_append_writer(file_path)?);
-    }
-    let file = file.as_mut().expect("append writer was just opened");
-    let result = commit_group(file, write_buffer, sync);
+    let result = match file {
+        Some(file) => commit_group(file, write_buffer, sync),
+        None => open_append_writer(file_path)
+            .and_then(|opened| commit_group(file.insert(opened), write_buffer, sync)),
+    };
     write_buffer.clear();
     *dirty_count = 0;
     result
@@ -935,6 +950,16 @@ fn commit_group<F: CommitFile>(file: &mut F, buffer: &[u8], sync: bool) -> io::R
         file.sync_data()?;
     }
     Ok(())
+}
+
+/// The length of the file at `path`, 0 if there is none yet, or `None` if it
+/// cannot be told.
+fn file_length(path: &Path) -> Option<u64> {
+    match fs::metadata(path) {
+        Ok(metadata) => Some(metadata.len()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(0),
+        Err(_) => None,
+    }
 }
 
 fn set_background_error(error_state: &Arc<Mutex<Option<BackgroundWriteError>>>, error: &io::Error) {
@@ -958,6 +983,23 @@ fn current_background_error(
         .lock()
         .ok()
         .and_then(|slot| slot.as_ref().map(BackgroundWriteError::to_io_error))
+}
+
+/// Record a failed commit that left memory and disk agreeing.
+fn set_recoverable_background_error(
+    error_state: &Arc<Mutex<Option<BackgroundWriteError>>>,
+    error: &io::Error,
+) {
+    if let Ok(mut slot) = error_state.lock() {
+        slot.get_or_insert_with(|| BackgroundWriteError::from_io_error(error))
+            .carry_on = true;
+    }
+}
+
+fn failed_cleanly(error_state: &Arc<Mutex<Option<BackgroundWriteError>>>) -> bool {
+    error_state
+        .lock()
+        .is_ok_and(|slot| slot.as_ref().is_some_and(|error| error.carry_on))
 }
 
 fn clone_io_error(error: &io::Error) -> io::Error {
@@ -1054,6 +1096,8 @@ impl BackgroundWriter {
                                         }
                                     }
                                 }
+                                let all_waiting = dirty_count == durable_acks.len();
+                                let length = file_length(&file_path);
                                 let result = flush_background_buffer(
                                     &mut file,
                                     &file_path,
@@ -1062,7 +1106,16 @@ impl BackgroundWriter {
                                     sync_commits,
                                 );
                                 if let Err(error) = &result {
-                                    set_background_error(&error_state, error);
+                                    // A failed sync leaves its records in the
+                                    // file, which memory does not have.
+                                    if all_waiting
+                                        && length.is_some()
+                                        && file_length(&file_path) == length
+                                    {
+                                        set_recoverable_background_error(&error_state, error);
+                                    } else {
+                                        set_background_error(&error_state, error);
+                                    }
                                 }
                                 for ack in durable_acks.drain(..) {
                                     let _ = ack.send(clone_io_result(&result));
@@ -1302,6 +1355,10 @@ impl BinaryStorageAdapter {
             .state
             .lock()
             .expect("BinaryStorageAdapter state mutex poisoned");
+        // After a clean failure nothing is waiting to be written.
+        if failed_cleanly(&self.background_error) {
+            return Ok(());
+        }
         if let Some(worker) = state.background_writer.as_ref() {
             return worker.flush(&self.background_error);
         }
@@ -1403,6 +1460,10 @@ impl StorageAdapter for BinaryStorageAdapter {
 
     fn storage_path(&self) -> Option<&Path> {
         Some(self.file_path.as_path())
+    }
+
+    fn write_failure(&self) -> Option<String> {
+        current_background_error(&self.background_error).map(|error| error.to_string())
     }
 }
 
@@ -7957,6 +8018,12 @@ impl MentisDb {
             self.fall_back_to_full_repair(metadata);
         }
         result
+    }
+
+    /// The error of the last write to this chain's storage, if no write has
+    /// succeeded since.
+    pub fn write_failure(&self) -> Option<String> {
+        self.storage.write_failure()
     }
 
     /// Verify the entire hash chain and sequence invariants.

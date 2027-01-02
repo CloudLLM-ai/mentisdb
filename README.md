@@ -1002,6 +1002,11 @@ mentisdb
 
 ## Server Surfaces
 
+`GET /health` answers 200 with `"status": "ok"`. It answers `"status": "degraded"`
+while the last write to a chain failed, for example on a full disk, and gives
+their number as `chains_with_write_failure`, without naming them. Free the space
+and save again; if the chain still refuses, restart the daemon.
+
 MCP endpoints:
 
 - `GET /health`

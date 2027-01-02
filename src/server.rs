@@ -2141,7 +2141,7 @@ pub(crate) async fn start_dashboard_server(
 fn rest_router_with_service(service: Arc<MentisDbService>) -> Router {
     let large = axum::extract::DefaultBodyLimit::max(service.max_body_bytes());
     Router::new()
-        .route("/health", get(health_handler))
+        .route("/health", health_route(service.clone()))
         .route("/mentisdb_skill_md", get(rest_skill_markdown_handler))
         .route("/v1/skills", get(rest_list_skills_handler))
         .route("/v1/skills/manifest", get(rest_skill_manifest_handler))
@@ -2325,7 +2325,7 @@ async fn retry_after_for_migrations(
 pub fn mcp_router(config: MentisDbServiceConfig) -> Router {
     let service = Arc::new(MentisDbService::new(config));
     Router::new()
-        .route("/health", get(health_handler))
+        .route("/health", health_route(service.clone()))
         .route("/tools/list", post(mcp_list_tools_handler))
         .route("/tools/execute", post(mcp_execute_handler))
         .with_state(service.clone())
@@ -3911,7 +3911,7 @@ fn standard_mcp_only_router(
     let hosts = mcp_allowed_hosts(addr, tls);
     let admission = service.clone();
     Router::new()
-        .route("/health", get(health_handler))
+        .route("/health", health_route(service.clone()))
         .merge(streamable_http_router_with_sse(
             &HttpServerConfig {
                 addr,
@@ -4467,6 +4467,19 @@ impl MentisDbService {
             Err(error) => log::error!("derived-state flush task failed after a durable append: {error}"),
         }
         Ok(thought)
+    }
+
+    /// Open chains whose last write failed. One that is being written right
+    /// now is not counted.
+    fn chains_with_write_failure(&self) -> usize {
+        self.chains
+            .iter()
+            .filter(|chain| {
+                chain
+                    .try_read()
+                    .is_ok_and(|chain| chain.write_failure().is_some())
+            })
+            .count()
     }
 
     /// Return an already-existing chain, opening it from disk if needed.
@@ -9511,11 +9524,22 @@ async fn start_tls_router(
     Ok(ServerHandle::new(local_addr, shutdown_tx))
 }
 
-async fn health_handler() -> Json<Value> {
-    Json(json!({
-        "status": "ok",
-        "service": "mentisdb"
-    }))
+/// `/health`: answers without a token, so it counts the chains that could not
+/// be written and names none.
+fn health_route<S: Clone + Send + Sync + 'static>(
+    service: Arc<MentisDbService>,
+) -> axum::routing::MethodRouter<S> {
+    get(move || {
+        let failed = service.chains_with_write_failure();
+        async move {
+            let mut health = json!({"status": "ok", "service": "mentisdb"});
+            if failed > 0 {
+                health["status"] = json!("degraded");
+                health["chains_with_write_failure"] = json!(failed);
+            }
+            Json(health)
+        }
+    })
 }
 
 async fn mcp_list_tools_handler(

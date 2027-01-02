@@ -17,6 +17,10 @@
     directory. `mentisdb restore` says what became of every chain and fails if one was not
     restored, instead of reporting success. New: `restore_backup_with_report`
     (`tests/restore_damaged_chain_tests.rs`).
+  - fix: a failed write, such as on a full disk, no longer stops a chain taking appends until a
+    restart. The next append starts a new writer when nothing of the failed one reached the file.
+    `/health` answers `degraded` with the number of chains that could not be written
+    (`tests/core_append_failure_tests.rs`, `tests/health_write_failure_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to
