@@ -14821,8 +14821,8 @@ fn load_agent_registry(
     })
 }
 
-/// Process-wide guard making the chain-registry read-modify-write in
-/// [`MentisDb::persist_chain_registration`] atomic across threads.
+/// Process-wide guard making every read-modify-write of the chain registry
+/// atomic across threads.
 static CHAIN_REGISTRY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Serialize `value` as JSON to `path` through a unique sibling temp file and
@@ -15052,9 +15052,18 @@ fn registered_chain_file(
 /// a running daemon must be purged separately by the caller.
 pub fn deregister_chain<P: AsRef<Path>>(chain_dir: P, chain_key: &str) -> io::Result<()> {
     let chain_dir = chain_dir.as_ref();
-    let mut registry = load_mentisdb_registry(chain_dir)?;
-    if let Some(entry) = registry.chains.remove(chain_key) {
-        save_mentisdb_registry(chain_dir, &registry)?;
+    let removed = {
+        let _guard = CHAIN_REGISTRY_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut registry = load_mentisdb_registry(chain_dir)?;
+        let removed = registry.chains.remove(chain_key);
+        if removed.is_some() {
+            save_mentisdb_registry(chain_dir, &registry)?;
+        }
+        removed
+    };
+    if let Some(entry) = removed {
         let storage_path = registered_chain_file(chain_dir, chain_key, &entry);
         if storage_path.exists() {
             fs::remove_file(storage_path)?;

@@ -7,8 +7,8 @@ use mentisdb::operator::{apply, OperatorIdentity, OperatorOp};
 use mentisdb::search::LocalTextEmbeddingProvider;
 use mentisdb::signing::{thought_payload_v2, to_hex, StoredSignature};
 use mentisdb::{
-    chain_storage_filename, deregister_chain, MentisDb, StorageAdapterKind, ThoughtInput,
-    ThoughtType,
+    chain_storage_filename, deregister_chain, load_registered_chains, MentisDb, StorageAdapterKind,
+    ThoughtInput, ThoughtType,
 };
 use std::path::Path;
 
@@ -219,4 +219,38 @@ fn a_delete_removes_the_file_of_a_key_with_special_characters() {
     deregister_chain(dir.path(), "a_b").unwrap();
 
     assert!(!file.exists());
+}
+
+/// Deleting a chain and saving to another both rewrite the registry; neither may undo the other.
+#[test]
+fn deleting_chains_while_others_are_saved_loses_no_registry_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = |key: &str| {
+        let mut chain = open(dir.path(), key);
+        chain.append("alice", ThoughtType::Insight, "one").unwrap();
+    };
+    let old: Vec<String> = (0..60).map(|n| format!("old-{n}")).collect();
+    old.iter().for_each(|key| save(key));
+    let new: Vec<String> = (0..60).map(|n| format!("new-{n}")).collect();
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for key in &old {
+                deregister_chain(dir.path(), key).unwrap();
+            }
+        });
+        for keys in new.chunks(20) {
+            scope.spawn(move || keys.iter().for_each(|key| save(key)));
+        }
+    });
+
+    let mut listed: Vec<String> = load_registered_chains(dir.path())
+        .unwrap()
+        .chains
+        .into_keys()
+        .collect();
+    let mut expected = new.clone();
+    listed.sort();
+    expected.sort();
+    assert_eq!(listed, expected);
 }
