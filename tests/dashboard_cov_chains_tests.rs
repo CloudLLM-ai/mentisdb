@@ -421,3 +421,37 @@ async fn an_empty_thought_is_refused_when_new_and_carried_when_stored() {
     assert_eq!(status, StatusCode::OK, "{out}");
     assert_eq!(out["thoughts_copied"], 2);
 }
+
+/// Earlier versions listed `team notes` and `team_notes` under one entry, which
+/// named the file of the one written last.
+#[tokio::test]
+async fn a_chain_is_read_from_its_own_file_when_its_entry_names_another() {
+    let fx = open_with(|dir| {
+        seed_chain(
+            dir,
+            "team_notes",
+            &[("astro", ThoughtType::Insight, "mine")],
+        );
+        seed_chain(
+            dir,
+            "team notes",
+            &[("astro", ThoughtType::Insight, "theirs")],
+        );
+        let path = dir.join("mentisdb-registry.json");
+        let mut registry: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let mut entry = registry["chains"]
+            .as_object_mut()
+            .unwrap()
+            .remove("team notes")
+            .unwrap();
+        entry["chain_key"] = "team_notes".into();
+        registry["chains"]["team_notes"] = entry;
+        std::fs::write(path, registry.to_string()).unwrap();
+    });
+
+    let (status, page) = fx.get("/dashboard/api/chains/team_notes/thoughts").await;
+
+    assert_eq!(status, StatusCode::OK);
+    let text = page.to_string();
+    assert!(text.contains("mine") && !text.contains("theirs"), "{text}");
+}

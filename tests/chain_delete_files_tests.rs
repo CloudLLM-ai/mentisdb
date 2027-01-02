@@ -203,7 +203,8 @@ fn a_delete_removes_only_the_chains_own_file() {
     }
 }
 
-/// A chain is registered under the name its file has: `a/b` as `a_b`.
+/// An earlier version registered a chain under the name its file has: `a/b` as
+/// `a_b`. It is deleted under either name.
 #[test]
 fn a_delete_removes_the_file_of_a_key_with_special_characters() {
     let dir = tempfile::tempdir().unwrap();
@@ -214,8 +215,21 @@ fn a_delete_removes_the_file_of_a_key_with_special_characters() {
     let file = dir.path().join(chain_storage_filename("a/b", KIND));
     assert!(file.exists());
 
-    let chains = mentisdb::load_registered_chains(dir.path()).unwrap().chains;
-    assert_eq!(chains.keys().collect::<Vec<_>>(), ["a_b"]);
+    let chains = load_registered_chains(dir.path()).unwrap().chains;
+    assert_eq!(chains.keys().collect::<Vec<_>>(), ["a/b"]);
+    let bytes = std::fs::read(&file).unwrap();
+    deregister_chain(dir.path(), "a/b").unwrap();
+    assert!(!file.exists());
+
+    // As an earlier version left it: no name file, listed as `a_b`.
+    std::fs::write(&file, bytes).unwrap();
+    let mut registry = chains.into_values().next().unwrap();
+    registry.chain_key = "a_b".into();
+    std::fs::write(
+        dir.path().join("mentisdb-registry.json"),
+        serde_json::json!({"version": 1, "chains": {"a_b": registry}}).to_string(),
+    )
+    .unwrap();
     deregister_chain(dir.path(), "a_b").unwrap();
 
     assert!(!file.exists());

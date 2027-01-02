@@ -1121,6 +1121,20 @@ anything else is rejected with **400**. The source, target and branch keys of
 `POST /v1/chains/merge` and `POST /v1/chains/branch` (and the matching MCP tools) are
 trimmed of surrounding whitespace and then validated by the same rule.
 
+A key may hold any other character. Its files keep the letters, digits, `-` and
+`_` of it and turn the rest into `_`; for a key this changes, MentisDB writes the
+key beside the chain (`{stem}.name.json`) and keeps that chain's side files under
+the chain's own stem. Signatures and access records name the chain as its files
+do: `team notes` signs as `team_notes`.
+
+Versions up to 0.15.0 listed such a chain under the changed name, and filed its
+agents with those of the chain of that very name. It stays listed that way until
+you open it once by its own key; until then the listed name is refused for reads
+and writes, unless a chain of that name exists too. Its agents file is then
+copied from the shared one, so it may list the other chain's agents as well, and
+where a chain accepts the signature of any registered key, those can sign in
+both.
+
 REST and MCP errors map to HTTP statuses as follows:
 
 | Status | Meaning |

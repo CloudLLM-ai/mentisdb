@@ -1795,16 +1795,20 @@ async fn open_chain_unchecked(
     // resolves (symlinks included) to a file inside the mentisdb directory and
     // the recorded adapter kind is the binary one that `BinaryStorageAdapter`
     // reads. Anything else falls back to the derived, in-directory path.
+    // The chain's own file comes first: a registry entry an earlier version
+    // listed for two keys names the file of only one of them.
     let registered_storage = registry.chains.get(chain_key).map(|entry| {
-        let trusted = if entry.storage_adapter == StorageAdapterKind::Binary {
+        let derived = entry
+            .storage_adapter
+            .for_chain_key(&state.mentisdb_dir, chain_key);
+        let has_own = std::path::Path::new(&derived.storage_location()).is_file();
+        let trusted = if entry.storage_adapter == StorageAdapterKind::Binary && !has_own {
             trusted_registry_location(&state.mentisdb_dir, &entry.storage_location)
         } else {
             None
         };
         match trusted {
-            None => entry
-                .storage_adapter
-                .for_chain_key(&state.mentisdb_dir, chain_key),
+            None => derived,
             Some(located) => Box::new(BinaryStorageAdapter::new(located)),
         }
     });

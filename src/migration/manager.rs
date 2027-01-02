@@ -119,7 +119,7 @@ pub fn discover_chain_keys(chain_dir: &Path) -> BTreeSet<String> {
         for entry in entries.filter_map(Result::ok) {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let Some(key) = crate::chain_key_from_storage_filename(name) else {
+            let Some(key) = crate::chain_names::stored_key(&entry.path()) else {
                 continue;
             };
             // Only keys that map back to this very file are addressable;

@@ -53,9 +53,9 @@
 //! ```
 
 use crate::{
-    chain_key_from_storage_filename, chain_storage_filename, complete_binary_records_len,
-    load_registered_chains, save_registered_chains, BinaryStorageAdapter, MentisDb,
-    MentisDbRegistration, MentisDbRegistry, StorageAdapter, StorageAdapterKind, Thought,
+    chain_names, chain_storage_filename, complete_binary_records_len, load_registered_chains,
+    save_registered_chains, BinaryStorageAdapter, MentisDb, MentisDbRegistration, MentisDbRegistry,
+    StorageAdapter, StorageAdapterKind, Thought,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -388,6 +388,7 @@ fn backup_sources(
         } else if rel_str.ends_with(".tcbin")
             || rel_str.ends_with(".agents.json")
             || rel_str.ends_with(".entity-types.json")
+            || rel_str.ends_with(".name.json")
             || rel_str.contains(".vectors.")
             || rel_str.ends_with(".auto_edges.bin")
         {
@@ -927,10 +928,11 @@ pub fn restore_backup_with_report(
     let restore_result = (|| {
         ensure_free_space(&staging, manifest.total_uncompressed_bytes)?;
         extract_archive_to_staging(&mut archive, &manifest, &staging)?;
+        let split = split_shared_side_files(&staging, &manifest)?;
         crate::private_fs::create_dir_all(&target_dir)?;
 
         if target_is_effectively_empty(&target_dir)? {
-            restore_full_instance(&staging, &target_dir, &manifest, options.overwrite)
+            restore_full_instance(&staging, &target_dir, &manifest, &split, options.overwrite)
         } else {
             restore_into_existing_instance(&staging, &target_dir, &manifest, options.overwrite)
         }
@@ -1099,21 +1101,39 @@ fn extract_archive_to_staging<R: Read + io::Seek>(
     Ok(())
 }
 
+/// Give every chain of an earlier version its own copy of the side files it
+/// shares with another, before anything of that one is left out or kept.
+/// Returns the names of the files written to the staging folder.
+fn split_shared_side_files(
+    staging_dir: &Path,
+    manifest: &BackupManifest,
+) -> io::Result<Vec<String>> {
+    let mut written = Vec::new();
+    for entry in &manifest.files {
+        if is_chain_data_file(&entry.relative_path) {
+            let chain_file = staging_dir.join(&entry.relative_path);
+            written.extend(chain_names::split_side_files(&chain_file)?);
+        }
+    }
+    Ok(written)
+}
+
 fn restore_full_instance(
     staging_dir: &Path,
     target_dir: &Path,
     manifest: &BackupManifest,
+    split: &[String],
     overwrite: bool,
 ) -> io::Result<RestoreReport> {
     // A chain that cannot be read is left out, with everything that belongs to it.
     let mut chains = Vec::new();
     let mut left_out = Vec::new();
     for entry in &manifest.files {
-        let Some((chain_key, stem)) = chain_of(&entry.relative_path) else {
+        let Some((chain_key, file_name)) = chain_of(staging_dir, &entry.relative_path) else {
             continue;
         };
         if let Err(error) = open_staged_chain(&staging_dir.join(&entry.relative_path)) {
-            left_out.push(format!("{stem}."));
+            left_out.push(format!("{}.", stem_of_file(file_name)));
             chains.push(ChainRestore {
                 chain_key,
                 outcome: RestoreOutcome::NotRestored(unreadable(&error)),
@@ -1121,19 +1141,15 @@ fn restore_full_instance(
         }
     }
 
-    for entry in &manifest.files {
-        let belongs_to_left_out = top_level_name(&entry.relative_path)
+    let files = manifest.files.iter().map(|entry| &entry.relative_path);
+    for relative_path in files.chain(split) {
+        let belongs_to_left_out = top_level_name(relative_path)
             .is_some_and(|name| left_out.iter().any(|stem| name.starts_with(stem)));
         if belongs_to_left_out {
             continue;
         }
-        let should_overwrite = overwrite || entry.relative_path == "mentisdb-registry.json";
-        copy_staged_file(
-            staging_dir,
-            target_dir,
-            &entry.relative_path,
-            should_overwrite,
-        )?;
+        let should_overwrite = overwrite || relative_path == "mentisdb-registry.json";
+        copy_staged_file(staging_dir, target_dir, relative_path, should_overwrite)?;
     }
     forget_chains(target_dir, &chains)?;
     chains.extend(normalize_restored_chain_registrations(
@@ -1143,14 +1159,18 @@ fn restore_full_instance(
     Ok(RestoreReport { chains })
 }
 
-/// The name and file stem of the chain whose data file `relative_path` is.
-fn chain_of(relative_path: &str) -> Option<(String, &str)> {
+/// The key and file name of the chain whose data file `relative_path` is.
+fn chain_of<'a>(staging_dir: &Path, relative_path: &'a str) -> Option<(String, &'a str)> {
     if !is_chain_data_file(relative_path) {
         return None;
     }
     let file_name = top_level_name(relative_path)?;
-    let chain_key = chain_key_from_storage_filename(file_name)?;
-    Some((chain_key, file_name.strip_suffix(".tcbin")?))
+    let chain_key = chain_names::stored_key(&staging_dir.join(file_name))?;
+    Some((chain_key, file_name))
+}
+
+fn stem_of_file(file_name: &str) -> &str {
+    file_name.strip_suffix(".tcbin").unwrap_or(file_name)
 }
 
 /// Drop the registry entries of chains that were left out of a restore.
@@ -1188,7 +1208,7 @@ fn restore_into_existing_instance(
         .iter()
         .filter(|entry| is_chain_data_file(&entry.relative_path))
     {
-        let Some((chain_key, _)) = chain_of(&entry.relative_path) else {
+        let Some((chain_key, file_name)) = chain_of(staging_dir, &entry.relative_path) else {
             copy_staged_file(staging_dir, target_dir, &entry.relative_path, overwrite)?;
             continue;
         };
@@ -1196,7 +1216,7 @@ fn restore_into_existing_instance(
             staging_dir,
             target_dir,
             &chain_key,
-            &entry.relative_path,
+            file_name,
             backup_registry.as_ref(),
             overwrite,
         )
@@ -1307,6 +1327,7 @@ fn is_chain_sidecar_file(relative_path: &str) -> bool {
     top_level_name(relative_path).is_some_and(|file_name| {
         file_name.ends_with(".agents.json")
             || file_name.ends_with(".entity-types.json")
+            || file_name.ends_with(".name.json")
             || file_name.contains(".vectors.")
             || file_name.ends_with(".auto_edges.bin")
     })
@@ -1316,15 +1337,12 @@ fn import_chain_from_staging(
     staging_dir: &Path,
     target_dir: &Path,
     chain_key: &str,
-    relative_path: &str,
+    file_name: &str,
     backup_registry: Option<&MentisDbRegistry>,
     overwrite: bool,
 ) -> io::Result<RestoreOutcome> {
-    let staged_chain_path = staging_dir.join(relative_path);
-    let dest_path = target_dir.join(chain_storage_filename(
-        chain_key,
-        StorageAdapterKind::Binary,
-    ));
+    let staged_chain_path = staging_dir.join(file_name);
+    let dest_path = target_dir.join(file_name);
     // A chain that cannot be read is neither copied in nor put over another.
     let backup_chain = match open_staged_chain(&staged_chain_path) {
         Ok(chain) => chain,
@@ -1332,26 +1350,28 @@ fn import_chain_from_staging(
     };
 
     if !dest_path.exists() {
-        copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, false)?;
-        normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry)?;
+        copy_chain_bundle(staging_dir, target_dir, file_name, file_name, false)?;
+        normalize_imported_chain(target_dir, file_name, chain_key, backup_registry)?;
         return Ok(RestoreOutcome::Restored);
     }
 
     let add_renamed = || -> io::Result<RestoreOutcome> {
         let renamed_key = next_import_chain_key(target_dir, chain_key)?;
-        copy_chain_bundle(staging_dir, target_dir, relative_path, &renamed_key, false)?;
-        normalize_imported_chain(target_dir, &renamed_key, chain_key, backup_registry)?;
+        let renamed_file = chain_storage_filename(&renamed_key, StorageAdapterKind::Binary);
+        copy_chain_bundle(staging_dir, target_dir, file_name, &renamed_file, false)?;
+        chain_names::record_key(&target_dir.join(&renamed_file), &renamed_key)?;
+        normalize_imported_chain(target_dir, &renamed_file, chain_key, backup_registry)?;
         Ok(RestoreOutcome::AddedAs(renamed_key))
     };
 
-    let local_chain = MentisDb::open_with_key(target_dir, chain_key).ok();
+    let local_chain = open_chain_file(&dest_path).ok();
     let Some(local_chain) = local_chain else {
         if !overwrite {
             return add_renamed();
         }
-        keep_replaced_chain(target_dir, chain_key)?;
-        copy_chain_bundle(staging_dir, target_dir, relative_path, chain_key, true)?;
-        normalize_imported_chain(target_dir, chain_key, chain_key, backup_registry)?;
+        keep_replaced_chain(target_dir, file_name)?;
+        copy_chain_bundle(staging_dir, target_dir, file_name, file_name, true)?;
+        normalize_imported_chain(target_dir, file_name, chain_key, backup_registry)?;
         return Ok(RestoreOutcome::Restored);
     };
 
@@ -1368,33 +1388,17 @@ fn import_chain_from_staging(
         ChainRelationship::BackupExtendsLocal { suffix_start }
             if local_chain.segments().has_private() =>
         {
-            let staged_registry = staged_chain_path
-                .parent()
-                .map(|dir| crate::load_agent_registry(dir, chain_key, StorageAdapterKind::Binary))
-                .transpose()
-                .ok()
-                .flatten();
-            let acceptable = staged_registry.as_ref().is_some_and(|registry| {
-                backup_chain
-                    .verify_governed_suffix(suffix_start, registry)
-                    .is_ok()
-            });
+            let acceptable = backup_chain
+                .verify_governed_suffix(suffix_start, backup_chain.agent_registry())
+                .is_ok();
             if !acceptable {
                 return add_renamed();
             }
-            append_verified_suffix(
-                target_dir,
-                chain_key,
-                &backup_chain.thoughts()[suffix_start..],
-            )?;
+            append_verified_suffix(&dest_path, &backup_chain.thoughts()[suffix_start..])?;
             Ok(RestoreOutcome::Restored)
         }
         ChainRelationship::BackupExtendsLocal { suffix_start } => {
-            append_verified_suffix(
-                target_dir,
-                chain_key,
-                &backup_chain.thoughts()[suffix_start..],
-            )?;
+            append_verified_suffix(&dest_path, &backup_chain.thoughts()[suffix_start..])?;
             Ok(RestoreOutcome::Restored)
         }
         ChainRelationship::Divergent => add_renamed(),
@@ -1403,22 +1407,25 @@ fn import_chain_from_staging(
 
 /// Copy the files of a chain that overwrite is about to replace into
 /// `restore-replaced/<time>/`, where they stay until removed by hand.
-fn keep_replaced_chain(target_dir: &Path, chain_key: &str) -> io::Result<()> {
-    let file = chain_storage_filename(chain_key, StorageAdapterKind::Binary);
-    let stem = file.strip_suffix(".tcbin").unwrap_or(&file);
+fn keep_replaced_chain(target_dir: &Path, file_name: &str) -> io::Result<()> {
+    let stem = stem_of_file(file_name);
     let folder = target_dir
         .join("restore-replaced")
         .join(chrono::Utc::now().format("%Y%m%dT%H%M%S%.6fZ").to_string());
     reject_symlinks_in_destination(target_dir, &folder)?;
     crate::private_fs::create_dir_all(&folder)?;
-    let sidecars = ["agents", "entity-types"].map(|kind| format!("{stem}.{kind}.json"));
-    for name in std::iter::once(&file).chain(&sidecars) {
+    let sidecars = ["agents", "entity-types", "name"].map(|kind| format!("{stem}.{kind}.json"));
+    for name in std::iter::once(file_name).chain(sidecars.iter().map(String::as_str)) {
         let path = target_dir.join(name);
         if path.is_file() {
             fs::copy(path, folder.join(name))?;
         }
     }
     Ok(())
+}
+
+fn open_chain_file(path: &Path) -> io::Result<MentisDb> {
+    MentisDb::open_with_storage(Box::new(BinaryStorageAdapter::new(path.to_path_buf())))
 }
 
 /// Read a chain of the archive from a copy: opening an older chain upgrades it
@@ -1431,17 +1438,16 @@ fn open_staged_chain(path: &Path) -> io::Result<MentisDb> {
             "chain path has no file name",
         ));
     };
-    let stem = name.strip_suffix(".tcbin").unwrap_or(name);
+    let stem = stem_of_file(name);
     let copy_dir = dir.join(format!(".read-{}", uuid::Uuid::new_v4()));
     crate::private_fs::create_dir_all(&copy_dir)?;
-    let sidecars = ["agents", "entity-types"].map(|kind| format!("{stem}.{kind}.json"));
-    for file in std::iter::once(name).chain(sidecars.iter().map(String::as_str)) {
-        if dir.join(file).is_file() {
-            fs::copy(dir.join(file), copy_dir.join(file))?;
+    let sidecars = ["agents", "entity-types", "name"].map(|kind| format!("{stem}.{kind}.json"));
+    for file in std::iter::once(name.to_string()).chain(sidecars) {
+        if dir.join(&file).is_file() {
+            fs::copy(dir.join(&file), copy_dir.join(&file))?;
         }
     }
-    let chain =
-        MentisDb::open_with_storage(Box::new(BinaryStorageAdapter::new(copy_dir.join(name))));
+    let chain = open_chain_file(&copy_dir.join(name));
     let _ = fs::remove_dir_all(&copy_dir);
     chain
 }
@@ -1479,48 +1485,34 @@ fn classify_chain_relationship(local: &[Thought], backup: &[Thought]) -> ChainRe
     ChainRelationship::Divergent
 }
 
-fn append_verified_suffix(
-    target_dir: &Path,
-    chain_key: &str,
-    suffix: &[Thought],
-) -> io::Result<()> {
+fn append_verified_suffix(chain_file: &Path, suffix: &[Thought]) -> io::Result<()> {
     if suffix.is_empty() {
         return Ok(());
     }
-    let adapter = BinaryStorageAdapter::for_chain_key(target_dir, chain_key);
+    let adapter = BinaryStorageAdapter::new(chain_file.to_path_buf());
     for thought in suffix {
         adapter.append_thought(thought)?;
     }
     adapter.flush()?;
-    let mut chain = MentisDb::open_with_key(target_dir, chain_key)?;
-    chain.persist_import_metadata()
+    open_chain_file(chain_file)?.persist_import_metadata()
 }
 
 fn copy_chain_bundle(
     staging_dir: &Path,
     target_dir: &Path,
-    source_chain_relative_path: &str,
-    destination_chain_key: &str,
+    source_file: &str,
+    destination_file: &str,
     overwrite: bool,
 ) -> io::Result<()> {
-    let source_file_name = Path::new(source_chain_relative_path)
-        .file_name()
-        .and_then(|value| value.to_str())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "chain file has no filename"))?;
-    let source_stem = source_file_name
-        .strip_suffix(".tcbin")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "chain file is not .tcbin"))?;
-    let destination_file =
-        chain_storage_filename(destination_chain_key, StorageAdapterKind::Binary);
-    let destination_stem = destination_file
-        .strip_suffix(".tcbin")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "destination is not .tcbin"))?;
+    let source_stem = stem_of_file(source_file);
+    let destination_stem = stem_of_file(destination_file);
+    let renamed = source_stem != destination_stem;
 
     copy_staged_file_as(
         staging_dir,
         target_dir,
-        source_chain_relative_path,
-        &destination_file,
+        source_file,
+        destination_file,
         overwrite,
     )?;
     // The chain file was replaced: its signed verification checkpoint described
@@ -1542,6 +1534,7 @@ fn copy_chain_bundle(
         }
         if !(suffix == ".agents.json"
             || suffix == ".entity-types.json"
+            || (suffix == ".name.json" && !renamed)
             || suffix.starts_with(".vectors.")
             || suffix == ".auto_edges.bin")
         {
@@ -1630,17 +1623,16 @@ fn normalize_restored_chain_registrations(
         if !file_name.ends_with(".tcbin") {
             continue;
         }
-        if let Some(chain_key) = chain_key_from_storage_filename(file_name) {
-            chain_files.push(chain_key);
+        if let Some(chain_key) = chain_names::stored_key(&entry.path()) {
+            chain_files.push((chain_key, file_name.to_string()));
         }
     }
     chain_files.sort();
-    chain_files.dedup();
     Ok(chain_files
         .into_iter()
-        .map(|chain_key| {
+        .map(|(chain_key, file_name)| {
             let outcome =
-                match normalize_imported_chain(target_dir, &chain_key, &chain_key, backup_registry)
+                match normalize_imported_chain(target_dir, &file_name, &chain_key, backup_registry)
                 {
                     Ok(()) => RestoreOutcome::Restored,
                     Err(error) => RestoreOutcome::NotRestored(error.to_string()),
@@ -1652,15 +1644,17 @@ fn normalize_restored_chain_registrations(
 
 fn normalize_imported_chain(
     target_dir: &Path,
-    imported_chain_key: &str,
+    file_name: &str,
     source_chain_key: &str,
     backup_registry: Option<&MentisDbRegistry>,
 ) -> io::Result<()> {
-    let mut chain = MentisDb::open_with_key(target_dir, imported_chain_key)?;
-    chain.persist_import_metadata()?;
+    let path = target_dir.join(file_name);
+    open_chain_file(&path)?.persist_import_metadata()?;
+    let imported_chain_key =
+        chain_names::stored_key(&path).unwrap_or_else(|| source_chain_key.to_string());
     apply_backup_registration_hint(
         target_dir,
-        imported_chain_key,
+        &imported_chain_key,
         source_chain_key,
         backup_registry,
     )
@@ -1693,10 +1687,11 @@ fn next_import_chain_key(target_dir: &Path, base_key: &str) -> io::Result<String
             continue;
         }
         let file_name = entry.file_name();
-        if let Some(file_name) = file_name.to_str() {
-            if let Some(chain_key) = chain_key_from_storage_filename(file_name) {
-                occupied.push(chain_key);
-            }
+        if file_name
+            .to_str()
+            .is_some_and(|name| name.ends_with(".tcbin"))
+        {
+            occupied.extend(chain_names::stored_key(&entry.path()));
         }
     }
 

@@ -440,6 +440,10 @@ chain fails because the head has moved on. The cost is that a signer must sign
 against the current head, so a concurrent writer can make the append fail with
 `stale head`; the client fetches the new head and signs again.
 
+The `chain_key` that is signed is the name the chain's files carry: every
+character of the key other than a letter, digit, `-` or `_` is `_`, so a client
+of `team notes` signs `team_notes`.
+
 The server never edits a signed thought: for a thought that carries a signature
 it adds no automatic `References` edges for `refs`, fills in no `valid_at`,
 removes no duplicate relations and adds no near-duplicate `Supersedes` edge, so

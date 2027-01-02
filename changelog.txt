@@ -32,6 +32,12 @@
     (`tests/merge_chains_tests.rs`, `tests/dashboard_cov_chains_tests.rs`).
   - fix: deleting or merging away `team_notes` no longer deletes the file of `team notes`, which an
     earlier version listed under the same name (`tests/chain_delete_files_tests.rs`).
+  - fix: a chain whose key has spaces or punctuation keeps its name in the list, after a restart
+    and through a restore, and no longer shares its agents, entity types and other files with the
+    chain of the changed name. A chain from an earlier version takes its own name when it is first
+    opened by it; until then its listed name is not opened as an empty chain. Webhooks filtered on
+    such a key now fire. Such a key is kept in `{stem}.name.json`, which backups carry
+    (`tests/chain_name_tests.rs`).
 
 0.15.0.64 JAN/01/2027
   - change: the project moved to https://github.com/MentisWare/mentisdb, and the Docker image to

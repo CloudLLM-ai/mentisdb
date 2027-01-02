@@ -4469,6 +4469,19 @@ impl MentisDbService {
         Ok(thought)
     }
 
+    /// The live handle for `chain_key`, if there is one. The dashboard may hold
+    /// another chain's under this name, which no other caller is given.
+    fn held_chain(
+        &self,
+        chain_key: &str,
+    ) -> Result<Option<Arc<RwLock<MentisDb>>>, Box<dyn Error + Send + Sync>> {
+        let Some(held) = self.chains.get(chain_key).map(|held| Arc::clone(&held)) else {
+            return Ok(None);
+        };
+        crate::chain_names::refuse_listed_name(&self.config.chain_dir, chain_key)?;
+        Ok(Some(self.repair_if_idle(chain_key, held)))
+    }
+
     /// Open chains whose last write failed. One that is being written right
     /// now is not counted.
     fn chains_with_write_failure(&self) -> usize {
@@ -4497,8 +4510,8 @@ impl MentisDbService {
         let chain_key = self.resolve_chain_key(chain_key);
         validate_chain_key_shape(&chain_key)?;
         self.migration_gate(&chain_key)?;
-        if let Some(existing) = self.chains.get(&chain_key) {
-            return Ok(self.repair_if_idle(&chain_key, existing.clone()));
+        if let Some(held) = self.held_chain(&chain_key)? {
+            return Ok(held);
         }
         if chain_key != self.config.default_chain_key && !self.chain_exists_on_disk(&chain_key) {
             return Err(not_found_error(format!("chain '{chain_key}' not found")));
@@ -4521,8 +4534,8 @@ impl MentisDbService {
         validate_chain_key_shape(&chain_key)?;
         ensure_token_may_write(&chain_key)?;
         self.migration_gate(&chain_key)?;
-        if let Some(existing) = self.chains.get(&chain_key) {
-            return Ok(self.repair_if_idle(&chain_key, existing.clone()));
+        if let Some(held) = self.held_chain(&chain_key)? {
+            return Ok(held);
         }
         self.open_chain_single_flight(chain_key, storage_adapter, true)
             .await
@@ -4609,8 +4622,10 @@ impl MentisDbService {
         may_create: bool,
     ) -> Result<Arc<RwLock<MentisDb>>, Box<dyn Error + Send + Sync>> {
         let _open = lock_chain_open(&self.open_locks, &chain_key).await;
-        if let Some(existing) = self.chains.get(&chain_key) {
-            return Ok(existing.clone());
+        let existing = self.chains.get(&chain_key).map(|held| Arc::clone(&held));
+        if let Some(existing) = existing {
+            crate::chain_names::refuse_listed_name(&self.config.chain_dir, &chain_key)?;
+            return Ok(existing);
         }
         // It may have been deleted while this caller waited; opening it now
         // would bring it back empty.
@@ -12583,6 +12598,48 @@ mod compact_search_tests {
 mod cross_lineage_lock_order_tests {
     use super::*;
     use std::time::Duration;
+
+    /// The dashboard reads a chain an earlier version listed under the name its
+    /// file carries, and holds it under that name; no other caller may get it.
+    #[tokio::test]
+    async fn test_a_held_chain_of_another_name_is_not_given_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(crate::chain_storage_filename(
+            "team notes",
+            StorageAdapterKind::Binary,
+        ));
+        let mut chain = MentisDb::open_with_key(dir.path(), "team notes").unwrap();
+        chain
+            .append("red", crate::ThoughtType::Insight, "theirs")
+            .unwrap();
+        drop(chain);
+        let mut registry = crate::load_registered_chains(dir.path()).unwrap();
+        let entry = registry.chains.remove("team notes").unwrap();
+        registry.chains.insert("team_notes".into(), entry);
+        crate::save_registered_chains(dir.path(), &registry).unwrap();
+        let held =
+            MentisDb::open_with_storage(Box::new(crate::BinaryStorageAdapter::new(file))).unwrap();
+        let service = MentisDbService::new(MentisDbServiceConfig::new(
+            dir.path().to_path_buf(),
+            "default",
+            StorageAdapterKind::Binary,
+        ));
+        service
+            .chains
+            .insert("team_notes".into(), Arc::new(RwLock::new(held)));
+
+        for result in [
+            service.get_chain(Some("team_notes"), None).await,
+            service.get_or_create_chain(Some("team_notes"), None).await,
+            // An opener that waited while the dashboard took the name.
+            service
+                .open_chain_single_flight("team_notes".into(), None, true)
+                .await,
+        ] {
+            let error = result.err().expect("another chain's handle").to_string();
+            assert!(error.contains("open it by that key"), "{error}");
+        }
+    }
 
     /// `cross_lineage` must never hold one chain's read guard while it awaits
     /// another's.

@@ -307,6 +307,7 @@ pub mod access;
 pub mod audience;
 pub mod auth;
 pub mod backup;
+mod chain_names;
 #[cfg(feature = "server")]
 pub mod cli;
 #[cfg(feature = "server")]
@@ -4984,7 +4985,12 @@ impl QueryIndexes {
 /// ```
 #[derive(Debug, Clone)]
 struct ChainPersistenceMetadata {
+    /// The key the chain was opened with: its registry entry and files use it.
     chain_key: String,
+    /// The key as the file name carries it: signatures are bound to this one.
+    filed_as: String,
+    /// The stem of the chain's side files.
+    files: String,
     chain_dir: PathBuf,
     storage_kind: StorageAdapterKind,
 }
@@ -6469,21 +6475,13 @@ impl MentisDb {
         let thoughts = storage.load_thoughts()?;
         let persistence = derive_persistence_metadata(storage.as_ref());
         let mut agent_registry = if let Some(metadata) = &persistence {
-            load_agent_registry(
-                &metadata.chain_dir,
-                &metadata.chain_key,
-                metadata.storage_kind,
-            )?
+            load_agent_registry(&metadata.chain_dir, &metadata.files)?
         } else {
             AgentRegistry::default()
         };
 
         let mut entity_type_registry = if let Some(metadata) = &persistence {
-            load_entity_type_registry(
-                &metadata.chain_dir,
-                &metadata.chain_key,
-                metadata.storage_kind,
-            )?
+            load_entity_type_registry(&metadata.chain_dir, &metadata.files)?
         } else {
             EntityTypeRegistry::default()
         };
@@ -6725,6 +6723,7 @@ impl MentisDb {
         private_fs::create_dir_all(chain_dir.as_ref())?;
         let storage_kind =
             resolve_storage_kind_for_chain(chain_dir.as_ref(), chain_key, default_storage_kind)?;
+        chain_names::adopt(chain_dir.as_ref(), chain_key)?;
         let chain = Self::open_with_storage(storage_kind.for_chain_key(&chain_dir, chain_key))?;
         chain.persist_chain_registration()?;
         Ok(chain)
@@ -6786,7 +6785,7 @@ impl MentisDb {
     /// thoughts, and any I/O error from opening or appending to the branch.
     pub fn branch_into(&self, branch_thought_id: Uuid, branch_chain_key: &str) -> io::Result<Self> {
         let source = self;
-        let source_chain_key = source.chain_key().to_owned();
+        let source_chain_key = source.storage_key().to_owned();
         let chain_dir = source.chain_dir().to_path_buf();
         let (source_chain_key, chain_dir) = (source_chain_key.as_str(), chain_dir.as_path());
         if source.get_thought_by_id(branch_thought_id).is_none() {
@@ -6828,6 +6827,15 @@ impl MentisDb {
 
     /// Return the chain key for this chain, or an empty string if persistence metadata is absent.
     pub fn chain_key(&self) -> &str {
+        self.persistence
+            .as_ref()
+            .map(|p| p.filed_as.as_str())
+            .unwrap_or("")
+    }
+
+    /// The key the chain was opened with, which may hold characters that
+    /// [`MentisDb::chain_key`] turns into `_`.
+    fn storage_key(&self) -> &str {
         self.persistence
             .as_ref()
             .map(|p| p.chain_key.as_str())
@@ -7027,7 +7035,11 @@ impl MentisDb {
         keep_ids: bool,
         agent_for: impl Fn(&str) -> String,
     ) -> io::Result<usize> {
-        let here = self.chain_key().to_string();
+        // A relation may name a chain by its key or, if the target is one of
+        // its thoughts, as its files carry it: that name can be another chain's.
+        let key = self.storage_key().to_string();
+        let filed = self.chain_key().to_string();
+        let source_filed = chain_names::filed_as(source);
         // Where each original is now: by id and by position.
         let mut ids: HashMap<Uuid, Uuid> = HashMap::new();
         let mut positions: HashMap<u64, u64> = HashMap::new();
@@ -7071,10 +7083,18 @@ impl MentisDb {
                 .iter()
                 .filter_map(|relation| {
                     let mut relation = relation.clone();
+                    let target = relation.target_id;
                     match relation.chain_key.as_deref() {
-                        Some(chain) if chain == here => {}
-                        Some(chain) if chain != source => return Some(relation),
-                        _ => relation.target_id = *ids.get(&relation.target_id)?,
+                        Some(chain)
+                            if chain == key
+                                || (chain == filed && self.id_to_index.contains_key(&target)) => {}
+                        Some(chain)
+                            if chain != source
+                                && !(chain == source_filed && ids.contains_key(&target)) =>
+                        {
+                            return Some(relation)
+                        }
+                        _ => relation.target_id = *ids.get(&target)?,
                     }
                     relation.chain_key = None;
                     Some(relation)
@@ -7475,7 +7495,7 @@ impl MentisDb {
             })
         }) {
             let thought = self.thoughts.last().unwrap().clone();
-            let chain_key = self.chain_key().to_string();
+            let chain_key = self.storage_key().to_string();
             let manager = webhook_manager.clone();
             tokio::spawn(async move {
                 manager.deliver_for_thought(&chain_key, &thought);
@@ -8006,10 +8026,10 @@ impl MentisDb {
         let Some(persistence) = &self.persistence else {
             return Ok(());
         };
-        let (dir, key, kind) = (
+        let (dir, key, files) = (
             persistence.chain_dir.clone(),
             persistence.chain_key.clone(),
-            persistence.storage_kind,
+            persistence.files.clone(),
         );
         if self
             .pending_sidecar_rebuilds
@@ -8022,7 +8042,7 @@ impl MentisDb {
             }
             return Ok(());
         }
-        let path = chain_vector_sidecar_path(&dir, &key, kind, metadata);
+        let path = chain_vector_sidecar_path(&dir, &files, metadata);
         let cached = self
             .managed_vector_sidecars
             .get_mut(metadata)
@@ -9168,12 +9188,11 @@ impl MentisDb {
 
     fn checkpoint_path(&self) -> Option<PathBuf> {
         let metadata = self.persistence.as_ref()?;
-        let file = chain_storage_filename(&metadata.chain_key, metadata.storage_kind);
-        let stem = file
-            .strip_suffix(&format!(".{}", metadata.storage_kind.file_extension()))
-            .unwrap_or(&file)
-            .to_string();
-        Some(metadata.chain_dir.join(format!("{stem}.verified.json")))
+        Some(
+            metadata
+                .chain_dir
+                .join(format!("{}.verified.json", metadata.files)),
+        )
     }
 
     fn checkpoint_payload(
@@ -10835,8 +10854,7 @@ impl MentisDb {
 
         Ok(chain_vector_sidecar_path(
             &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
+            &persistence.files,
             metadata,
         ))
     }
@@ -10904,8 +10922,7 @@ impl MentisDb {
         };
         let path = chain_vector_sidecar_path(
             &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
+            &persistence.files,
             provider.metadata(),
         );
         let inputs: Vec<crate::search::EmbeddingInput> = self
@@ -11153,12 +11170,7 @@ impl MentisDb {
             return false;
         }
         self.implicit_edge_overlay.is_none()
-            || !chain_auto_edges_path(
-                &persistence.chain_dir,
-                &persistence.chain_key,
-                persistence.storage_kind,
-            )
-            .exists()
+            || !chain_auto_edges_path(&persistence.chain_dir, &persistence.files).exists()
     }
 
     /// Whether [`MentisDb::poll_vector_backend_upgrades`] /
@@ -11578,12 +11590,7 @@ impl MentisDb {
         // yet (brand new) records the default provider choice.
         let config_existed = {
             let persistence = self.persistence_metadata()?;
-            chain_vector_sidecar_config_path(
-                &persistence.chain_dir,
-                &persistence.chain_key,
-                persistence.storage_kind,
-            )
-            .exists()
+            chain_vector_sidecar_config_path(&persistence.chain_dir, &persistence.files).exists()
         };
         let mut config = self.persisted_managed_vector_sidecar_config()?;
         if !config_existed {
@@ -12353,11 +12360,7 @@ impl MentisDb {
         };
         self.overlay_unsaved_appends
             .store(0, std::sync::atomic::Ordering::Relaxed);
-        let overlay_path = chain_auto_edges_path(
-            &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
-        );
+        let overlay_path = chain_auto_edges_path(&persistence.chain_dir, &persistence.files);
         let snapshot = overlay.clone();
         let mut pending = self
             .pending_derived
@@ -12382,8 +12385,7 @@ impl MentisDb {
         };
         overlay.save_to_path(&chain_auto_edges_path(
             &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
+            &persistence.files,
         ))
     }
 
@@ -12410,12 +12412,8 @@ impl MentisDb {
             return;
         };
 
-        let sidecar_path = chain_vector_sidecar_path(
-            &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
-            &metadata,
-        );
+        let sidecar_path =
+            chain_vector_sidecar_path(&persistence.chain_dir, &persistence.files, &metadata);
         // Prefer the live sidecar: parsing and re-hashing the file here would
         // hold the caller's lock for `O(entries x dimension)` (seconds for a
         // large chain), and the live one is never older than the file.
@@ -12438,11 +12436,7 @@ impl MentisDb {
             },
         };
 
-        let overlay_path = chain_auto_edges_path(
-            &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
-        );
+        let overlay_path = chain_auto_edges_path(&persistence.chain_dir, &persistence.files);
 
         let loaded = crate::search::ImplicitEdgeOverlay::load_from_path(&overlay_path)
             .ok()
@@ -12575,11 +12569,7 @@ impl MentisDb {
     pub fn ensure_implicit_edge_overlay(&mut self) {
         if self.implicit_edge_overlay.is_some() {
             if let Some(persistence) = &self.persistence {
-                let path = chain_auto_edges_path(
-                    &persistence.chain_dir,
-                    &persistence.chain_key,
-                    persistence.storage_kind,
-                );
+                let path = chain_auto_edges_path(&persistence.chain_dir, &persistence.files);
                 if path.exists() {
                     return;
                 }
@@ -12617,7 +12607,7 @@ impl MentisDb {
         };
         let persist_dir = persistence.chain_dir.clone();
         let persist_key = persistence.chain_key.clone();
-        let persist_kind = persistence.storage_kind;
+        let persist_files = persistence.files.clone();
         if self.managed_vector_sidecars.is_empty() {
             return Ok(());
         }
@@ -12659,8 +12649,7 @@ impl MentisDb {
                 self.embed_and_park(&metadata, thought)?;
                 continue;
             }
-            let path =
-                chain_vector_sidecar_path(&persist_dir, &persist_key, persist_kind, &metadata);
+            let path = chain_vector_sidecar_path(&persist_dir, &persist_files, &metadata);
             // Take (not clone) the live sidecar: it is put back below, so the
             // per-append cost no longer grows with the corpus.
             let cached_sidecar = self
@@ -12904,17 +12893,9 @@ impl MentisDb {
         &self,
     ) -> io::Result<ManagedVectorSidecarConfigFile> {
         let persistence = self.persistence_metadata()?;
-        let config = load_managed_vector_sidecar_config(
-            &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
-        )?;
-        save_managed_vector_sidecar_config(
-            &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
-            &config,
-        )?;
+        let config =
+            load_managed_vector_sidecar_config(&persistence.chain_dir, &persistence.files)?;
+        save_managed_vector_sidecar_config(&persistence.chain_dir, &persistence.files, &config)?;
         Ok(config)
     }
 
@@ -12923,12 +12904,7 @@ impl MentisDb {
         config: &ManagedVectorSidecarConfigFile,
     ) -> io::Result<()> {
         let persistence = self.persistence_metadata()?;
-        save_managed_vector_sidecar_config(
-            &persistence.chain_dir,
-            &persistence.chain_key,
-            persistence.storage_kind,
-            config,
-        )
+        save_managed_vector_sidecar_config(&persistence.chain_dir, &persistence.files, config)
     }
 
     fn persistence_metadata(&self) -> io::Result<&ChainPersistenceMetadata> {
@@ -14239,12 +14215,7 @@ impl MentisDb {
 
     fn persist_agent_registry(&self) -> io::Result<()> {
         if let Some(metadata) = &self.persistence {
-            save_agent_registry(
-                &metadata.chain_dir,
-                &metadata.chain_key,
-                metadata.storage_kind,
-                &self.agent_registry,
-            )?;
+            save_agent_registry(&metadata.chain_dir, &metadata.files, &self.agent_registry)?;
         }
         Ok(())
     }
@@ -14275,8 +14246,7 @@ impl MentisDb {
         if let Some(metadata) = &self.persistence {
             save_entity_type_registry(
                 &metadata.chain_dir,
-                &metadata.chain_key,
-                metadata.storage_kind,
+                &metadata.files,
                 &self.entity_type_registry,
             )?;
         }
@@ -14386,10 +14356,30 @@ impl MentisDb {
             .unwrap_or_else(|error| error.into_inner());
         let mut registry = load_mentisdb_registry(&metadata.chain_dir)?;
         let now = Utc::now();
+        let location = self.storage.storage_location();
+        // A chain of an earlier version, opened under its listed name, must not
+        // take that name from the chain whose own it is.
+        let own = metadata.chain_dir.join(chain_storage_filename(
+            &metadata.chain_key,
+            metadata.storage_kind,
+        ));
+        if Path::new(&location).file_name() != own.file_name() && own.exists() {
+            return Ok(());
+        }
+        // An earlier version listed this chain under the name its file carries.
+        let listed_as = (metadata.filed_as != metadata.chain_key)
+            .then(|| registry.chains.get(&metadata.filed_as))
+            .flatten()
+            .filter(|entry| has_file_of(entry, &metadata.chain_key))
+            .map(|entry| entry.created_at);
+        if listed_as.is_some() {
+            registry.chains.remove(&metadata.filed_as);
+        }
         let created_at = registry
             .chains
             .get(&metadata.chain_key)
             .map(|entry| entry.created_at)
+            .or(listed_as)
             .unwrap_or(now);
         registry.chains.insert(
             metadata.chain_key.clone(),
@@ -14397,7 +14387,7 @@ impl MentisDb {
                 chain_key: metadata.chain_key.clone(),
                 version: MENTISDB_CURRENT_VERSION,
                 storage_adapter: metadata.storage_kind,
-                storage_location: self.storage.storage_location(),
+                storage_location: location,
                 thought_count: self.thoughts.len() as u64,
                 agent_count: self.agent_registry.agents.len(),
                 entity_type_count: self.entity_type_registry.entity_types.len(),
@@ -14574,16 +14564,7 @@ pub fn chain_storage_filename(chain_key: &str, kind: StorageAdapterKind) -> Stri
         .collect::<String>();
     let fingerprint = &digest[..16];
 
-    let safe_key: String = chain_key
-        .chars()
-        .map(|character| {
-            if character.is_alphanumeric() || character == '-' || character == '_' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let safe_key = chain_names::filed_as(chain_key);
 
     format!("{safe_key}-{fingerprint}.{}", kind.file_extension())
 }
@@ -14646,7 +14627,6 @@ pub(crate) fn registration_of<'a>(
 }
 
 /// Whether the file of `entry` is the one that opening `chain_key` opens.
-#[cfg(feature = "server")]
 pub(crate) fn has_file_of(entry: &MentisDbRegistration, chain_key: &str) -> bool {
     let name = chain_storage_filename(chain_key, entry.storage_adapter);
     Path::new(&entry.storage_location).file_name() == Some(name.as_ref())
@@ -14655,9 +14635,12 @@ pub(crate) fn has_file_of(entry: &MentisDbRegistration, chain_key: &str) -> bool
 fn derive_persistence_metadata(storage: &dyn StorageAdapter) -> Option<ChainPersistenceMetadata> {
     let storage_path = storage.storage_path()?;
     let file_name = storage_path.file_name()?.to_str()?;
-    let chain_key = chain_key_from_storage_filename(file_name)?;
+    let filed_as = chain_key_from_storage_filename(file_name)?;
+    let chain_key = chain_names::stored_key(storage_path)?;
     Some(ChainPersistenceMetadata {
+        files: chain_names::side_stem(storage_path, &chain_key),
         chain_key,
+        filed_as,
         chain_dir: storage_path.parent()?.to_path_buf(),
         storage_kind: storage.storage_kind(),
     })
@@ -14697,28 +14680,15 @@ fn vector_search_error_to_io<E: fmt::Display>(error: VectorSearchError<E>) -> io
     }
 }
 
-fn chain_agent_registry_path(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-) -> PathBuf {
-    let storage_file = chain_storage_filename(chain_key, storage_kind);
-    let stem = storage_file
-        .strip_suffix(&format!(".{}", storage_kind.file_extension()))
-        .unwrap_or(&storage_file);
+fn chain_agent_registry_path(chain_dir: &Path, stem: &str) -> PathBuf {
     chain_dir.join(format!("{stem}.agents.json"))
 }
 
 fn chain_vector_sidecar_path(
     chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
+    stem: &str,
     metadata: &crate::search::EmbeddingMetadata,
 ) -> PathBuf {
-    let storage_file = chain_storage_filename(chain_key, storage_kind);
-    let stem = storage_file
-        .strip_suffix(&format!(".{}", storage_kind.file_extension()))
-        .unwrap_or(&storage_file);
     let model = sanitize_sidecar_component(&metadata.model_id);
     let version = sanitize_sidecar_component(&metadata.embedding_version);
     chain_dir.join(format!(
@@ -14863,27 +14833,11 @@ fn build_vector_backend_async(
     )
 }
 
-fn chain_vector_sidecar_config_path(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-) -> PathBuf {
-    let storage_file = chain_storage_filename(chain_key, storage_kind);
-    let stem = storage_file
-        .strip_suffix(&format!(".{}", storage_kind.file_extension()))
-        .unwrap_or(&storage_file);
+fn chain_vector_sidecar_config_path(chain_dir: &Path, stem: &str) -> PathBuf {
     chain_dir.join(format!("{stem}.vectors.managed.json"))
 }
 
-fn chain_auto_edges_path(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-) -> PathBuf {
-    let storage_file = chain_storage_filename(chain_key, storage_kind);
-    let stem = storage_file
-        .strip_suffix(&format!(".{}", storage_kind.file_extension()))
-        .unwrap_or(&storage_file);
+fn chain_auto_edges_path(chain_dir: &Path, stem: &str) -> PathBuf {
     chain_dir.join(format!("{stem}.auto_edges.bin"))
 }
 
@@ -14924,10 +14878,9 @@ fn normalize_managed_vector_sidecar_configs(
 
 fn load_managed_vector_sidecar_config(
     chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
+    stem: &str,
 ) -> io::Result<ManagedVectorSidecarConfigFile> {
-    let path = chain_vector_sidecar_config_path(chain_dir, chain_key, storage_kind);
+    let path = chain_vector_sidecar_config_path(chain_dir, stem);
     if !path.exists() {
         return Ok(ManagedVectorSidecarConfigFile::default());
     }
@@ -14954,23 +14907,18 @@ fn load_managed_vector_sidecar_config(
 
 fn save_managed_vector_sidecar_config(
     chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
+    stem: &str,
     config: &ManagedVectorSidecarConfigFile,
 ) -> io::Result<()> {
-    let path = chain_vector_sidecar_config_path(chain_dir, chain_key, storage_kind);
+    let path = chain_vector_sidecar_config_path(chain_dir, stem);
     if let Some(parent) = path.parent() {
         private_fs::create_dir_all(parent)?;
     }
     write_json_atomic(&path, config, false, "managed vector sidecar config")
 }
 
-fn load_agent_registry(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-) -> io::Result<AgentRegistry> {
-    let path = chain_agent_registry_path(chain_dir, chain_key, storage_kind);
+fn load_agent_registry(chain_dir: &Path, stem: &str) -> io::Result<AgentRegistry> {
+    let path = chain_agent_registry_path(chain_dir, stem);
     if !path.exists() {
         return Ok(AgentRegistry::default());
     }
@@ -15029,37 +14977,20 @@ fn write_json_atomic<T: Serialize>(
     result
 }
 
-fn save_agent_registry(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-    registry: &AgentRegistry,
-) -> io::Result<()> {
-    let path = chain_agent_registry_path(chain_dir, chain_key, storage_kind);
+fn save_agent_registry(chain_dir: &Path, stem: &str, registry: &AgentRegistry) -> io::Result<()> {
+    let path = chain_agent_registry_path(chain_dir, stem);
     if let Some(parent) = path.parent() {
         private_fs::create_dir_all(parent)?;
     }
     write_json_atomic(&path, registry, false, "agent registry")
 }
 
-fn chain_entity_type_registry_path(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-) -> PathBuf {
-    let storage_file = chain_storage_filename(chain_key, storage_kind);
-    let stem = storage_file
-        .strip_suffix(&format!(".{}", storage_kind.file_extension()))
-        .unwrap_or(&storage_file);
+fn chain_entity_type_registry_path(chain_dir: &Path, stem: &str) -> PathBuf {
     chain_dir.join(format!("{stem}.entity-types.json"))
 }
 
-fn load_entity_type_registry(
-    chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
-) -> io::Result<EntityTypeRegistry> {
-    let path = chain_entity_type_registry_path(chain_dir, chain_key, storage_kind);
+fn load_entity_type_registry(chain_dir: &Path, stem: &str) -> io::Result<EntityTypeRegistry> {
+    let path = chain_entity_type_registry_path(chain_dir, stem);
     if !path.exists() {
         return Ok(EntityTypeRegistry::default());
     }
@@ -15075,11 +15006,10 @@ fn load_entity_type_registry(
 
 fn save_entity_type_registry(
     chain_dir: &Path,
-    chain_key: &str,
-    storage_kind: StorageAdapterKind,
+    stem: &str,
     registry: &EntityTypeRegistry,
 ) -> io::Result<()> {
-    let path = chain_entity_type_registry_path(chain_dir, chain_key, storage_kind);
+    let path = chain_entity_type_registry_path(chain_dir, stem);
     if let Some(parent) = path.parent() {
         private_fs::create_dir_all(parent)?;
     }
@@ -15236,34 +15166,56 @@ pub fn deregister_chain<P: AsRef<Path>>(chain_dir: P, chain_key: &str) -> io::Re
     };
     if let Some(entry) = removed {
         let storage_path = registered_chain_file(chain_dir, chain_key, &entry);
+        chain_names::keep_for_twins(chain_dir, chain_key, &storage_path)?;
+        let listed = Path::new(&entry.storage_location)
+            .file_name()
+            .map(|name| chain_dir.join(name));
+        if let Some(_other) = listed.filter(|path| *path != storage_path && path.exists()) {
+            #[cfg(feature = "server")]
+            log::warn!(
+                "deleted chain '{chain_key}'; {} was listed under that name and stays",
+                _other.display()
+            );
+        }
         if storage_path.exists() {
-            fs::remove_file(storage_path)?;
+            fs::remove_file(&storage_path)?;
         }
-        let agent_registry_path =
-            chain_agent_registry_path(chain_dir, chain_key, entry.storage_adapter);
-        if agent_registry_path.exists() {
-            fs::remove_file(agent_registry_path)?;
+        let name_file = storage_path.with_extension("name.json");
+        if name_file.exists() {
+            fs::remove_file(name_file)?;
         }
-        let entity_type_registry_path =
-            chain_entity_type_registry_path(chain_dir, chain_key, entry.storage_adapter);
-        if entity_type_registry_path.exists() {
-            fs::remove_file(entity_type_registry_path)?;
-        }
-        let storage_file = chain_storage_filename(chain_key, entry.storage_adapter);
-        let stem = storage_file
-            .strip_suffix(&format!(".{}", entry.storage_adapter.file_extension()))
-            .unwrap_or(&storage_file);
-        // Every vector file, whatever its ending: settings, snapshots, logs, graphs and the
-        // scratch files of a crash. The stem ends in a hash of the key, so no other chain matches.
-        let vector_prefix = format!("{stem}.vectors.");
+        let stem = chain_names::stem_of(chain_key);
+        // A chain listed under the name another's file carries has side files
+        // under its own file's stem too. Each ends in a hash of a key, so no
+        // other chain matches.
+        let removed = storage_path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or(&stem);
+        let stems = [stem.as_str(), removed];
+        // Every vector file, whatever its ending: settings, snapshots, logs,
+        // graphs and the scratch files of a crash.
+        let vector_prefixes = stems.map(|stem| format!("{stem}.vectors."));
         // A checkpoint left behind would lock a chain made again under this key.
-        let derived = ["auto_edges.bin", "verified.json", "verified.json.tmp"]
-            .map(|suffix| format!("{stem}.{suffix}"));
+        let others = stems.map(|stem| {
+            [
+                "agents.json",
+                "entity-types.json",
+                "auto_edges.bin",
+                "verified.json",
+                "verified.json.tmp",
+            ]
+            .map(|suffix| format!("{stem}.{suffix}"))
+        });
         for file in fs::read_dir(chain_dir)? {
             let file = file?;
             let name = file.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with(&vector_prefix) || derived.iter().any(|d| *d == name) {
+            if vector_prefixes
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || others.iter().flatten().any(|other| *other == name)
+            {
                 let path = file.path();
                 if path.is_file() {
                     fs::remove_file(path)?;
@@ -15301,7 +15253,7 @@ pub fn refresh_registered_chain_counts<P: AsRef<Path>>(chain_dir: P) -> io::Resu
             StorageAdapterKind::Binary => count_binary_chain_thoughts(&path).ok(),
             StorageAdapterKind::Jsonl => count_jsonl_chain_thoughts(&path).ok(),
         };
-        let live_agents = load_agent_registry(chain_dir, &entry.chain_key, entry.storage_adapter)
+        let live_agents = load_agent_registry(chain_dir, &chain_names::stem_of(&entry.chain_key))
             .ok()
             .map(|registry| registry.agents.len());
         if let (Some(thoughts), Some(agents)) = (live_thoughts, live_agents) {
@@ -15570,7 +15522,7 @@ fn discover_chain_files(chain_dir: &Path) -> io::Result<Vec<DiscoveredChainFile>
         let Some(file_name) = file_name.to_str() else {
             continue;
         };
-        let Some(chain_key) = chain_key_from_storage_filename(file_name) else {
+        let Some(chain_key) = chain_names::stored_key(&entry.path()) else {
             continue;
         };
         if chain_key.is_empty() {
@@ -15707,13 +15659,12 @@ fn upsert_chain_registration_from_report(
                 .display()
                 .to_string(),
             thought_count: report.thought_count,
-            agent_count: load_agent_registry(chain_dir, &report.chain_key, report.storage_adapter)?
+            agent_count: load_agent_registry(chain_dir, &chain_names::stem_of(&report.chain_key))?
                 .agents
                 .len(),
             entity_type_count: load_entity_type_registry(
                 chain_dir,
-                &report.chain_key,
-                report.storage_adapter,
+                &chain_names::stem_of(&report.chain_key),
             )?
             .entity_types
             .len(),
@@ -15835,8 +15786,7 @@ fn reconcile_current_chain(
     persist_thoughts_to_path(&temp_path, target_storage_adapter, chain.thoughts())?;
     save_agent_registry(
         chain_dir,
-        chain_key,
-        target_storage_adapter,
+        &chain_names::stem_of(chain_key),
         chain.agent_registry(),
     )?;
 
@@ -15928,8 +15878,7 @@ fn migrate_legacy_chain_v0(
     }
     save_agent_registry(
         chain_dir,
-        &discovered.chain_key,
-        target_storage_adapter,
+        &chain_names::stem_of(&discovered.chain_key),
         &agent_registry,
     )?;
 

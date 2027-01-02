@@ -740,7 +740,25 @@ async fn the_daemon_refreshes_the_view() {
     view.lock().unwrap().should_quit = true;
 }
 
-/// `team/a` is registered as `team_a`, under the file name of `team/a`.
+/// Leave `key`'s chain as an earlier version did: listed under the name its file
+/// carries, with no name file.
+fn listed_as_its_file_is(dir: &Path, key: &str, listed: &str) {
+    let file = dir.join(mentisdb::chain_storage_filename(
+        key,
+        StorageAdapterKind::Binary,
+    ));
+    std::fs::remove_file(file.with_extension("name.json")).unwrap();
+    let registry = dir.join("mentisdb-registry.json");
+    let mut entries: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
+    let chains = entries["chains"].as_object_mut().unwrap();
+    let mut entry = chains.remove(key).unwrap();
+    entry["chain_key"] = listed.into();
+    chains.insert(listed.into(), entry);
+    std::fs::write(registry, entries.to_string()).unwrap();
+}
+
+/// `team/a` was registered as `team_a`, under the file name of `team/a`.
 #[test]
 fn a_key_with_special_characters_has_one_row_with_its_count() {
     let dir = tempfile::tempdir().unwrap();
@@ -748,6 +766,9 @@ fn a_key_with_special_characters_has_one_row_with_its_count() {
     note(&mut chain, "birch");
     note(&mut chain, "birch");
     drop(chain);
+    // Opening it by its key writes the name file again.
+    let files = std::fs::read_dir(dir.path()).unwrap().count();
+    listed_as_its_file_is(dir.path(), "team/a", "team_a");
     let rows = |tables: &Tables| -> Vec<(String, usize, bool)> {
         let row =
             |chain: &mentisdb::tui::ChainInfo| (chain.key.clone(), chain.thoughts, chain.private);
@@ -758,7 +779,6 @@ fn a_key_with_special_characters_has_one_row_with_its_count() {
 
     let tables = read(&mut reader, dir.path(), &loaded);
     assert_eq!(rows(&tables), [("team_a".to_string(), 2, false)]);
-    let files = std::fs::read_dir(dir.path()).unwrap().count();
 
     let chain = load(dir.path(), &loaded, "team/a");
     let tables = read(&mut reader, dir.path(), &loaded);
